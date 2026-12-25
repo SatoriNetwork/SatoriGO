@@ -11,6 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 const phone = vi.hoisted(() => ({ enrolled: null as 'fingerprint' | null, saved: new Map<string, string>() }));
 vi.mock('#platform-native', async (importOriginal) => ({
   ...(await importOriginal<typeof import('#platform-native')>()),
+  nativePhoneLock: async () => 'passed' as const, // the Android app's: a wallet with no password opens behind it
   nativeBiometric: {
     kind: async () => phone.enrolled,
     has: async (slot: string) => phone.saved.has(slot),
@@ -24,7 +25,7 @@ vi.mock('../../services/prices', () => ({ fetchPrices: async () => ({}) }));
 import { LiveSettings } from './LiveSettings';
 import { NavProvider } from './LiveNav';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
-import { biometricUnlockEnabled } from '../../services/biometricUnlock';
+import { biometricUnlockEnabled, setBiometricUnlockEnabled } from '../../services/biometricUnlock';
 import { useLiveStore } from '../../store/liveStore';
 import { APP_PW, openAndProtect } from '../../test/protectedWallet';
 
@@ -81,17 +82,22 @@ describe('turning it on', () => {
     phone.enrolled = null;
   });
 
-  async function typed(password: string) {
+  async function row() {
     vi.stubGlobal('__NATIVE__', true);
     phone.enrolled = 'fingerprint';
+    render(
+      <NavProvider value={NAV}>
+        <LiveSettings onBack={() => {}} onOpenAddressBook={() => {}} />
+      </NavProvider>,
+    );
+    await act(async () => fireEvent.click(screen.getByTestId('live-settings-row-security')));
+    return screen.findByTestId('live-biometric-row');
+  }
+
+  async function typed(password: string) {
     if (!screen.queryByTestId('live-biometric-pw')) {
-      render(
-        <NavProvider value={NAV}>
-          <LiveSettings onBack={() => {}} onOpenAddressBook={() => {}} />
-        </NavProvider>,
-      );
-      await act(async () => fireEvent.click(screen.getByTestId('live-settings-row-security')));
-      fireEvent.click(await screen.findByTestId('live-biometric-toggle'));
+      await row();
+      fireEvent.click(screen.getByTestId('live-biometric-toggle'));
     }
     fireEvent.change(screen.getByTestId('live-biometric-pw'), { target: { value: password } });
     fireEvent.click(screen.getByTestId('live-biometric-submit'));
@@ -113,6 +119,39 @@ describe('turning it on', () => {
   it('a wallet that had no password, after "Open and protect it": the app password, and no other word', async () => {
     await state().importWallet(WORDS, '', 'EVR', 'mainnet');
     await openAndProtect(useLiveStore);
+    await refusedThenSaved(APP_PW, 'app');
+  }, 120_000);
+
+  // As one moved from Magic is after "Not now".
+  const NOTHING = 'This wallet has no password, so your fingerprint has nothing to stand in for. Set an app password first, just below.';
+
+  it('a wallet with no password at all: none is asked, nothing is saved or turned on, and the row says what comes first', async () => {
+    await state().importWallet(WORDS, '', 'EVR', 'mainnet');
+    await state().loadWallets();
+    const shown = await row();
+    fireEvent.click(screen.getByTestId('live-biometric-toggle'));
+    expect(screen.queryByTestId('live-biometric-pw')).toBeNull();
+    expect(shown).toHaveTextContent(NOTHING);
+    expect([...phone.saved]).toEqual([]);
+    expect(await biometricUnlockEnabled()).toBe(false);
+  });
+
+  it('a wallet with no password, the fingerprint already on for another: it can still be turned off here', async () => {
+    await state().importWallet(WORDS, '', 'EVR', 'mainnet');
+    await state().loadWallets();
+    vi.stubGlobal('__NATIVE__', true);
+    await setBiometricUnlockEnabled(true);
+    expect(await row()).toHaveTextContent(NOTHING);
+    await waitFor(() => expect(screen.getByTestId('live-biometric-toggle')).toHaveAttribute('aria-checked', 'true'));
+    await act(async () => void fireEvent.click(screen.getByTestId('live-biometric-toggle')));
+    expect(await biometricUnlockEnabled()).toBe(false);
+  });
+
+  it('a wallet with no password once an app password is set: the app password, and it is kept for the app lock screen', async () => {
+    await state().importWallet(WORDS, '', 'EVR', 'mainnet');
+    expect((await state().setAppPassword(APP_PW)).ok).toBe(true);
+    await state().loadWallets();
+    expect(state().wallets[0]).toMatchObject({ passwordless: true });
     await refusedThenSaved(APP_PW, 'app');
   }, 120_000);
 

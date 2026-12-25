@@ -232,11 +232,18 @@ export function liveService(): LiveWalletService {
   return svc;
 }
 
-/** Whether `password` is the one that opens `wallet`, the one in use: the app's for a wallet under the app password,
- *  else its own. Ask this where the password is not for a send: verifyPassword is the rule for sending, and takes any
- *  word for a wallet set to send without its password. */
-export function passwordOpens(wallet: { appProtected?: boolean }, password: string): Promise<boolean> {
-  return wallet.appProtected ? svc.verifyAppPassword(password) : svc.verifyPassword(password);
+/** Whose password opens `wallet`: the app's, its own, or null where there is none at all. A wallet with none is opened
+ *  by the app password once one is set: the next lock moves it under. */
+export function openingPassword(wallet: { appProtected?: boolean; passwordless?: boolean }, appPasswordSet: boolean): 'app' | 'own' | null {
+  if (wallet.appProtected || (wallet.passwordless && appPasswordSet)) return 'app';
+  return wallet.passwordless ? null : 'own';
+}
+
+/** Whether `password` is the one that opens `wallet`, the one in use. Ask this where the password is not for a send:
+ *  verifyPassword is the rule for sending, and takes any word for a wallet set to send without its password. */
+export function passwordOpens(wallet: { appProtected?: boolean; passwordless?: boolean }, password: string): Promise<boolean> {
+  const app = openingPassword(wallet, useLiveStore.getState().appPasswordSet) === 'app';
+  return app ? svc.verifyAppPassword(password) : svc.verifyPassword(password);
 }
 
 /** The active wallet's chain id (LiveNetworkId). Everything chain-dependent

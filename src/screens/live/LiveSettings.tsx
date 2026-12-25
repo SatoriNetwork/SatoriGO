@@ -81,6 +81,7 @@ import {
   chainHideBlockedReason,
   nativeDecimalsFor,
   nativeTickerFor,
+  openingPassword,
   passwordOpens,
   walletsOnChain,
 } from '../../store/liveStore';
@@ -489,7 +490,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       setBiometricErr('That password did not open this wallet.');
       return;
     }
-    const slot = passwordSlot(active.appProtected ? 'app' : { walletId: active.id });
+    const whose = openingPassword(active, useLiveStore.getState().appPasswordSet);
+    const slot = passwordSlot(whose === 'app' ? 'app' : { walletId: active.id });
     await setBiometricUnlockEnabled(true);
     await savePasswordFor(slot, pw);
     const saved = await canUnlockWithBiometry(slot);
@@ -661,6 +663,9 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
    *  the convenience when it moved to the app password. Mirrors LiveSend's own
    *  `isPasswordless` so the two screens cannot disagree about who is exempt. */
   const sendPasswordExempt = isPasswordless || noSendPassword;
+  // A wallet with no password, and no app password set: nothing for the fingerprint to stand in for, so none is asked
+  // and it is not turned on. On already, for another wallet, it can still be turned off here.
+  const nothingToStandFor = !!activeWallet && openingPassword(activeWallet, appPasswordSet) === null;
 
   // Change-password local form state.
   const [oldPw, setOldPw] = useState('');
@@ -1764,13 +1769,16 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               <span className="row-main">
                 <span className="row-title">Unlock with {biometryLabel(biometry)}</span>
                 <span className="desc-whole">
-                  {biometricOn
+                  {nothingToStandFor
+                    ? `This wallet has no password, so ${biometryInWords(biometry)} has nothing to stand in for. Set an app password first, just below.`
+                    : biometricOn
                     ? `On. The lock screen opens the wallet with ${biometryLabel(biometry)}.`
                     : `Open the wallet with ${biometryLabel(biometry)} instead of typing your password. The password stays on this phone and cannot be read without ${biometryInWords(biometry)}.`}
                 </span>
               </span>
               <Toggle
                 checked={biometricOn || biometricPw !== null}
+                disabled={nothingToStandFor && !biometricOn}
                 onChange={(v) => void onBiometricToggle(v)}
                 label={`Unlock with ${biometryLabel(biometry)}`}
                 testId="live-biometric-toggle"
