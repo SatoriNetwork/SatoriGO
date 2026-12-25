@@ -4274,19 +4274,14 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // "ADD MONERO" (the Monero engine design notes §9, §10): a vault-copy
     // sibling of the ACTIVE seed wallet, keys re-derived from its phrase, no
     // secret retyped and none re-encrypted. The service derives from the seed
-    // already in memory, so no plaintext passes through here at all; the
+    // in memory, or from the vault where the open wallet keeps none (Zcash,
+    // Bittensor, NEB), so no plaintext passes through here at all; the
     // password is still checked first, because enabling a chain is the same
     // deliberate act on every row of the switcher. The new wallet lands active
     // and unlocked, exactly as an import does, and the first refresh opens it.
     if (targetInfo.family === 'monero') {
       if (!get().monero.chain) return { ok: false, error: 'This build does not carry Monero.' };
       if (activeFamily() === 'monero') return { ok: false, error: 'You already have a Monero wallet.' };
-      // A Zcash or Bittensor sibling unlocked to its own keys and holds no
-      // BIP39 seed for addMoneroAccount to derive from; said plainly here
-      // rather than as a misleading "unlock this wallet".
-      if (activeFamily() === 'zcash' || activeFamily() === 'substrate' || activeFamily() === 'neb') {
-        return { ok: false, error: `Switch to this phrase's main wallet first, then add ${targetInfo.displayName}.` };
-      }
       if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
         return { ok: false, error: 'Incorrect password.' };
       }
@@ -4294,16 +4289,20 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         await svc.addMoneroAccount(active.id, name, {
           usedBefore: opts?.moneroUsedBefore,
           restoreHeight: opts?.moneroRestoreHeight,
+          password: pw,
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
         if (await openAlreadyAdded(get, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Monero.'
             : msg === 'already-added'
               ? 'You already have a Monero wallet for this recovery phrase.'
-              : msg;
+              : msg === 'wrong-password'
+                ? 'Incorrect password.'
+                : msg;
         return { ok: false, error };
       }
       await get().openAddedMoneroWallet();

@@ -4097,8 +4097,9 @@ export class LiveWalletService implements WalletEngine {
    * `sourceWalletId`, holding a byte-for-byte COPY of its vault (the same trick
    * addEvmAccount uses, the Monero engine design notes §9). No new secret is
    * stored: the Monero keys are re-derived from the BIP39 phrase at every
-   * unlock, and here from the seed already in memory, so nothing is retyped
-   * and the phrase does not leave the vault.
+   * unlock, and here from the seed already in memory, so nothing is retyped.
+   * A source that kept no seed (a Zcash, Bittensor or NEB sibling) has the
+   * words read from its copy of the vault, opened with `opts.password`.
    *
    * THE RESTORE HEIGHT (§6.6) depends on whether these keys can already hold
    * funds. Tip minus a small margin is right ONLY for a phrase whose Monero
@@ -4123,13 +4124,14 @@ export class LiveWalletService implements WalletEngine {
    * this chain" gesture gives.
    *
    * Throws 'locked' when the source is not this page's unlocked wallet,
-   * 'not-a-seed-wallet' for a pk or Monero source, 'already-added' when a
-   * Monero entry with this address exists.
+   * 'wrong-password' when its vault does not open, 'not-a-seed-wallet' for a
+   * pk or Monero source, 'already-added' when a Monero entry with this address
+   * exists.
    */
   async addMoneroAccount(
     sourceWalletId: string,
     name?: string,
-    opts?: { usedBefore?: boolean; restoreHeight?: number },
+    opts?: { usedBefore?: boolean; restoreHeight?: number; password?: string },
   ): Promise<WalletSummary> {
     const monero = await this.requireMonero();
     const wanted = opts?.restoreHeight;
@@ -4140,10 +4142,20 @@ export class LiveWalletService implements WalletEngine {
     if ((source.kind ?? 'seed') !== 'seed' || (source.family ?? 'utxo') === 'monero') {
       throw new Error('not-a-seed-wallet');
     }
-    if (this.activeId !== sourceWalletId || this.activeKind !== 'seed' || !this.seed) throw new Error('locked');
+    if (this.activeId !== sourceWalletId || this.activeKind !== 'seed' || !this.isUnlocked()) throw new Error('locked');
     const usedBefore = opts?.usedBefore ?? moneroPhraseUsedBefore(source);
-    const seedId = seedIdOf(this.seed); // now: a lock during the wait below zeroes the seed
-    const keys = monero.moneroKeysFromBip39Seed(this.seed);
+    let keys: MoneroKeys;
+    let seedId: string | undefined;
+    if (this.seed) {
+      seedId = seedIdOf(this.seed); // now: a lock during the wait below zeroes the seed
+      keys = monero.moneroKeysFromBip39Seed(this.seed);
+    } else {
+      if (opts?.password === undefined) throw new Error('locked');
+      const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password);
+      if (secret === null) throw new Error('wrong-password');
+      seedId = source.seedId ?? (await seedIdOfWords(decodeSeedSecret(secret)));
+      keys = this.moneroKeysFromSecret(monero, secret);
+    }
     try {
       const address = monero.primaryAddress(keys);
       const nodeSet = 'main';
