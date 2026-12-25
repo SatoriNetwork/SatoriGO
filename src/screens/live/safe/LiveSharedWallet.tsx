@@ -866,6 +866,7 @@ function SendStep({ view, go, setNotice, setView }: StepProps<Extract<View, { na
             <Row label="Estimated fee">{amountOf(plan.quote.estimatedTotal, null)}</Row>
             <Row label="Maximum fee">{amountOf(plan.quote.maxTotal, null)}</Row>
           </div>
+          {IN_ORDER}
         </div>
         <Banner tone="info">
           You pay the network fee from {me}, not the shared wallet.

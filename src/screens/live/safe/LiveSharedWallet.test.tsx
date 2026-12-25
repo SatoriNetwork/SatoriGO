@@ -903,6 +903,14 @@ describe('sending', () => {
     expect(byId('live-safe-confirm')).toBeDisabled();
   });
 
+  it('says on Check and send what the number there means', async () => {
+    fake.wait(pay(), [K2]);
+    await openPayment();
+    tap('live-safe-send');
+    await waitFor(() => expect(byId('live-safe-review')).toBeInTheDocument());
+    expect(byId('live-safe-review')).toHaveTextContent('Payments are sent in the order of their numbers, starting at 0.');
+  });
+
   it('says who pays the fee and that sending signs, then says paid only once the wallet says so', async () => {
     fake.wait(pay(), [K2]);
     fake.receipt = 'success';
