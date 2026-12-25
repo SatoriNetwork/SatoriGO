@@ -170,6 +170,9 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
   const { unit: fiatIn, asOf: asOfIn } = useAssetFiat(priced(tokenIn), tokenIn?.address === null);
   const { unit: fiatOut, asOf: asOfOut } = useAssetFiat(priced(tokenOut), tokenOut?.address === null);
   const overBalance = amountIn !== null && balanceIn !== null && amountIn > balanceIn;
+  // A token paid still needs the coin for the network fee, and the review would
+  // only say so after asking for a signature. A balance not read yet is no zero.
+  const noGas = !!tokenIn?.address && balanceOf(options[0]) === 0n;
 
   // A clean slate on leaving: an armed plan must never survive a navigation.
   useEffect(() => () => clearSwap(), [clearSwap]);
@@ -633,7 +636,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
               ? error && swap.unreachable
                 ? { label: 'Try again', ready: true, again: true }
                 : { label: error ? 'No swap available' : 'Getting a price...', ready: false }
-              : { label: 'Review swap', ready: !quoting && !planning };
+              : { label: 'Review swap', ready: !quoting && !planning && !noGas };
 
   const amountNumber = (base: bigint, decimals: number) => Number(formatAmount(base, decimals));
   const rate =
@@ -724,6 +727,11 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
               />
               {pill('in', tokenIn)}
             </div>
+            {amountError && (
+              <span role="alert" style={{ fontSize: 11.5, color: 'var(--danger)', display: 'block', marginBottom: 4 }} data-testid="live-swap-amount-error">
+                {amountError}
+              </span>
+            )}
             <div className="swap-leg-sub">
               <span data-testid="live-swap-pay-fiat">{payFiat ? formatFiatValue(payFiat) : ''}</span>
               {tokenIn && balanceIn !== null && (
@@ -867,6 +875,13 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
                 Check again
               </button>
             </span>
+          </div>
+        )}
+
+        {noGas && (
+          <div className="banner danger" style={{ marginTop: 12 }} data-testid="live-swap-no-gas">
+            <AlertTriangle size={14} />
+            {`This address has no ${ticker} on ${chain.displayName} to pay the network fee. Send it a little ${ticker} first.`}
           </div>
         )}
 

@@ -16,6 +16,12 @@ import type { SwapPlan, SwapQuote, SwapState, SwapToken } from '../../store/evmS
 import type { EvmChainInfo } from '../../store/evmChains';
 import { pressEveryBack, pressEveryTab, pressPhoneBack, unanswered } from '../../test/pressBack';
 
+// The engine is there for the one test that asks the swap's builder for its own words.
+vi.mock('../../services/chain/engine', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../services/chain/engine')>()),
+  loadEvmModules: async () => await import('../../services/chain/evm'),
+}));
+
 class NoNetWebSocket {
   static readonly OPEN = 1;
   constructor() {
@@ -314,6 +320,80 @@ describe('LiveSwap and a price that is old', () => {
     payEth();
     expect(screen.getByTestId('live-swap-pay-fiat')).toHaveTextContent('$14.49');
     expect(screen.queryByTestId('live-old-price')).toBeNull();
+  });
+});
+
+describe('LiveSwap, what stands in the way of a swap', () => {
+  const coin = (amountBase: bigint) => ({ name: 'ETH', amountBase, scale: 18, decimals: 18, isNative: true });
+  const usdc = { name: 'USDC', amountBase: 100_000_000n, scale: 6, decimals: 6, isNative: false };
+  const balances = (assets: unknown[], loadingRefresh = false) => act(() => void storeMod.useLiveStore.setState({ assets, loadingRefresh } as never));
+  const noGas = () => screen.queryByTestId('live-swap-no-gas');
+  /** The words the swap itself refuses with, asked of its own builder: it stops before it reads anything. */
+  const swapsOwnWords = async () => {
+    const { buildSwapApprovePlan } = await import('../../store/evmSwap');
+    return buildSwapApprovePlan({ provider: {} as never, chain: BASE, quote: QUOTE, nativeBalanceBase: 0n }).then(
+      () => 'no refusal',
+      (err: Error) => err.message,
+    );
+  };
+
+  it('a token paid from an address with no ETH: said on the form, and Review is off; nothing is said while the balance is read', async () => {
+    const words = await swapsOwnWords();
+    expect(words).toContain('no ETH on Base');
+    setup({ quote: { ...QUOTE, needsApproval: true } });
+    balances([], true);
+    fill();
+    expect(noGas()).toBeNull();
+    expect(button().disabled).toBe(false);
+
+    balances([coin(0n), usdc]);
+    expect(noGas()?.textContent).toBe(words);
+    expect(button().textContent).toBe('Review swap');
+    expect(button().disabled).toBe(true);
+    fireEvent.click(button());
+    expect(spies.planSwap).not.toHaveBeenCalled();
+
+    balances([coin(1n), usdc]);
+    expect(noGas()).toBeNull();
+    expect(button().disabled).toBe(false);
+
+    // ETH itself paid: the button's own "Not enough ETH" says it.
+    balances([coin(0n), usdc]);
+    pick('live-swap-token-in', 'native');
+    fireEvent.change(screen.getByTestId('live-swap-amount'), { target: { value: '1' } });
+    expect(button().textContent).toBe('Not enough ETH');
+    expect(noGas()).toBeNull();
+  });
+
+  it("an amount it will not read says why under the field, in parseAmount's words, with no dollar value", () => {
+    phoneLanguage('en-US');
+    setup();
+    act(() => void storeMod.useLiveStore.setState({ prices: { ETH: 1000 }, priceTable: { ETH: { usd: 1000, asOf: Date.now() } } } as never));
+    pick('live-swap-token-out', SATORI_KEY);
+    const why = () => screen.queryByTestId('live-swap-amount-error');
+    const fiat = () => screen.getByTestId('live-swap-pay-fiat').textContent;
+    const type = (value: string) => fireEvent.change(screen.getByTestId('live-swap-amount'), { target: { value } });
+    type('0.025');
+    expect(why()).toBeNull();
+    expect(fiat()).toBe('$25.00');
+
+    const notDigits = 'Enter a valid amount, digits and one decimal point only.';
+    const refused = (typed: string, words: string) => {
+      type(typed);
+      expect(why()?.textContent).toBe(words);
+      expect(why()?.getAttribute('role')).toBe('alert');
+      expect(why()?.closest('.swap-leg')).toBe(screen.getByTestId('live-swap-amount').closest('.swap-leg'));
+      expect(fiat()).toBe('');
+    };
+    refused('0.0250000000000000001', 'Too many decimal places: this coin has at most 18.');
+    refused('abc', notDigits);
+    refused('1,5', notDigits);
+    type('');
+    expect(why()).toBeNull();
+
+    pick('live-swap-token-in', USDC_KEY);
+    refused('25.1234567', 'Too many decimal places: this coin has at most 6.');
+    act(() => void storeMod.useLiveStore.setState({ prices: {}, priceTable: {} } as never));
   });
 });
 
