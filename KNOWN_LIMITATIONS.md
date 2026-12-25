@@ -638,7 +638,10 @@ confirmed on mainnet (item 7). Nothing below is marketing.
       Payment channels again, until it is listed.
     - Coins on a Receive address that comes after 20 or more unused ones in a row
       are not found by the scan (item 15). Each tap of New address on Receive
-      reads one more address: tap until the one with the coins is reached.
+      reads one more address: tap until the one with the coins is reached. Tapping
+      never reaches a Ravencoin address under Bitcoin's path (m/44'/0'), which some
+      other wallets use: for coins on one, open the same words in a wallet that
+      uses that path.
     - Home's line that a wallet was used on Evrmore or Ravencoin too looks only at
       its first addresses there, so no line does not mean nothing is there. Open
       the wallet on that chain to see.
