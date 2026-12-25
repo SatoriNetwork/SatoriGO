@@ -317,6 +317,15 @@ describe('LiveWalletService: Monero', () => {
     expect(summary.name).toBe('Monero wallet 2');
   });
 
+  it('importMoneroWallet of a wallet already here names the entry it stands under', async () => {
+    const svc = new LiveWalletService(offlineClient);
+    await svc.importMoneroWallet(VECTOR_WORDS, 3_790_000, 'Savings', 'import-pw-1');
+    await expect(svc.importMoneroWallet(VECTOR_WORDS, 3_790_000, 'Again', 'import-pw-1')).rejects.toMatchObject({
+      message: 'already-added',
+      walletName: 'Savings',
+    });
+  });
+
   it('importMoneroWallet stores the normalized 25 words under the given password and opens the same wallet', async () => {
     // Prefix-typed words (Monero accepts 3-letter prefixes) are stored whole.
     const typed = VECTOR_WORDS.split(' ')

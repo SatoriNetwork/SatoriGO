@@ -174,6 +174,19 @@ describe('LiveImportMonero', () => {
     }
   });
 
+  it('says in words that the wallet is already in the app, and under which name', async () => {
+    hoisted.importMoneroWallet.mockRejectedValueOnce(Object.assign(new Error('already-added'), { walletName: 'Wallet 1 (Monero)' }));
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-xmr-import-words'), { target: { value: VALID_25 } });
+    fireEvent.change(screen.getByTestId('live-xmr-import-height'), { target: { value: '100' } });
+    fireEvent.click(screen.getByTestId('live-xmr-import-submit'));
+    await waitFor(() =>
+      expect(screen.getByTestId('live-xmr-import-error').textContent).toBe(
+        'This Monero wallet is already in the app, under the name “Wallet 1 (Monero)”.',
+      ),
+    );
+  });
+
   it('shows a generic form error when the service call rejects', async () => {
     hoisted.importMoneroWallet.mockRejectedValueOnce(new Error('storage write failed'));
     renderScreen();

@@ -153,7 +153,10 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
       onImported(summary.id);
     } catch (err) {
       if (err instanceof MoneroMnemonicError) setWordsError(err.message);
-      else setFormError(err instanceof Error ? err.message : 'Could not import this wallet.');
+      else if (err instanceof Error && err.message === 'already-added') {
+        const { walletName } = err as Error & { walletName: string };
+        setFormError(`This Monero wallet is already in the app, under the name “${walletName}”.`);
+      } else setFormError(err instanceof Error ? err.message : 'Could not import this wallet.');
     } finally {
       setSubmitting(false);
     }

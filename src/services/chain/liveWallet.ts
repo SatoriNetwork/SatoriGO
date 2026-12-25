@@ -4229,7 +4229,8 @@ export class LiveWalletService implements WalletEngine {
    * Prefix-matched words are stored NORMALIZED (the full words), so what the
    * user reveals later is what Monero wallets accept. The new entry becomes
    * active and unlocked. Throws MoneroMnemonicError on bad words and
-   * 'already-added' when this wallet's address is already imported.
+   * 'already-added' when this wallet's address is already imported, with the
+   * `walletName` it stands under.
    */
   async importMoneroWallet(
     words25: string,
@@ -4255,9 +4256,8 @@ export class LiveWalletService implements WalletEngine {
         throw new Error('Set a password to protect this wallet.');
       }
       const created = await this.updateStore((fresh) => {
-        if (fresh.wallets.some((w) => (w.family ?? 'utxo') === 'monero' && w.address === address)) {
-          throw new Error('already-added');
-        }
+        const there = fresh.wallets.find((w) => (w.family ?? 'utxo') === 'monero' && w.address === address);
+        if (there) throw Object.assign(new Error('already-added'), { walletName: there.name });
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
         const count = fresh.wallets.filter((w) => (w.family ?? 'utxo') === 'monero').length;
         const walletName = name?.trim() || defaultName(fresh.wallets, count + 1, (n) => (n === 1 ? 'Monero wallet' : `Monero wallet ${n}`));
