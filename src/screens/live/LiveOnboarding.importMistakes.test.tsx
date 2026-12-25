@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { LiveOnboarding } from './LiveOnboarding';
-import { liveService } from '../../store/liveStore';
+import { liveService, useLiveStore } from '../../store/liveStore';
 import { evrmoreAddressOfWords } from '../../services/magicImport';
 import { fresh, WORDS_A, WORDS_B } from '../../test/wordsStore';
 
@@ -17,12 +17,15 @@ const type = (id: string, value: string) => fireEvent.change(byId(id), { target:
 const line = () => screen.queryByRole('alert')?.textContent ?? null;
 const invalid = () => byId('live-import-input').getAttribute('aria-invalid');
 
+const { importWallet } = useLiveStore.getState();
+
 beforeEach(async () => {
   await fresh();
 });
 
 afterEach(() => {
   cleanup();
+  useLiveStore.setState({ importWallet });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -35,6 +38,14 @@ function send(words: string) {
   fireEvent.click(byId('live-no-password'));
   fireEvent.click(byId('passwordless-ack'));
   fireEvent.click(byId('live-import-submit'));
+}
+
+/** The store's import, stood in for before the form is drawn. The form begins it at the press or not at all. An
+ *  import takes seconds, so that no wallet is open yet says nothing of one on its way. */
+function watchImport() {
+  const begun = vi.fn(async () => {});
+  useLiveStore.setState({ importWallet: begun });
+  return begun;
 }
 
 /** The first address of the wallet the form opened. */
@@ -118,9 +129,10 @@ describe('words copied with commas or as a numbered list', () => {
     ['at the end of each word', each((w, i) => `${w}${i + 1}`), 'legal1'],
     ['where two columns ran together', words.slice(0, 6).map((w, i) => `${i + 1}. ${w}${i + 7}.${words[i + 6]}`).join('\n'), 'legal7.worth'],
   ])('name the word that holds a digit: %s', (_, typed, wrong) => {
+    const begun = watchImport();
     send(typed);
     expect(line()).toBe(`"${wrong}" is not a recovery word. Check its spelling.`);
-    expect(liveService().isUnlocked()).toBe(false);
+    expect(begun).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -135,12 +147,13 @@ describe('words copied with commas or as a numbered list', () => {
     ['a word with a digit where a number should be', each((w, i) => `${i < 11 ? `${i + 1}.` : 'ab12'} ${w}`)],
     ['a number where its word should be', `${words.slice(0, 10).map((w, i) => `${i + 1}. ${w}`).join(' ')} 11. 12.`],
   ])('are refused when the numbers cannot be read, and no number is called a misspelt word: %s', (_, typed) => {
+    const begun = watchImport();
     send(typed);
     expect(line()).toBe(
       'The numbers here cannot be read as 1, 2, 3 and so on, one for each word. Type the words in order, without numbers.',
     );
     expect(invalid()).toBe('true');
-    expect(liveService().isUnlocked()).toBe(false);
+    expect(begun).not.toHaveBeenCalled();
   });
 });
 
