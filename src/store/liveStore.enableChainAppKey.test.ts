@@ -38,6 +38,7 @@ import type { MoneroChainInfo } from './moneroChains';
 import { deriveAddress, mnemonicToSeed } from '../services/chain/keys';
 import { RAVENCOIN_MAINNET } from '../services/chain/chainParams';
 import type { ElectrumClient } from '../services/chain/electrumTypes';
+import { openAndProtect } from '../test/protectedWallet';
 
 class NoNetWebSocket {
   static readonly OPEN = 1;
@@ -270,6 +271,37 @@ describe('enableChain with no password: every other case still asks', () => {
     expect(rvn.passwordless).toBe(true);
     expect(rvn.appProtected).toBeUndefined();
   }, 60_000);
+});
+
+// The switcher shows its password field where this page's key no longer proves itself. A wallet set to send without its
+// password is asked there too, and verifyPassword, the rule for sending, would take any word of it.
+describe('enableChain with a typed password, on a wallet set to send without one', () => {
+  it.each(['xmr:mainnet', 'zec:mainnet', 'tao:mainnet', 'neb:mainnet'])(
+    '%s: a wrong word adds nothing, the app password does',
+    async (chain) => {
+      await state().importWallet(VECTOR_MNEMONIC, '', 'Main', 'mainnet');
+      await openAndProtect(mod.useLiveStore);
+      const other = new LiveWalletService(offlineClient);
+      expect(await other.unlockApp(APP_PW)).toBe(true);
+      expect(await other.changeAppPassword(APP_PW, NEW_APP_PW)).toEqual({ ok: true });
+      // Monero's add asks its node for the height; only whether it is reached matters here.
+      const monero = vi
+        .spyOn(LiveWalletService.prototype, 'addMoneroAccount')
+        .mockResolvedValue({} as Awaited<ReturnType<LiveWalletService['addMoneroAccount']>>);
+      const realOpen = state().openAddedMoneroWallet;
+      mod.useLiveStore.setState({ openAddedMoneroWallet: async () => {} });
+      try {
+        const before = await rawStore();
+        expect(await state().enableChain(chain, 'not the password')).toEqual({ ok: false, error: 'Incorrect password.' });
+        expect(await rawStore()).toEqual(before);
+        expect(monero).not.toHaveBeenCalled();
+        expect(await state().enableChain(chain, NEW_APP_PW)).toEqual({ ok: true });
+      } finally {
+        mod.useLiveStore.setState({ openAddedMoneroWallet: realOpen });
+      }
+    },
+    120_000,
+  );
 });
 
 describe('review fixes: ordering, binding, and a lock during the write', () => {

@@ -81,6 +81,7 @@ import {
   chainHideBlockedReason,
   nativeDecimalsFor,
   nativeTickerFor,
+  passwordOpens,
   walletsOnChain,
 } from '../../store/liveStore';
 import type { SettingsMode } from '../../store/liveStore';
@@ -482,7 +483,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     if (!pw || !active) return;
     setBiometricBusy(true);
     setBiometricErr(null);
-    const ok = await useLiveStore.getState().verifyPassword(pw);
+    const ok = await passwordOpens(active, pw).catch(() => false);
     if (!ok) {
       setBiometricBusy(false);
       setBiometricErr('That password did not open this wallet.');

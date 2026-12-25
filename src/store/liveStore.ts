@@ -232,6 +232,13 @@ export function liveService(): LiveWalletService {
   return svc;
 }
 
+/** Whether `password` is the one that opens `wallet`, the one in use: the app's for a wallet under the app password,
+ *  else its own. Ask this where the password is not for a send: verifyPassword is the rule for sending, and takes any
+ *  word for a wallet set to send without its password. */
+export function passwordOpens(wallet: { appProtected?: boolean }, password: string): Promise<boolean> {
+  return wallet.appProtected ? svc.verifyAppPassword(password) : svc.verifyPassword(password);
+}
+
 /** The active wallet's chain id (LiveNetworkId). Everything chain-dependent
  *  (native ticker, protected assets, server pool, explorer, price) reads this so
  *  it follows the active wallet. Exported so UI code (which chain is Send/Receive/
@@ -4281,7 +4288,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       if (activeFamily() === 'zcash' || activeFamily() === 'substrate' || activeFamily() === 'neb') {
         return { ok: false, error: `Switch to this phrase's main wallet first, then add ${targetInfo.displayName}.` };
       }
-      if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
+      if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
         return { ok: false, error: 'Incorrect password.' };
       }
       try {
@@ -4311,7 +4318,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // Monero: active, unlocked, first refresh reads the balance.
     if (targetInfo.family === 'zcash') {
       if (activeFamily() === 'zcash') return { ok: false, error: 'You already have a Zcash wallet.' };
-      if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
+      if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
         return { ok: false, error: 'Incorrect password.' };
       }
       try {
@@ -4343,7 +4350,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // collected and drops the words at once.
     if (targetInfo.family === 'substrate') {
       if (activeFamily() === 'substrate') return { ok: false, error: 'You already have a Bittensor wallet.' };
-      if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
+      if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
         return { ok: false, error: 'Incorrect password.' };
       }
       try {
@@ -4373,7 +4380,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // wallet is a sibling that kept no seed.
     if (targetInfo.family === 'neb') {
       if (activeFamily() === 'neb') return { ok: false, error: 'You already have a NEB wallet.' };
-      if (!active.passwordless && !sessionKey && !(await svc.verifyPassword(pw))) {
+      if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
         return { ok: false, error: 'Incorrect password.' };
       }
       try {
