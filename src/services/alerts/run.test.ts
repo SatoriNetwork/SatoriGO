@@ -7,6 +7,7 @@ import { claimSoonFrom } from '../chain/channelClock';
 import { EVRMORE_MAINNET } from '../chain/chainParams';
 import type { ElectrumClient } from '../chain/electrumTypes';
 import { evmChainByKey } from '../chain/evm/chains';
+import { EvmIndexerError } from '../chain/evm/indexer/etherscan';
 import { createEvmRpcClient } from '../chain/evm/rpc';
 import { addressToElectrumScripthash, addressToScript, privateKeyToDerived } from '../chain/keys';
 import { p2shAddress, p2shOutputScript } from '../chain/p2sh';
@@ -1634,6 +1635,62 @@ describe('runCheck: the gateway asks it to slow down', () => {
     );
     const { read } = await look(accounts, servers(() => none(), { neb: () => ({ history }) as never }));
     expect(read).toEqual(['n1:neb', 'n2:neb']);
+  });
+
+  /** A wallet on Base that was paid since its first look, and whose list of payments fails `times` over, refused for
+   *  speed unless `reason` says otherwise. `asks` takes when the list was asked for. */
+  async function paid(times: number, reason: EvmIndexerError['reason'] = 'rate-limited', asks: number[] = []) {
+    const node = { block: 100n, native: 0n };
+    let refusals = times;
+    const evm: Servers['evm'] = async () => ({
+      chain: { displayName: 'Base', nativeTicker: 'ETH', nativeDecimals: 18 },
+      rpc: {
+        batch: async (calls) =>
+          calls.map((c) => ({ ok: true as const, result: `0x${(c.method === 'eth_blockNumber' ? node.block : node.native).toString(16)}` })),
+      },
+      indexer: {
+        listTransactions: async () => {
+          asks.push(Date.now());
+          if (refusals-- > 0) throw new EvmIndexerError(reason, 'the list was not given');
+          return [{ hash: '0x1', from: PAYER, to: owner(1), value: 7n, blockNumber: 105n, isError: false }] as never;
+        },
+        listTokenTransfers: async () => [] as never,
+      },
+    });
+    const run = phone(watchOf(wallets(1, ['base'])), servers(() => none(), { evm }));
+    await run();
+    Object.assign(node, { block: 110n, native: 7n });
+    return async (opts?: { accountMs?: number }) => {
+      const going = run(opts);
+      await vi.runAllTimersAsync();
+      return (await going).titles;
+    };
+  }
+
+  it('a payment whose list is refused for speed is still told by the look that finds it', async () => {
+    vi.useFakeTimers();
+    const asks: number[] = [];
+    const next = await paid(1, 'rate-limited', asks);
+    expect(await next()).toEqual(['Received 0.000000000000000007 ETH']);
+    expect(asks[1] - asks[0]).toBe(2_000);
+  });
+
+  it.each([
+    ['refused a second time', 2, 'rate-limited', undefined, 2],
+    ['that is down', 1, 'unavailable', undefined, 1],
+    ["refused when the account's time is nearly out", 1, 'rate-limited', 3_000, 1],
+  ] as const)('a list %s is not asked again in that look: the rise waits', async (_list, times, reason, accountMs, asked) => {
+    vi.useFakeTimers();
+    const asks: number[] = [];
+    const next = await paid(times, reason, asks);
+    expect(await next({ accountMs })).toEqual([]);
+    expect(asks).toHaveLength(asked);
+  });
+
+  it('a list that goes on refusing holds nothing up: the rise is told as a difference, as when it is down', async () => {
+    vi.useFakeTimers();
+    const next = await paid(Infinity);
+    expect([await next(), await next(), await next()]).toEqual([[], [], ['Received 0.000000000000000007 ETH']]);
   });
 
   it.each([

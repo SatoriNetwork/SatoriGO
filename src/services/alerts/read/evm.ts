@@ -21,6 +21,21 @@ export interface EvmSource {
 const PATIENCE = 3;
 /** Blocks under the last look the history is asked from. */
 const HISTORY_BACK = 2000;
+/** From a history refused for speed to its second and last ask. */
+const HISTORY_WAIT_MS = 2_000;
+
+/** The history is asked only of an account whose balance moved, and without it a payment waits `PATIENCE` looks to be
+ *  told: where it is refused for speed it is asked once more, while the account has time. Once is enough: on five of
+ *  the six networks it goes by the node's route, where rpc.ts has already tried it three times. */
+async function unhurried<T>(deadline: number, ask: () => Promise<T>): Promise<T> {
+  try {
+    return await ask();
+  } catch (err) {
+    if ((err as { reason?: string }).reason !== 'rate-limited' || Date.now() + HISTORY_WAIT_MS >= deadline) throw err;
+    await new Promise((done) => setTimeout(done, HISTORY_WAIT_MS));
+    return ask();
+  }
+}
 
 export async function readEvm(account: WatchAccount, state: AccountState | undefined, source: EvmSource, ctx: ReadContext): Promise<Read> {
   const evm = await loadEvmModules();
@@ -62,8 +77,8 @@ export async function readEvm(account: WatchAccount, state: AccountState | undef
   if (indexer && state?.kind === 'balances' && needsHistory(state, reading)) {
     try {
       const since = { sinceBlock: BigInt(Math.max(state.floor, state.block - HISTORY_BACK)) };
-      const txs = await indexer.listTransactions(account.addresses[0], since);
-      const moves = await indexer.listTokenTransfers(account.addresses[0], since);
+      const txs = await unhurried(ctx.deadline, () => indexer.listTransactions(account.addresses[0], since));
+      const moves = await unhurried(ctx.deadline, () => indexer.listTokenTransfers(account.addresses[0], since));
       const sent = txs.filter((t) => t.from.toLowerCase() === me);
       const own = new Set(sent.map((t) => t.hash.toLowerCase()));
       const rows = new Map<string, Incoming>();
