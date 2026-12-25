@@ -262,4 +262,18 @@ describe('a token send where two listed tokens share a name', () => {
     const plan = await state().quoteEvmSend({ to: TO, amountText: '2', assetId: USDC });
     expect(plan!.shortfall).toBe('Not enough USDC: 2 exceeds the balance 1 USDC.');
   }, 30_000);
+
+  // Send offers only listed tokens, so no screen asks this of the store.
+  it('5. a found token nothing vouches for is not one the store sends', async () => {
+    const node = await wallet({ [USDC]: ['USDC', 6, units(5, 6)], [DAI_18]: ['JUNK', 18, units(5, 18)] }, []);
+    for (const trusted of [false, undefined]) {
+      mod.useLiveStore.setState({
+        evmTokens: { tracked: [], discovered: [{ address: DAI_18, symbol: 'JUNK', decimals: 18, trusted }] },
+      });
+      expect(await state().quoteEvmSend({ to: TO, amountText: '1', assetId: DAI_18 })).toBe(null);
+      expect(state().error).toBe(`Unknown asset on Base: ${DAI_18}`);
+      expect(state().evmSend).toBe(null);
+    }
+    expect(node.estimates).toHaveLength(0);
+  }, 30_000);
 });
