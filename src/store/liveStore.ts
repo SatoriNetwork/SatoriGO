@@ -97,7 +97,7 @@ import { evmProviderFor, readEvmDiscoveredBalances, refreshEvmWallet } from './e
 // TYPES from src/services/chain/monero/ (plus the flag-guarded loader), so a
 // static import here keeps a flagless build clean; moneroHistory.ts imports a
 // VALUE (formatXmr) and is reached through a guarded dynamic import below.
-import { moneroFailureWords, refreshMoneroWallet } from './moneroBalances';
+import { moneroAtTip, moneroFailureWords, refreshMoneroWallet } from './moneroBalances';
 import { isMoneroChainTarget, loadMoneroChainInfo, MONERO_EXPLORER_TX_URL, type MoneroChainInfo } from './moneroChains';
 import type { MoneroBalance, MoneroSyncProgress, MoneroWalletHost } from '../services/chain/monero/scanner';
 import { GATEWAY_CLIENT_TOKEN, gatewayUrl } from '../services/gateway';
@@ -5182,12 +5182,17 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         return;
       }
       const stillCurrent = () => svc.activeWalletId() === walletId && get().monero.host === host;
+      // A synced wallet is looked at every 20 s, and stays 'synced' while there is no block to
+      // read: it says 'syncing' when it is behind the node, or when a report has blocks in it.
+      const atTip = get().monero.status === 'synced' && (await moneroAtTip(walletId));
+      if (!stillCurrent()) return;
       set((s) => ({
-        monero: { ...s.monero, status: 'syncing', error: null },
+        monero: { ...s.monero, status: atTip ? 'synced' : 'syncing', error: null },
         historyLoading: s.txs.length === 0,
       }));
       const result = await refreshMoneroWallet(walletId, (p) => {
-        if (stillCurrent()) set((s) => ({ monero: { ...s.monero, sync: p } }));
+        // At the tip wallet2 still reports, a scan of 0 of 0 blocks.
+        if (stillCurrent() && p.endHeight > p.startHeight) set((s) => ({ monero: { ...s.monero, status: 'syncing', sync: p } }));
       });
       if (!stillCurrent()) return;
       const ok = result.error === null;

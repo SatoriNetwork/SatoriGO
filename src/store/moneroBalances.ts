@@ -109,6 +109,13 @@ export async function refreshMoneroWallet(
   }
 }
 
+/** True when the open wallet stands at the node's tip, so that a look from here has no block to
+ *  read. False when that cannot be told. */
+export async function moneroAtTip(walletId: string): Promise<boolean> {
+  const balance = await readMoneroBalance(walletId);
+  return balance !== null && balance.height >= balance.daemonHeight;
+}
+
 /** Balance alone (no sync attempt), for a cheap re-read after e.g. a send. */
 export async function readMoneroBalance(walletId: string): Promise<MoneroBalance | null> {
   const host = openHostFor(walletId);

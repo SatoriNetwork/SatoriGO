@@ -1,6 +1,7 @@
 /**
  * A lock clears the Monero slice but cannot stop an open already running. Unlocked again, that wallet is
- * still opening, and the screens read the slice.
+ * still opening, and the screens read the slice. Nor can another wallet opened meanwhile stop a look
+ * already asking the node: its answer is not for the wallet now on screen.
  */
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -17,6 +18,7 @@ vi.mock('../services/chain/engine', async (importOriginal) => ({
 }));
 
 import { LiveWalletService } from '../services/chain/liveWallet';
+import type { MoneroBalance, MoneroWalletHost } from '../services/chain/monero/scanner';
 import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 
 let store: (typeof import('./liveStore'))['useLiveStore'];
@@ -73,5 +75,25 @@ describe('a Monero open that a lock came in the middle of', () => {
     engine.finish({ walletId: 'w1', close: async () => {} });
     await Promise.all([first, second]);
     expect(state().monero.status).toBe('closed');
+  });
+});
+
+describe('a look at a synced wallet that was left while its height was asked', () => {
+  it('writes nothing onto the wallet opened meanwhile', async () => {
+    onScreen('w1');
+    let answer: (b: MoneroBalance) => void = () => {};
+    const host = (walletId: string, rest: object = {}) => ({ walletId, close: async () => {}, ...rest }) as unknown as MoneroWalletHost;
+    const left = host('w1', { balance: () => new Promise<MoneroBalance>((resolve) => (answer = resolve)) });
+    store.setState((s) => ({ address: '4w1', monero: { ...s.monero, host: left, status: 'synced' } }));
+    const look = state().refresh({ silent: true });
+    await settle();
+
+    onScreen('w2');
+    const other = host('w2');
+    store.setState((s) => ({ address: '4w2', monero: { ...s.monero, host: other, status: 'opening' } }));
+    answer({ total: 0n, unlocked: 0n, height: 10, daemonHeight: 10 });
+    await look;
+    expect(state().monero.status).toBe('opening');
+    expect(state().monero.host).toBe(other);
   });
 });

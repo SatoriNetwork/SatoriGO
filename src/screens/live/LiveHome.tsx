@@ -1907,7 +1907,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   const tipAgeMs = network?.tipTime != null ? Date.now() - network.tipTime : null;
   const derivedSyncStatus = deriveSyncStatus({
     offline,
-    loadingRefresh,
+    // A press of Refresh on a synced Monero wallet: the button spins, and 'syncing' waits for a block.
+    loadingRefresh: loadingRefresh && !(isMoneroActive && moneroSlice.status === 'synced'),
     syncing,
     network,
     syncProgress,
