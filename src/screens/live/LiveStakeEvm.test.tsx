@@ -386,6 +386,19 @@ describe('3. forms: Delegate, and the unbonding warning on Unstake', () => {
     }
   });
 
+  it('picking the validator to move to takes the red words that asked for it', () => {
+    render(<LiveStakeEvm onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId('live-stake-redelegate'));
+    const box = () => screen.getByTestId('live-stake-amount');
+    const under = () => box().closest('.field')?.querySelector('.error')?.textContent ?? '';
+    fireEvent.change(box(), { target: { value: '1' } });
+    fireEvent.click(screen.getByTestId('live-stake-review-submit'));
+    expect(under()).toBe('Choose the validator to move the stake to.');
+    fireEvent.change(screen.getByTestId('live-stake-redelegate-dst'), { target: { value: VALOPER_2 } });
+    expect(under()).toBe('');
+    expect(box()).toHaveAttribute('aria-invalid', 'false');
+  });
+
   it('UNSTAKE shows the unbonding warning with the chain’s real 21 days, and the cap is the delegation', () => {
     render(<LiveStakeEvm onBack={() => {}} />);
     fireEvent.click(screen.getByTestId('live-stake-undelegate'));

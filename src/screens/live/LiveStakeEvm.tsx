@@ -644,7 +644,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
                   className="live-picker"
                   data-testid="live-stake-redelegate-dst"
                   value={form.dstValoper}
-                  onChange={(e) => setForm({ ...form, dstValoper: e.target.value })}
+                  onChange={(e) => { setForm({ ...form, dstValoper: e.target.value }); setFieldError(''); }}
                   aria-label="Validator to move the stake to"
                   style={{ width: '100%' }}
                 >
