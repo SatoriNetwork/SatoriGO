@@ -1,8 +1,8 @@
 // Wallet settings. A clean root list of
 // section rows (icon + title + chevron) that each open a focused sub-screen with
 // a back header. Sections: Appearance, Wallets, Addresses, Security, Network &
-// Explorer, Transactions (CSV export), Address Book, About (version, disclaimer,
-// reset). All pre-existing testids keep working inside their sub-screens.
+// Explorer, Transactions (CSV export), Address Book, About (version, disclaimer).
+// All pre-existing testids keep working inside their sub-screens.
 
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -229,7 +229,7 @@ const SECTION_GROUPS: ReadonlyArray<{ title: string; sections: readonly RootRowI
  *  something, or is it meaningless without context": the server pool, the raw
  *  address list, dApp grants, the CSV export and the diagnostics page. Wallets,
  *  Security, Appearance and About stay visible always, because a user must
- *  always be able to reach their password, their secrets and the reset. */
+ *  always be able to reach their password and their secrets. */
 const EXPERT_ONLY: ReadonlySet<SettingsSection> = new Set<SettingsSection>([
   'addresses',
   'network',
@@ -345,6 +345,7 @@ function kindLabel(w: TaggableWallet): string {
 function Shell({
   title,
   onBack,
+  onSettingsTab,
   testId,
   children,
   modals,
@@ -353,6 +354,8 @@ function Shell({
 }: {
   title: string;
   onBack(): void;
+  /** A sub-screen's way to the first page by the bar's Settings tab. */
+  onSettingsTab?(): void;
   testId?: string;
   children: ReactNode;
   modals?: ReactNode;
@@ -398,7 +401,7 @@ function Shell({
       <div className="app-content" data-testid={testId} ref={contentRef}>
         {children}
       </div>
-      <LiveNav />
+      <LiveNav onSettings={onSettingsTab} />
       {modals}
     </div>
   );
@@ -1263,7 +1266,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         testId: 'live-settings-row-about',
         icon: <Info size={17} />,
         title: 'About',
-        desc: 'Version, disclaimer, reset',
+        desc: 'Version, disclaimer',
         onClick: () => setSection('about'),
         iconClass: 'neutral',
       },
@@ -1342,10 +1345,12 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   }
 
   // --- Focused sub-screens -----------------------------------------------------
+  const toList = () => setSection(null);
   return (
     <Shell
       title={SECTION_TITLES[section]}
-      onBack={() => setSection(null)}
+      onBack={toList}
+      onSettingsTab={toList}
       testId={`live-settings-view-${section}`}
       modals={modals}
       scrollKey={section}

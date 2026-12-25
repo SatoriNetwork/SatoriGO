@@ -39,7 +39,9 @@ export function useNav(): NavContextValue {
   return ctx;
 }
 
-export function LiveNav() {
+/** `onSettings` is what the Settings tab does on a page under Settings, where `openSettings` asks
+ *  for the view already shown and so changes nothing. */
+export function LiveNav({ onSettings }: { onSettings?(): void }) {
   const { tab, section, openTab, openSettings } = useNav();
   const unreadActivity = useShownUnread();
   // A server that ANSWERED and refused one of this wallet's addresses ("history
@@ -140,7 +142,7 @@ export function LiveNav() {
           role="tab"
           aria-selected={section === 'settings'}
           className="nav-item"
-          onClick={unlessHeld(openSettings)}
+          onClick={unlessHeld(onSettings ?? openSettings)}
           data-testid="live-settings-btn"
         >
           <Settings size={19} />
