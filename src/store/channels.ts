@@ -774,6 +774,8 @@ export interface ChannelView {
   lock: { seconds: number } | { blocks: number };
   /** What is on the channel's address, as last read from the chain. */
   holds: Amounts;
+  /** What every coin ever read there was of, spent ones too: '' for the chain's own coin, else the asset's name. */
+  held: string[];
   /** How many outputs the chain last listed there that the wallet does not read. They are in no
    *  amount here and no act touches them. */
   leftOut: number;
@@ -930,6 +932,7 @@ function viewOf(k: Known, row: Row, payment: Best | null, tip: Tip | null, fresh
     otherKey: bytesToHex(k.role === 'payer' ? k.terms.receiverPubkey : k.terms.senderPubkey),
     lock,
     holds: held,
+    held: [...new Set(row.coins.map((coin) => coin.asset ?? ''))].sort(),
     leftOut: row.leftOut ?? 0,
     paid,
     left: payment ? combined(held, payment.read.gives, -1n) : held,

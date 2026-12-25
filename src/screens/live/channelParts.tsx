@@ -8,7 +8,7 @@ import { Segmented } from '../../components/Segmented';
 import { TextField } from '../../components/TextField';
 import { displaySymbol } from '../../services/displaySymbol';
 import type { ChannelView } from '../../store/channels';
-import { UNCONFIRMED, amountWords, backDay, backWords, coinWords, isNothing, payAmount, shortKey } from './channelWords';
+import { UNCONFIRMED, amountWords, backDay, backWords, coinWords, isNothing, lockWords, payAmount, shortKey } from './channelWords';
 import { leftOutWords } from './leftOut';
 import { Header, ReviewPage, type Asked } from './pageParts';
 import { useSeenChannel } from './useSeenNews';
@@ -42,7 +42,21 @@ export function Figures({ view, ticker, opens }: { view: ChannelView; ticker: st
             {opens && <ChevronRight size={15} className="text-faint" aria-hidden />}
           </span>
         </div>
-        {!isNothing(view.holds) && (
+        {/* With nothing in it there is no figure to tell it by from the next one with the same person. */}
+        {isNothing(view.holds) ? (
+          <>
+            {view.held.length > 0 && (
+              <div className="sum-row" data-testid="live-channels-held">
+                <span className="sum-key">Held before</span>
+                <span className="sum-val">{view.held.map((name) => (name === '' ? ticker : displaySymbol(name))).join(' and ')}</span>
+              </div>
+            )}
+            <div className="sum-row" data-testid="live-channels-lock">
+              <span className="sum-key">Locked for</span>
+              <span className="sum-val">{lockWords(view.lock)}</span>
+            </div>
+          </>
+        ) : (
           <>
             <div className="sum-row" data-testid="live-channels-left">
               <span className="sum-key">{pays && !view.noMore ? 'Left to pay' : 'Left in the channel'}</span>

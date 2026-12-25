@@ -905,6 +905,39 @@ describe('the figures of a channel, in the list and on its page', () => {
   });
 });
 
+describe('channels with the same other side and nothing in them', () => {
+  it('are told apart by what each held and how long its lock runs, in the list and on its page', async () => {
+    world.chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(svc().deriveKey(0).address).hash, 'SATORI', 50n * COIN)), 0n);
+    const held = [await opened(10n * COIN, 30)];
+    const asset = await channels.quoteOpen(THEIR_KEY, 60, { coin: 0n, assets: { SATORI: 5n * COIN } });
+    if (!asset.ok) throw new Error(asset.message);
+    state().arm(true);
+    expect(await channels.fund(asset.draft)).toMatchObject({ ok: true });
+    world.chain.mine();
+    await channels.loadChannels();
+    held.push(asset.draft);
+    // And one the phone never saw money in.
+    const unseen = await keeps(channelScript({ senderPubkey: svc().deriveKey(0).publicKey, receiverPubkey: hexToBytes(THEIR_KEY), timeout: timeoutOfDays(90) }));
+    for (const { script } of held) for (const coin of world.chain.unspent(bytesToHex(p2shOutputScript(hexToBytes(script))))) coin.spent = true;
+
+    renderList();
+    await settled();
+    const [coin, satori] = held.map(({ address }) => address);
+    expect(row(coin, 'live-channels-held')).toBe('Held beforeEVR');
+    expect(row(coin, 'live-channels-lock')).toBe('Locked for30 days');
+    expect(row(satori, 'live-channels-held')).toBe('Held beforeSATORI');
+    expect(row(satori, 'live-channels-lock')).toBe('Locked for60 days');
+    expect(row(unseen, 'live-channels-lock')).toBe('Locked for90 days');
+    expect(within(card(unseen)).queryByTestId('live-channels-held')).toBeNull();
+    for (const address of [coin, satori, unseen]) expect(row(address, 'live-channels-nothing-in')).toBe('Nothing is in it now.');
+
+    fireEvent.click(card(satori));
+    await screen.findByTestId('live-channel');
+    expect(screen.getByTestId('live-channels-held').textContent).toBe('Held beforeSATORI');
+    expect(screen.getByTestId('live-channels-lock').textContent).toBe('Locked for60 days');
+  });
+});
+
 describe('what the old version kept of channels', () => {
   const EVRMORE_ADDRESS = 'eHNUGzw8ZG9PGC8gKtnneyMaQXQTtAUm98';
   const OTHERS = 'eQ4WPqhHeqMjGCqrPq2ZAZP2kmqmTjtRsk';
