@@ -30,6 +30,7 @@ import type {
 } from './electrumTypes';
 import { issueChainFor } from './assetIssue';
 import { addCoins } from './coinFigures';
+import { dominantMove } from './dominantMove';
 import { electrumListUnspent } from './electrumClient';
 import { addressToElectrumScripthash, p2pkScript, scriptToElectrumScripthash } from './keys';
 // TYPE ONLY, and it must stay that way: the EVM engine sits behind the build
@@ -1168,39 +1169,22 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       }
     }
 
-    // Net per non-EVR asset; keep the one with the largest absolute movement.
+    // Net per non-EVR asset.
     const EPS = 1e-9;
-    let dominantAsset = '';
-    let dominantNet = 0;
+    const nets = new Map<string, number>();
     const names = new Set<string>([...receivedByAsset.keys(), ...spentByAsset.keys()]);
     let made: LiveTransaction['made'];
     for (const name of names) {
       const net = addCoins(receivedByAsset.get(name) ?? 0, -(spentByAsset.get(name) ?? 0));
       if (destroyedEvr > 0 && net > EPS && !name.endsWith('!')) made = { asset: name, amount: net };
-      if (Math.abs(net) > EPS && Math.abs(net) > Math.abs(dominantNet)) {
-        dominantAsset = name;
-        dominantNet = net;
-      }
+      nets.set(name, net);
     }
 
-    const netEvr = addCoins(receivedEvr, -spentEvr);
-
-    let asset: string;
-    let amount: number;
-    let direction: 'in' | 'out';
-    if (dominantAsset && Math.abs(dominantNet) > EPS) {
-      // A non-EVR asset moved — it is the primary asset of this tx.
-      asset = dominantAsset;
-      amount = Math.abs(dominantNet);
-      direction = dominantNet >= 0 ? 'in' : 'out';
-    } else if (Math.abs(netEvr) > EPS) {
-      asset = this.nativeName;
-      amount = Math.abs(netEvr);
-      direction = netEvr >= 0 ? 'in' : 'out';
-    } else {
-      // Nothing meaningful moved relative to our address — skip.
-      return null;
-    }
+    const [asset, net] = dominantMove(nets, [this.nativeName, addCoins(receivedEvr, -spentEvr)]);
+    // Nothing meaningful moved relative to our address: skip.
+    if (Math.abs(net) <= EPS) return null;
+    const amount = Math.abs(net);
+    const direction: 'in' | 'out' = net >= 0 ? 'in' : 'out';
 
     // Fee: only computable when we are the sender (we had EVR inputs).
     let feeEvr = 0;

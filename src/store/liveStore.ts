@@ -6,6 +6,7 @@ import { create, type StoreApi } from 'zustand';
 import { parseAmount, formatAmount, formatListAmount, amountToNumber } from '../services/chain/amounts';
 import { addCoins } from '../services/chain/coinFigures';
 import { asMaking } from '../services/chain/madeRow';
+import { dominantMove } from '../services/chain/dominantMove';
 import {
   LiveWalletService,
   BroadcastGatedError,
@@ -1939,8 +1940,7 @@ function compareLiveTx(a: LiveTransaction, b: LiveTransaction): number {
  *
  * Pure + exported for tests.
  */
-export function mergeTransactions(lists: LiveTransaction[][]): LiveTransaction[] {
-  const EPS = 1e-9;
+export function mergeTransactions(lists: LiveTransaction[][], coin = nativeTickerFor()): LiveTransaction[] {
   const groups = new Map<string, LiveTransaction[]>();
   for (const list of lists) {
     for (const tx of list) {
@@ -1964,16 +1964,10 @@ export function mergeTransactions(lists: LiveTransaction[][]): LiveTransaction[]
       const signed = e.direction === 'in' ? e.amount : -e.amount;
       netByAsset.set(e.asset, addCoins(netByAsset.get(e.asset) ?? 0, signed));
     }
-    // Same dominance rule the classifier uses: the largest absolute movement is
-    // the asset this transaction is "about".
-    let asset = entries[0].asset;
-    let net = netByAsset.get(asset) ?? 0;
-    for (const [name, value] of netByAsset) {
-      if (Math.abs(value) > Math.abs(net) + EPS) {
-        asset = name;
-        net = value;
-      }
-    }
+    // The reader's own rule (dominantMove.ts): an asset that moved is the row, the coin only where none did.
+    const coinNet = netByAsset.get(coin);
+    netByAsset.delete(coin);
+    const [asset, net] = dominantMove(netByAsset, coinNet ? [coin, coinNet] : [entries[0].asset, 0]);
 
     // Fee is a property of the whole transaction: our total inputs minus its
     // total outputs. Falls back to the largest per-address value when an older
@@ -5587,7 +5581,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         const cachedLists = await Promise.all(
           addrs.map((a) => getCachedTransactions(chainId, a)),
         );
-        cached = mergeTransactions(cachedLists);
+        cached = mergeTransactions(cachedLists, nativeTickerFor(chainId));
         if (cached.length > 0 && get().address === address) {
           // A just-sent tx the network has not reported yet must survive the
           // cache render, or a send would blink out of Activity on the next tick.
@@ -5720,7 +5714,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         );
         // Discard stale results if the active wallet changed while we classified.
         if (get().address !== address) return;
-        const nextTxs = mergeTransactions(lists);
+        const nextTxs = mergeTransactions(lists, nativeTickerFor(chainId));
         // Rows may be missing. A wallet that is offline says so already; an
         // online one is told that Activity is incomplete.
         const { failure } = historyOutcome;

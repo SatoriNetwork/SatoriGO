@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { localPendingFromPlan, mergeTransactions } from './liveStore';
-import type { LiveTransaction } from '../services/chain/electrumProvider';
+import { ElectrumWalletDataProvider, type LiveTransaction } from '../services/chain/electrumProvider';
+import { shownAmount } from '../screens/live/rowFigure';
 
 /** One address's view of a transaction. */
 function view(
@@ -169,5 +170,61 @@ describe('the figures of a wallet row are the chain\'s own, not what floats make
     const plan = { built: { txid: 'p1' }, amountSats: 10_000_000n, feeSats: 20_000_000n, toAddress: 'D1' };
     const row = localPendingFromPlan(plan as unknown as Parameters<typeof localPendingFromPlan>[0], 'dogecoin');
     expect([row.amount, row.feeEvr]).toEqual([0.3, 0.2]);
+  });
+});
+
+// The rows above are written by hand. These are transactions as the one-address reader reads them, put
+// together: A is the wallet's first address, where change goes, B and C are its others.
+const [A, B, C, THEIRS] = ['EfirstAddressA', 'EotherAddressB', 'EotherAddressC', 'EtheirAddress'];
+const coin = (address: string, value: number) => ({ value, scriptPubKey: { address } });
+const token = (address: string, amount: number) => ({ value: 0, scriptPubKey: { address, asset: { name: 'TOKEN', amount } } });
+
+/** The wallet's row of a transaction that spends `spent` and pays `paid`: Activity's words for it, its fee,
+ *  and the Amount the page and the exported file both say (the page draws none where it is 0). */
+async function walletRow(spent: unknown[], paid: unknown[]) {
+  const vin = spent.map((_, i) => ({ txid: `p${i}`, vout: 0 }));
+  const txs: Record<string, unknown> = { tx1: { txid: 'tx1', vin, vout: paid, time: 1 } };
+  spent.forEach((out, i) => (txs[`p${i}`] = { txid: `p${i}`, vin: [], vout: [out] }));
+  const provider = new ElectrumWalletDataProvider({
+    isConnected: () => true,
+    request: async (_method: string, params: unknown[]) => txs[params[0] as string],
+  } as never);
+  const lists = await Promise.all(
+    [A, B, C].map(async (address) => [await provider.classifyTxHash(address, 'tx1', 100)].flatMap((t) => t ?? [])),
+  );
+  const [row] = mergeTransactions(lists);
+  return { activity: `${row.direction} ${row.amount} ${row.asset}`, fee: row.feeEvr, amount: shownAmount(row, 'utxo', 'EVR') };
+}
+
+describe('a row names the asset that moved, whichever address paid its fee', () => {
+  it.each([
+    [
+      'a token sent from the first address, the fee paid from another',
+      [token(A, 10), coin(B, 500)],
+      [token(THEIRS, 1), token(A, 9), coin(A, 499.99)],
+      { activity: 'out 1 TOKEN', fee: 0.01, amount: 1 },
+    ],
+    [
+      'a token taken back from a channel, the fee paid from another address',
+      [token('ePchannelScript', 1), coin(B, 500)],
+      [token(A, 1), coin(A, 499.99)],
+      { activity: 'in 1 TOKEN', fee: 0.01, amount: 1 },
+    ],
+    [
+      'a token sent, the fee from two addresses and the second holding less than it',
+      [token(A, 10), coin(A, 1), coin(B, 0.005)],
+      [token(THEIRS, 0.001), token(A, 9.999), coin(A, 0.995)],
+      { activity: 'out 0.001 TOKEN', fee: 0.01, amount: 0.001 },
+    ],
+    [
+      'coin sent from another address, its change back to the first, as before',
+      [coin(B, 100)],
+      [coin(THEIRS, 1), coin(A, 98.99)],
+      { activity: 'out 1.01 EVR', fee: 0.01, amount: 1 },
+    ],
+  ])('%s', async (_case, spent, paid, reads) => {
+    const row = await walletRow(spent, paid);
+    expect(row.amount).toBeGreaterThanOrEqual(0);
+    expect(row).toEqual(reads);
   });
 });
