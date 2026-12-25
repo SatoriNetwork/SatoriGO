@@ -2996,6 +2996,8 @@ let autoRefreshTimer: ReturnType<typeof setInterval> | null = null;
 /** The Monero open in flight, if any (openMoneroHost): a second caller waits
  *  for it instead of spawning a second worker for the same wallet. */
 let moneroOpening: Promise<void> | null = null;
+/** Whose it is, while there is one. */
+let moneroOpeningId = '';
 let silentRefreshInFlight = false;
 /** When the quiet refresh in flight began. One that started before a phone
  *  slept may never report back; past SILENT_REFRESH_STALE_MS the next tick
@@ -4937,9 +4939,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // One open at a time: a refresh fired while the first open is still
     // spawning the worker must wait for it, not spawn a second.
     if (moneroOpening) {
+      // A lock since it began cleared the slice; this wallet is still opening.
+      if (moneroOpeningId === walletId) set((s) => ({ monero: { ...s.monero, status: 'opening' } }));
       await moneroOpening;
       return;
     }
+    moneroOpeningId = walletId;
     moneroOpening = (async () => {
       const monero = await loadMoneroModules();
       if (!monero) {
