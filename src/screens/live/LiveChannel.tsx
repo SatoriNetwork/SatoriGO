@@ -1,12 +1,13 @@
 // Payment channels: one channel's own page. What its card shows, then what can be done with it: pay
 // and add money, send a payment again, claim, take back, hide. Each is offered only when the store says it can be.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/Button';
 import {
   claim,
   hideChannel,
   keepChannel,
+  lookAtChannel,
   publishAgain,
   quoteClaim,
   quoteTakeBack,
@@ -15,8 +16,10 @@ import {
   type ClaimDraft,
   type Done,
   type Failed,
+  type Looked,
   type TakeBackDraft,
 } from '../../store/channels';
+import { useLiveStore } from '../../store/liveStore';
 import { ANYONE_CAN, Figures, NOT_KEPT_YET, Outcome, Review, Warning, type ReviewRow } from './channelParts';
 import { Header } from './pageParts';
 import { UNCONFIRMED, amountWords, coinWords, isNothing, noMoreWords, shortWords } from './channelWords';
@@ -43,7 +46,30 @@ interface Props {
 
 type Drawn = { act: 'claim'; draft: ClaimDraft } | { act: 'take-back'; draft: TakeBackDraft };
 
-export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, onBack, onChanged, onKept, onSent }: Props) {
+/** The open channel looked at again each time the wallet's own refresh ends (every 20 s while the app is on screen, and
+ *  on the way back to it), so that money which arrives shows with no press. Nothing else tells an open page of a payment:
+ *  a relay is asked and hangs up, and the check for notices runs outside the page. Only over the page itself (`onPage`):
+ *  a form and a review stay as they were drawn. Null until a look has found something newer than `listed`, which the
+ *  list read. */
+function useLooks(listed: ChannelView, onPage: boolean): Looked | null {
+  const refreshed = useLiveStore((s) => s.lastSyncAt);
+  const seen = useRef(refreshed);
+  const looking = useRef(false);
+  const [found, setFound] = useState<{ over: ChannelView; look: Looked } | null>(null);
+  useEffect(() => {
+    if (!onPage || refreshed === seen.current || looking.current) return;
+    seen.current = refreshed;
+    looking.current = true;
+    void lookAtChannel(listed.address).then((look) => {
+      looking.current = false;
+      if (look) setFound({ over: listed, look });
+    });
+  }, [refreshed, onPage, listed]);
+  // Once the list has been read again, what it has is the newer.
+  return found?.over === listed ? found.look : null;
+}
+
+export function LiveChannel({ view: listed, ticker, holdsAssets, chainNote, relayNote, onBack, onChanged, onKept, onSent }: Props) {
   const [step, setStep] = useState<'page' | 'pay' | 'add'>('page');
   /** Which button is waiting for its answer. */
   const [asking, setAsking] = useState<'claim' | 'take-back' | 'publish' | 'hide' | 'keep' | null>(null);
@@ -51,6 +77,8 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
   const [drawn, setDrawn] = useState<Drawn | null>(null);
   const [sent, setSent] = useState<{ txid: string } | null>(null);
   useSuccessHaptic(sent !== null);
+  const look = useLooks(listed, step === 'page' && !drawn);
+  const view = look?.view ?? listed;
 
   const words = (no: Failed) => (no.short ? shortWords(no.short, ticker, 'wallet') : no.message);
 
@@ -140,9 +168,10 @@ export function LiveChannel({ view, ticker, holdsAssets, chainNote, relayNote, o
       {/* The payment sent again is waited for, as any that is sent: its answer can be that more was already paid. */}
       <Header title={pays ? 'Channel you pay into' : 'Channel that pays you'} onBack={onBack} pill held={asking === 'publish'} />
       <div className="app-content" data-testid="live-channel">
-        {chainNote && <Warning testId="live-channel-chain-note">{chainNote}</Warning>}
+        {/* A look that has found the channel since has had the chain's answer, and the relays' where it says so. */}
+        {chainNote && !look && <Warning testId="live-channel-chain-note">{chainNote}</Warning>}
         {/* It is of payments made to this wallet: not a word for the one who pays. */}
-        {relayNote && !pays && <Warning testId="live-channel-relay-note">{relayNote}</Warning>}
+        {relayNote && !pays && !look?.heard && <Warning testId="live-channel-relay-note">{relayNote}</Warning>}
         {view.noMore && <Warning testId="live-channel-no-more">{noMoreWords(view)}</Warning>}
         <div className="card solid" style={{ marginBottom: 14 }}>
           <Figures view={view} ticker={ticker} />

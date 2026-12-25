@@ -1666,6 +1666,64 @@ describe('more money into a channel the wallet pays from', () => {
   });
 });
 
+describe('a channel page left open', () => {
+  /** A channel that pays the open wallet, and a payment made on it that no relay has yet. Gives the way to have them have
+   *  it. */
+  async function paymentOnTheWay() {
+    const address = await paidByOther(0n);
+    const me = state().activeWalletId!;
+    const had = new Set(fakeRelays.notes().map((note) => note.id));
+    await open(other);
+    expect(await payment(address, 3n * COIN)).toMatchObject({ ok: true });
+    await open(me);
+    const note = fakeRelays.notes().filter(({ id }) => !had.has(id));
+    expect(note).toHaveLength(1);
+    note.forEach((sent) => fakeRelays.lose(sent));
+    return { address, arrives: () => fakeRelays.given(note) };
+  }
+  /** What the app does every 20 s while it is on screen, and on the way back to it. */
+  const refreshes = () => act(() => state().refresh({ silent: true }));
+  const paid = () => screen.getByTestId('live-channels-paid').textContent;
+
+  it('shows a payment that arrives, at the next refresh of the wallet and with no press', async () => {
+    const { address, arrives } = await paymentOnTheWay();
+    await openPage(address);
+    expect(paid()).toBe('Yours to claimNothing now');
+    expect(screen.queryByTestId('live-channel-claim')).toBeNull();
+
+    arrives();
+    store.reads.length = 0;
+    store.looks.length = 0;
+    await refreshes();
+    await waitFor(() => expect(paid()).toBe('Yours to claim3 EVR'));
+    expect(screen.getByTestId('live-channel-claim')).toBeInTheDocument();
+    // That channel alone was looked at: the list and the channels of others were not read again.
+    expect([store.reads, store.looks]).toEqual([[], []]);
+  });
+
+  it('asks nothing on its own, between one refresh of the wallet and the next', async () => {
+    const { address } = await paymentOnTheWay();
+    await openPage(address);
+    fakeRelays.calls = [];
+    world.chain.asked.length = 0;
+    await act(() => new Promise((done) => setTimeout(done, 300)));
+    expect([fakeRelays.calls, world.chain.asked]).toEqual([[], []]);
+  });
+
+  it('no longer says the relays did not answer once they have', async () => {
+    const { address, arrives } = await paymentOnTheWay();
+    fakeRelays.down = true;
+    await openPage(address);
+    expect(screen.getByTestId('live-channel-relay-note')).toBeInTheDocument();
+
+    fakeRelays.down = false;
+    arrives();
+    await refreshes();
+    await waitFor(() => expect(paid()).toBe('Yours to claim3 EVR'));
+    expect(screen.queryByTestId('live-channel-relay-note')).toBeNull();
+  });
+});
+
 describe('a channel page', () => {
   const page = () => within(screen.getByTestId('live-channel'));
   const offered = () => ['pay', 'add', 'claim', 'take-back', 'hide'].filter((id) => screen.queryByTestId(`live-channel-${id}`));

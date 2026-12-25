@@ -1366,6 +1366,32 @@ function newsOf(me: Me, rows: readonly Row[], shown: ReadonlySet<string>, own: r
   return [...at.keys()].sort((a, b) => isPayers(b) - isPayers(a) || at.get(b)! - at.get(a)!);
 }
 
+/** What a look at one channel found. */
+export interface Looked {
+  view: ChannelView;
+  /** Some relay answered each thing that was asked. */
+  heard: boolean;
+}
+
+/** One channel as the network has it now, for its page while that stands open: the relays are asked for a payment on it
+ *  and the chain for what is on it, and what came is kept, as a look at the list does. Null where the chain did not
+ *  answer: what the page shows stands. */
+export async function lookAtChannel(address: string): Promise<Looked | null> {
+  const me = await who();
+  if (!me) return null;
+  try {
+    const clock = chainClock(me.client);
+    const { brought, answered } = await fromRelays(me, await keptAt(me, address), { payersOf: [], anyone: false });
+    const at = await refreshed(me, address, { clock, brought });
+    if (!at) return null;
+    const payment = await bestPaced(at.known, at.row, paced());
+    const fresh = stepless(at.known, at.coins).length === 0;
+    return { view: viewOf(at.known, at.row, payment, await clock.tip(), fresh), heard: answered };
+  } catch {
+    return null;
+  }
+}
+
 /** Writes what the person said of a channel into its row. */
 async function changeAt(address: string, change: (row: Row) => void): Promise<{ ok: true } | Failed> {
   const me = await who();
