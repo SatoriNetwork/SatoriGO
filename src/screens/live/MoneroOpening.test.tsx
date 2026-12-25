@@ -41,6 +41,9 @@ const show = (screenUnderTest: ReactElement) => render(<NavProvider value={NAV_V
 const receive = () => show(<LiveReceiveMonero onBack={() => {}} />);
 const send = () => show(<LiveSendMonero onBack={() => {}} onDone={() => {}} />);
 
+/** The colour of the closed note: opening is news ('info'), not open is an error ('danger'). */
+const tone = (to: 'receive' | 'send') => screen.getByTestId(`live-xmr-${to}-closed`).className;
+
 function setMonero(monero: Partial<ReturnType<typeof state>['monero']>, rest: Record<string, unknown> = {}) {
   storeMod.useLiveStore.setState((s) => ({ monero: { ...s.monero, ...monero }, ...rest }));
 }
@@ -74,11 +77,15 @@ describe('a Monero wallet that is opening', () => {
   it('is said to be opening on Receive, not "not open"', () => {
     receive();
     expect(screen.getByTestId('live-xmr-receive-closed').textContent).toBe('Opening the Monero wallet…');
+    expect(tone('receive')).toContain('info');
+    expect(tone('receive')).not.toContain('danger');
   });
 
   it('is said to be opening on Send, not "not open"', () => {
     send();
     expect(screen.getByTestId('live-xmr-send-closed').textContent).toBe('Opening the Monero wallet…');
+    expect(tone('send')).toContain('info');
+    expect(tone('send')).not.toContain('danger');
   });
 
   it('gives way to the address on a Receive screen left up, once it is open', async () => {
@@ -114,11 +121,15 @@ describe('a Monero wallet that is not opening', () => {
   it('is still said not to be open on Receive', () => {
     receive();
     expect(screen.getByTestId('live-xmr-receive-closed').textContent).toBe('Your Monero wallet is not open. Unlock it to receive.');
+    expect(tone('receive')).toContain('danger');
+    expect(tone('receive')).not.toContain('info');
   });
 
   it('is still said not to be open on Send', () => {
     send();
     expect(screen.getByTestId('live-xmr-send-closed').textContent).toBe('Your Monero wallet is not open. Unlock it to send.');
+    expect(tone('send')).toContain('danger');
+    expect(tone('send')).not.toContain('info');
   });
 
   it.each(['closed', 'busy'] as const)('is still said not to be open on Receive and Send when it is %s', (status) => {

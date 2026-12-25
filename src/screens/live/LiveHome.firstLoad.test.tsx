@@ -30,7 +30,7 @@ vi.mock('../../services/chain/engine', async (importOriginal) => ({
 
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { LiveWalletService } from '../../services/chain/liveWallet';
-import { saveBalanceCache } from '../../store/balanceCache';
+import { loadBalanceCache, saveBalanceCache } from '../../store/balanceCache';
 import type { LiveAssetBalance } from '../../services/chain/electrumProvider';
 import type { NetworkStatus } from '../../types/domain';
 import { NavProvider } from './LiveNav';
@@ -224,6 +224,50 @@ describe('Home where the first read could not be made', () => {
     shown(<LiveSend asset="SATORI" onBack={() => {}} />);
     expect(screen.getByTestId('live-send-available')).toHaveTextContent('Available: - SATORI');
     expect(screen.queryByTestId('no-evr-gas-banner')).toBeNull();
+  });
+});
+
+describe('a read of the first address alone that comes back after the addresses are in', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is not saved, so the next open does not draw that part as the total', async () => {
+    // 1.01 EVR on the first address, 320 on the second.
+    let answered = Promise.resolve();
+    let asked = 0;
+    vi.spyOn(LiveWalletService.prototype, 'getProvider').mockReturnValue({
+      getNetworkStatus: async () => connected,
+      getAllAssetBalances: async (address: string) => {
+        asked++;
+        await answered;
+        return [evr(address === state().address ? 101_000_000n : 32_000_000_000n)];
+      },
+      getAddressHistory: async () => [],
+    } as never);
+    // A wallet made here, so owed no look for more addresses.
+    await state().createWallet(PW, 'Words');
+    state().clearPendingMnemonic();
+    expect(await state().addReceiveAddress()).toMatchObject({ ok: true });
+    const first = state().address;
+    const saved = async () => (await loadBalanceCache('mainnet', first))?.rows[0].amountBase;
+    await waitFor(async () => expect(await saved()).toBe(32_101_000_000n));
+    state().lock();
+
+    // Unlocked again, a read goes out before the addresses are loaded, and comes back after.
+    storeMod.useLiveStore.setState({ loadAddresses: never });
+    expect(await state().unlock(PW)).toBe(true);
+    await waitFor(() => expect(state().addressScan.owed).toBeUndefined());
+    expect(state().addresses).toHaveLength(1);
+    let answer = () => {};
+    answered = new Promise<void>((done) => (answer = done));
+    const before = asked;
+    const read = state().refresh({ silent: true });
+    await waitFor(() => expect(asked).toBe(before + 1));
+    await real.loadAddresses();
+    answer();
+    await read;
+    // A save is not waited for.
+    await new Promise((r) => setTimeout(r, 5));
+    expect(await saved()).toBe(32_101_000_000n);
   });
 });
 

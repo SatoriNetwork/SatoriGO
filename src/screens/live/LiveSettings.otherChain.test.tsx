@@ -19,6 +19,8 @@ import { NavProvider } from './LiveNav';
 const HOSTS: Record<string, ChainId> = { 'evr.test': 'evrmore-mainnet', 'rvn.test': 'ravencoin-mainnet' };
 /** Every method asked of each host. */
 let asked: Record<string, string[]> = {};
+/** A host named here opens only once its promise is done. */
+let held: Record<string, Promise<void>> = {};
 
 class Servers {
   static readonly OPEN = 1;
@@ -30,7 +32,7 @@ class Servers {
   private readonly host: string;
   constructor(url: string) {
     this.host = new URL(url).hostname;
-    setTimeout(() => {
+    const open = () => {
       if (!HOSTS[this.host]) {
         this.readyState = 3;
         this.onerror?.({});
@@ -38,7 +40,8 @@ class Servers {
       }
       this.readyState = 1;
       this.onopen?.({});
-    });
+    };
+    void Promise.resolve(held[this.host]).then(() => setTimeout(open));
   }
   send(data: string): void {
     const { id, method, params } = JSON.parse(data);
@@ -101,6 +104,7 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   asked = {};
+  held = {};
   setStorageForTests(new MemoryStorageAdapter());
   await state().resetLiveWallet();
   await state().init();
@@ -139,6 +143,21 @@ describe('a server of another chain', () => {
     expect(screen.queryByTestId('live-server-unanswered')).toBeNull();
     expect(screen.getByTestId<HTMLInputElement>('live-server-input').value).toBe('');
   }, 30_000);
+
+  it('is not added to the list of the network moved to while it was asked', async () => {
+    await state().importWallet(PHRASE, PW, 'Other', 'mainnet');
+    await openNetwork('ravencoin-mainnet');
+    let answer = () => {};
+    held['rvn.test'] = new Promise<void>((done) => (answer = done));
+    add('wss://rvn.test:50004');
+    await act(() => state().switchChain('mainnet'));
+    const evrmore = state().electrumServers;
+    answer();
+    await waitFor(() => expect(screen.getByTestId('live-server-add').textContent).toBe('Add'));
+    expect(state().electrumServers).toEqual(evrmore);
+    expect(await getStorage().get('electrumServers:ravencoin-mainnet')).toBeFalsy();
+    expect(await refusal()).toBe('The network changed meanwhile. Add the server again.');
+  }, 30_000);
 });
 
 const UNANSWERED = 'Added, but that server did not answer, so it is not used until it does.';
@@ -158,6 +177,15 @@ describe('a server that does not answer at Add', () => {
     expect(screen.getByTestId<HTMLInputElement>('live-server-input').value).toBe('');
     expect(screen.queryByTestId('live-server-error')).toBeNull();
     fireEvent.click(screen.getByLabelText('Remove wss://hello:50004'));
+    expect(unanswered()).toBeNull();
+  }, 30_000);
+
+  it('the sentence goes at the next Add, one that is refused too', async () => {
+    await openNetwork('ravencoin-mainnet');
+    add('hello');
+    await waitFor(() => expect(unanswered()).toBe(UNANSWERED));
+    add('not a server');
+    expect(await refusal()).toBe('Enter a valid wss:// server, e.g. wss://rvnx.satorinet.io:443');
     expect(unanswered()).toBeNull();
   }, 30_000);
 

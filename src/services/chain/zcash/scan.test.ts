@@ -81,6 +81,24 @@ describe('zcashHighestUsed', () => {
     expect(second.calls.filter((c) => c.op === 'txs' && [...answered.keys()].map(addressAt).includes(c.address!))).toEqual([]);
   });
 
+  it('answers no address as empty before every span of it is read, so the next walk finds its history', async () => {
+    const answered = new Map<number, boolean>();
+    const { rpc } = gateway({ history: [3] });
+    // The span that holds address 3's history is not answered: this walk is cut short.
+    const cut: ZcashRpc = {
+      ...rpc,
+      txs: async (address, start, end) => {
+        if (address === addressAt(3) && start === ZCASH_HISTORY_FLOOR) throw new Error('gateway busy');
+        return rpc.txs(address, start, end);
+      },
+    };
+    const keep = async (i: number, used: boolean) => void answered.set(i, used);
+    expect((await zcashHighestUsed(cut, addressAt, { gap: 20, max: 500, answered: keep })).failed).toBe(true);
+    expect(answered.get(3)).toBeUndefined();
+    const next = gateway({ history: [3] }).rpc;
+    expect((await zcashHighestUsed(next, addressAt, { gap: 20, max: 500, known: (i) => answered.get(i) })).used).toBe(3);
+  });
+
   it('finds a coin that came to an address it was told is empty', async () => {
     const known = (i: number) => (i <= 5 ? false : undefined);
     expect((await zcashHighestUsed(gateway({ coins: [5] }).rpc, addressAt, { gap: 20, max: 500, known })).used).toBe(5);
@@ -91,7 +109,7 @@ describe('zcashHighestUsed', () => {
 
     const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
     /** A gateway that takes `ms(address)` over each history read; `answer` is what it then says. */
-    function slow(ms: (address: string) => number, answer: (address: string, start: number) => boolean = () => false) {
+    function slow(ms: (address: string, start: number) => number, answer: (address: string, start: number) => boolean = () => false) {
       const tip = ZCASH_HISTORY_FLOOR + 16 * (ZCASH_TXS_SPAN + 1); // 17 spans, as the chain stands
       const asked: string[] = [];
       const rpc = {
@@ -99,7 +117,7 @@ describe('zcashHighestUsed', () => {
         utxos: async () => ({ utxos: [] }),
         txs: async (address: string, start: number) => {
           asked.push(address);
-          await later(ms(address));
+          await later(ms(address, start));
           return { txs: answer(address, start) ? [{}] : [], truncated: false };
         },
       } as unknown as ZcashRpc;
@@ -132,14 +150,17 @@ describe('zcashHighestUsed', () => {
 
     it('a read that fails below a find is nothing: the walk is whole', async () => {
       vi.useFakeTimers();
-      const { rpc } = slow(
-        (address) => (address === addressAt(19) ? 900 : 10),
-        (address) => {
+      // Address 19's history is in its oldest span, the last to answer: 18 has been asked, and has failed, by then.
+      const holds = (address: string, start: number) => address === addressAt(19) && start === ZCASH_HISTORY_FLOOR;
+      const { rpc, asked } = slow(
+        (address, start) => (holds(address, start) ? 900 : 10),
+        (address, start) => {
           if (address === addressAt(18)) throw new Error('gateway busy');
-          return address === addressAt(19);
+          return holds(address, start);
         },
       );
       expect(await run(walk(rpc))).toEqual({ used: 19, failed: false, endedOnGapLimit: true });
+      expect(asked).toContain(addressAt(18));
     });
   });
 
