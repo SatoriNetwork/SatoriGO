@@ -20,12 +20,13 @@ import {
 } from '../services/chain/liveWallet';
 import type { RestoreKey } from '../services/chain/restoreKey';
 import { buildFeeEstimate } from '../services/chain/feePolicy';
-import { forgetLeftPasswords, forgetSavedPasswords, setBiometricUnlockEnabled } from '../services/biometricUnlock';
+import { forgetLeftPasswords, forgetSavedPasswords, passwordSlot, setBiometricUnlockEnabled } from '../services/biometricUnlock';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
 import { inApp } from '../platform/shell';
 import { NotABackupFileError } from '../services/chain/backup';
 import { getStorage } from '../services/storage';
-import { unlockBegins } from './unlockAtWork';
+import { unlockBegins, walletUnlockBegins } from './unlockAtWork';
+import { noticeWallet } from './tappedNotice';
 import { declineOffer, forgetPhoneLock, offerDeclined, opensByPhoneLock, passPhoneLock, phoneLockRefusal } from '../services/phoneLock';
 import { fetchPrices, type PriceMap, type PriceQuote } from '../services/prices';
 import { HAS_GATEWAY } from '../services/gateway';
@@ -237,6 +238,11 @@ export function liveService(): LiveWalletService {
 export function openingPassword(wallet: { appProtected?: boolean; passwordless?: boolean }, appPasswordSet: boolean): 'app' | 'own' | null {
   if (wallet.appProtected || (wallet.passwordless && appPasswordSet)) return 'app';
   return wallet.passwordless ? null : 'own';
+}
+
+/** The biometric's slot (services/biometricUnlock.ts) for the password that opens `wallet`, one that has one. */
+export function openingSlot(wallet: { id: string; appProtected?: boolean }, appPasswordSet: boolean): string {
+  return passwordSlot(openingPassword(wallet, appPasswordSet) === 'app' ? 'app' : { walletId: wallet.id });
 }
 
 /** Whether `password` is the one that opens `wallet`, the one in use. Ask this where the password is not for a send:
@@ -3246,7 +3252,10 @@ async function landWithNoAppPassword(): Promise<void> {
   }
   const { wallets, activeWalletId, unlock } = useLiveStore.getState();
   const active = wallets.find((w) => w.id === activeWalletId);
-  if (!(active?.passwordless && (await unlock('')))) useLiveStore.setState({ phase: 'locked' });
+  // A tapped notice of a wallet with a password leads past this one: the phone's lock is not asked on the way.
+  const to = active?.passwordless ? await noticeWallet() : undefined;
+  const past = wallets.some((w) => w.id === to && !w.passwordless);
+  if (!(active?.passwordless && !past && (await unlock('')))) useLiveStore.setState({ phase: 'locked' });
 }
 
 /** `error` where unlock() or unlockApp() was refused the password: both answer false for any other failure too. */
@@ -3835,6 +3844,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // --- unlock ---------------------------------------------------------------
   async unlock(password: string, opts?: { migrate?: boolean }) {
     set({ error: null });
+    const unlockEnds = walletUnlockBegins();
     try {
       // Nothing typed and no app password held: only a wallet with NO password opens so, and in
       // the Android app it opens by the phone's own lock (services/phoneLock.ts).
@@ -3873,6 +3883,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
       return false;
+    } finally {
+      unlockEnds();
     }
   },
 

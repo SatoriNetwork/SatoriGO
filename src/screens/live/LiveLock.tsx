@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { nativeHaptic } from '#platform-native';
 import { Button } from '../../components/Button';
 import { appName, inApp } from '../../platform/shell';
-import { passwordSlot, savePasswordFor } from '../../services/biometricUnlock';
+import { savePasswordFor } from '../../services/biometricUnlock';
 import { opensByPhoneLock, phoneLockRefusal } from '../../services/phoneLock';
 import { BiometricUnlockButton } from './BiometricUnlockButton';
 import { storeOpened, useBiometricUnlock } from './useBiometricUnlock';
@@ -12,7 +12,7 @@ import { PasswordField } from '../../components/TextField';
 import { BrandLogo, TokenIcon } from '../../components/BrandLogo';
 import { ConstellationField } from '../../components/ConstellationField';
 import { AccountAvatar } from '../../components/AccountAvatar';
-import { liveService, useLiveStore, chainDisplayName, nativeTickerFor, openingPassword } from '../../store/liveStore';
+import { liveService, useLiveStore, chainDisplayName, nativeTickerFor, openingSlot } from '../../store/liveStore';
 import { groupWallets, flattenGroups, shortAccountAddress, memberLabel, apartFromNamesake } from './walletGroups';
 import { walletKindTag } from './walletKindTag';
 
@@ -212,9 +212,7 @@ export function LiveLock(_props: LiveLockProps) {
   // screen: its slot is the password that opens it, the app's or its own. None for a wallet with no password, the
   // app password set or not: opening one moves it under that password, which the person is told and may decline.
   const biometricSlot =
-    view === 'password' && activeWallet && !activeWallet.passwordless
-      ? passwordSlot(openingPassword(activeWallet, appPasswordSet) === 'app' ? 'app' : { walletId: activeWallet.id })
-      : null;
+    view === 'password' && activeWallet && !activeWallet.passwordless ? openingSlot(activeWallet, appPasswordSet) : null;
   const biometric = useBiometricUnlock(biometricSlot, open);
 
   const displayError = localError || storeError;

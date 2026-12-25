@@ -53,7 +53,6 @@ import {
   biometryLabel,
   biometryInWords,
   canUnlockWithBiometry,
-  passwordSlot,
   savePasswordFor,
   setBiometricUnlockEnabled,
   type BiometryKind,
@@ -83,6 +82,7 @@ import {
   nativeDecimalsFor,
   nativeTickerFor,
   openingPassword,
+  openingSlot,
   passwordOpens,
   walletsOnChain,
 } from '../../store/liveStore';
@@ -490,8 +490,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       setBiometricErr('That password did not open this wallet.');
       return;
     }
-    const whose = openingPassword(active, useLiveStore.getState().appPasswordSet);
-    const slot = passwordSlot(whose === 'app' ? 'app' : { walletId: active.id });
+    const slot = openingSlot(active, useLiveStore.getState().appPasswordSet);
     await setBiometricUnlockEnabled(true);
     await savePasswordFor(slot, pw);
     const saved = await canUnlockWithBiometry(slot);

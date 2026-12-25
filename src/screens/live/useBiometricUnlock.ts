@@ -35,6 +35,14 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
   const openRef = useRef(open);
   openRef.current = open;
   const askedFor = useRef<string | null>(null);
+  // False once the screen that asks has left, as one does that a tapped notice turns from.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   // What the phone had when the screen last offered it, to name it once the phone no longer has it.
   const lastKind = useRef<BiometryKind>('faceID');
 
@@ -44,8 +52,10 @@ export function useBiometricUnlock(slot: string | null, open: (password: string)
     setNote(null);
     const kindNow = await availableBiometry();
     const res = await readSavedPassword(slot, `Unlock ${appName()}`);
-    // Whatever else kept the wallet shut may be over at the next try.
-    const spent = res.password === null ? res.outcome === 'gone' : (await openRef.current(res.password)) === 'wrong';
+    // Whatever else kept the wallet shut may be over at the next try. A password read for a screen that has left
+    // is not tried: it would be tried on another wallet.
+    const spent =
+      res.password === null ? res.outcome === 'gone' : here.current && (await openRef.current(res.password)) === 'wrong';
     setBusy(false);
     const label = biometryLabel(kindNow ?? lastKind.current);
     // "failed" may be a key store silent for a moment, or one that will not answer again: only turning it off and on
