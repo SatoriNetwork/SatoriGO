@@ -383,4 +383,38 @@ describe('the same protection on a UTXO chain', () => {
 
     expect((await loadBalanceCache('mainnet', UTXO_ADDR))?.rows.map((r) => r.name)).toEqual(['EVR']);
   });
+
+  // The wallet finds a second address while the first one is being read: what comes back is
+  // a part of the balance, and nothing of that read is saved for the next open.
+  it('a read of fewer addresses than the wallet has by then leaves the saved total as it was', async () => {
+    hoisted.family = 'utxo';
+    const storage = new MemoryStorageAdapter();
+    setStorageForTests(storage);
+    const evr = (amountBase: bigint): LiveAssetBalance => ({ name: 'EVR', amountBase, scale: 8, decimals: 8, isNative: true });
+    await saveBalanceCache('mainnet', UTXO_ADDR, [evr(32_101_000_000n)]);
+    // The saved rows are still on their way from storage, so nothing is on screen yet.
+    vi.spyOn(storage, 'get').mockImplementationOnce(() => new Promise(() => {}));
+    const first = { index: 0, address: UTXO_ADDR };
+    useLiveStore.setState({
+      phase: 'ready',
+      address: UTXO_ADDR,
+      addresses: [first],
+      wallets: [utxoWallet],
+      activeWalletId: 'w-1',
+      txs: [],
+      assets: [],
+    });
+    hoisted.provider.getNetworkStatus.mockResolvedValue({ ...connected, serverVersion: 'ElectrumX' });
+    hoisted.provider.getAllAssetBalances.mockImplementation(async () => {
+      useLiveStore.setState({ addresses: [first, { index: 1, address: 'EbalanceCache1111111111111111111' }] });
+      return [evr(101_000_000n)];
+    });
+    hoisted.provider.getAddressHistory.mockResolvedValue([]);
+
+    await useLiveStore.getState().refresh();
+    await settle();
+
+    expect(useLiveStore.getState().assets).toEqual([]);
+    expect((await loadBalanceCache('mainnet', UTXO_ADDR))?.rows).toEqual([evr(32_101_000_000n)]);
+  });
 });
