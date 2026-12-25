@@ -140,12 +140,27 @@ h1, h2, h3, h4 { font-weight: 650; }
   --row-pad: 9px;
   --font-hero: 27px;
 }
-:root[data-reduced-motion='true'] *,
+/* Reduced motion, asked for by the wallet's own switch (App.tsx puts the mark on <html>) or by the phone's setting,
+   which also holds before the mark is there: App sets it in an effect, after the first screen has begun. Nothing comes
+   in from unseen. An entrance merely cut short still begins there, and a phone's web view can keep that first frame up
+   on a still screen: a black screen over a live app. So no animation and no transition at all, and everything is as
+   its own style has it: no style may rest unseen and leave an animation to show it. The three regions left out fade
+   their edges by how far they are scrolled, which follows the finger, not the clock. */
+:root[data-reduced-motion='true'] *:not(.send-scroll):not(.home-scroll):not(.lock-wallets),
 :root[data-reduced-motion='true'] *::before,
 :root[data-reduced-motion='true'] *::after {
-  animation-duration: 0.01ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.01ms !important;
+  animation: none !important;
+  transition: none !important;
+  will-change: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *:not(.send-scroll):not(.home-scroll):not(.lock-wallets),
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    will-change: auto !important;
+  }
 }
 
 /* ----- Base layout -------------------------------------------------------- */
@@ -279,9 +294,6 @@ body {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   transition: transform 0.2s cubic-bezier(.2,.7,.3,1), opacity 0.2s ease;
   pointer-events: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  :root[data-native] .app-frame { transition: none; }
 }
 
 /* Ambient glow, copied from the neuron's own `body::before` / `body::after`:
@@ -708,8 +720,7 @@ body {
    0px fade leaves short content looking exactly as before. Masks do not
    hit-test (pointer behavior untouched) and apply only to the scroll region,
    never to the pinned CTA below it. Browsers without scroll-driven
-   animations (and reduced-motion sessions, whose global animation override
-   collapses this one) simply keep the hard edge — a safe fallback. */
+   animations simply keep the hard edge, a safe fallback. */
 @property --scroll-fade {
   syntax: '<length>';
   initial-value: 0px;
@@ -1879,9 +1890,10 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   pointer-events: none;
   z-index: 0;
   transform: translate(-50%, -50%);
+  opacity: 0.75;
   /* ONE breath while the mark arrives, then still. The logo settles into its final position once, with no loop (2026-08-25):
      an animation that never ends reads as waiting, one that ends reads as
-     arrived. Fill-mode both parks it at the resting opacity. */
+     arrived. It ends at the resting opacity and place above, which is all there is with reduced motion. */
   animation: welcomeGlowIn 1100ms var(--ease) both;
 }
 .welcome-mark > * { position: relative; z-index: 1; }
@@ -1947,29 +1959,12 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
    only, so it plays when a notice first shows and not on an unrelated Home
    re-render. It does NOT replay per rotation step: the banner renders every
    notice in the set stacked in one grid cell and only swaps which of them is
-   visible, so the animated element is mounted once for the whole set. Reduced
-   motion collapses it below. */
+   visible, so the animated element is mounted once for the whole set. */
 .live-notification-enter { animation: notifIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes notifIn {
   from { opacity: 0; transform: translateY(-6px); }
   to { opacity: 1; transform: translateY(0); }
 }
-
-/* Reduced motion: no breath, no entrance, and the content is simply THERE.
-   `:root[data-reduced-motion='true']` (App.tsx, which folds in the OS setting
-   AND the wallet's own switch) already collapses every animation to 0.01ms;
-   this media block is the belt to that braces, correct even before the app has
-   stamped the attribute. */
-@media (prefers-reduced-motion: reduce) {
-  .reward-pulse { animation: none; }
-  .welcome-mark::before { animation: none; opacity: 0.75; }
-  .welcome-mark-arrive { animation: none; will-change: auto; }
-  .wow-in { animation: none; }
-  .live-notification-enter { animation: none; }
-}
-:root[data-reduced-motion='true'] .welcome-mark::before { opacity: 0.75; }
-:root[data-reduced-motion='true'] .welcome-mark-arrive { animation: none; will-change: auto; }
-:root[data-reduced-motion='true'] .live-notification-enter { animation: none; }
 
 /* ----- Lock ----------------------------------------------------------------------------------------------- */
 /* Centered column that must never clip. A plain `justify-content: center` on a
@@ -2872,7 +2867,6 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
 .live-scope .list-row:active { background: var(--card-hover); }
 @media (prefers-reduced-motion: reduce) {
   .live-scope .nav-item:active { transform: none; }
-  .switching-late { animation: none; }
 }
 /* The Satori tab, labelled like the other three. */
 .nav-item.nav-item-mark { flex: 1 1 0; padding: 6px 0 3px; justify-content: flex-start; }
