@@ -37,6 +37,7 @@ import { useBackdropClose } from '../../components/useBackdropClose';
 import { typedAmountFiat, useAssetFiat } from './useFiat';
 import { OldPriceNote } from './OldPriceNote';
 import { useSending } from './useSending';
+import { useSendAsks } from './pageParts';
 import { prefersSearchAutofocus } from './prefersSearchAutofocus';
 
 interface LiveSwapProps {
@@ -79,10 +80,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
   const resolveSwapToken = useLiveStore((s) => s.resolveSwapToken);
   const searchEvmTokens = useLiveStore((s) => s.searchEvmTokens);
   const arm = useLiveStore((s) => s.arm);
-  const verifyPassword = useLiveStore((s) => s.verifyPassword);
-  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
-  const wallets = useLiveStore((s) => s.wallets);
-  const activeWalletId = useLiveStore((s) => s.activeWalletId);
+  const { askTick, askPassword, passes } = useSendAsks();
   const assets = useLiveStore((s) => s.assets);
   const evmTokens = useLiveStore((s) => s.evmTokens);
   const chain = useLiveStore(activeEvmChain);
@@ -239,14 +237,6 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
     return () => clearInterval(timer);
   }, [planId]);
 
-  const isPasswordless = wallets.find((w) => w.id === activeWalletId)?.passwordless ?? false;
-  const requirePassword = requirePasswordToSend && !isPasswordless;
-  // With "Require password to send" on, the confirm step also asks for the
-  // "I understand" tick before its button works. Off, the review itself is the
-  // confirmation: a plain notice stands where the tick was, and pressing the
-  // button arms the broadcast gate for that one attempt.
-  const askConfirmTick = requirePasswordToSend;
-
   const resetReview = () => {
     setArmed(false);
     setAckImpact(false);
@@ -368,7 +358,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
       setConfirmError('');
       setPasswordError('');
       try {
-        if (requirePassword && !(await verifyPassword(password))) {
+        if (!(await passes(password))) {
           setPasswordError('Incorrect password');
           return;
         }
@@ -560,7 +550,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
                 </span>
               </label>
             )}
-            {askConfirmTick ? (
+            {askTick ? (
               <label className="swap-tick">
                 <input type="checkbox" checked={armed} onChange={(e) => setArmed(e.target.checked)} data-testid="live-swap-arm" />
                 <span>I understand this sends a real transaction on {chain.displayName} and cannot be undone.</span>
@@ -570,7 +560,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
             )}
           </div>
 
-          {requirePassword && (
+          {askPassword && (
             <div style={{ marginBottom: 14 }}>
               <PasswordField
                 label="Wallet password"
@@ -603,7 +593,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
             <Button variant="secondary" onClick={backFromReview} disabled={sending}>Back</Button>
             <Button
               block
-              disabled={(askConfirmTick && !armed) || blocked || (needsAck && !ackImpact)}
+              disabled={(askTick && !armed) || blocked || (needsAck && !ackImpact)}
               loading={sending}
               onClick={() => void send(handleConfirm)}
               data-testid="live-swap-confirm"

@@ -17,7 +17,7 @@ import type { SatoriAllotments } from '../../store/satoriAllotments';
 import { magicSatoriRead } from '../../services/magicUsed';
 import { NO_SATORI_LEFT, formatFeeUp } from '../../store/satoriSweep';
 import { LiveNav } from './LiveNav';
-import { AgreeCard, Header } from './pageParts';
+import { AgreeCard, Header, useSendAsks } from './pageParts';
 import { useSending } from './useSending';
 import { apartFromNamesake, nameList } from './walletGroups';
 
@@ -99,10 +99,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
   const confirmSatoriSweep = useLiveStore((s) => s.confirmSatoriSweep);
   const clearSatoriSweep = useLiveStore((s) => s.clearSatoriSweep);
   const arm = useLiveStore((s) => s.arm);
-  const verifyPassword = useLiveStore((s) => s.verifyPassword);
-  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
-  const wallets = useLiveStore((s) => s.wallets);
-  const activeWalletId = useLiveStore((s) => s.activeWalletId);
+  const { askTick, askPassword, passes } = useSendAsks();
   const chain = useLiveStore(activeEvmChain);
   const owing = useOwing(unscanned);
 
@@ -130,9 +127,6 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
     return () => clearSatoriSweep();
   }, [review, clearSatoriSweep]);
 
-  const isPasswordless = wallets.find((w) => w.id === activeWalletId)?.passwordless ?? false;
-  // Not useSendAsks: as a claim does (LiveRewards.tsx), this asks a `noSendPassword` wallet for its password too.
-  const requirePassword = requirePasswordToSend && !isPasswordless;
   const network = chain?.displayName ?? 'Base';
   const ticker = chain?.nativeTicker ?? 'ETH';
   const decimals = chain?.nativeDecimals ?? 18;
@@ -143,7 +137,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
     setConfirmError('');
     setPasswordError('');
     try {
-      if (requirePassword && !(await verifyPassword(password))) {
+      if (!(await passes(password))) {
         setPasswordError('Incorrect password');
         return;
       }
@@ -348,7 +342,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
         <>
           <div className="section-label">Confirm</div>
           <AgreeCard
-            ask={requirePasswordToSend}
+            ask={askTick}
             ticked={armed}
             onTick={setArmed}
             agree={`I understand this sends real transactions on ${network} and cannot be undone.`}
@@ -356,7 +350,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
             testId="live-sweep-arm"
           />
 
-          {requirePassword && (
+          {askPassword && (
             <div style={{ marginBottom: 14 }}>
               <PasswordField
                 label="Wallet password"
@@ -390,7 +384,7 @@ export function LiveSatoriSweep({ onBack }: { onBack(): void }) {
             <Button
               block
               variant="danger"
-              disabled={requirePasswordToSend && !armed}
+              disabled={askTick && !armed}
               loading={sending}
               onClick={() => void send(handleConfirm)}
               data-testid="live-sweep-confirm"

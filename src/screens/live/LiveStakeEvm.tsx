@@ -24,6 +24,7 @@ import { useLiveStore, activeEvmChain } from '../../store/liveStore';
 import { formatAmount, formatListAmount, typedAmount } from '../../services/chain/amounts';
 import { LiveNav } from './LiveNav';
 import { useSending } from './useSending';
+import { useSendAsks } from './pageParts';
 import { unreadAmount, withTicker } from './firstLoad';
 
 interface LiveStakeEvmProps {
@@ -180,11 +181,8 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
   const evmStaking = useLiveStore((s) => s.evmStaking);
   const assets = useLiveStore((s) => s.assets);
   const unread = useLiveStore(unreadAmount);
-  const wallets = useLiveStore((s) => s.wallets);
-  const activeWalletId = useLiveStore((s) => s.activeWalletId);
   const storeError = useLiveStore((s) => s.error);
-  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
-  const verifyPassword = useLiveStore((s) => s.verifyPassword);
+  const { askTick, askPassword, passes } = useSendAsks();
   const arm = useLiveStore((s) => s.arm);
   const refreshEvmStaking = useLiveStore((s) => s.refreshEvmStaking);
   const planEvmStake = useLiveStore((s) => s.planEvmStake);
@@ -229,15 +227,6 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const activeWallet = wallets.find((w) => w.id === activeWalletId);
-  const isPasswordless = activeWallet?.passwordless ?? false;
-  const requirePassword = requirePasswordToSend && !isPasswordless;
-  // With "Require password to send" on, the confirm step also asks for the
-  // "I understand" tick before its button works. Off, the review itself is the
-  // confirmation: a plain notice stands where the tick was, and pressing the
-  // button arms the broadcast gate for that one attempt.
-  const askConfirmTick = requirePasswordToSend;
 
   const nativeRow = assets.find((a) => a.isNative);
   const availableBase = nativeRow?.amountBase ?? 0n;
@@ -349,13 +338,10 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
       setConfirmError('');
       setPasswordError('');
       arm(true);
-      if (requirePassword) {
-        const ok = await verifyPassword(password);
-        if (!ok) {
-          setPasswordError('Incorrect password');
-          arm(false);
-          return;
-        }
+      if (!(await passes(password))) {
+        setPasswordError('Incorrect password');
+        arm(false);
+        return;
       }
       try {
         const result = await confirmEvmStake();
@@ -471,7 +457,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
 
           <div className="section-label">Confirm</div>
           <div className="card" style={{ marginBottom: 14 }}>
-            {askConfirmTick ? (
+            {askTick ? (
               <div
                 role="checkbox"
                 aria-checked={armed}
@@ -513,7 +499,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
             )}
           </div>
 
-          {requirePassword && (
+          {askPassword && (
             <div style={{ marginBottom: 14 }}>
               <PasswordField
                 label="Wallet password"
@@ -551,7 +537,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
             <Button
               block
               variant="danger"
-              disabled={(askConfirmTick && !armed) || blocked}
+              disabled={(askTick && !armed) || blocked}
               loading={sending}
               onClick={() => void send(handleConfirm)}
               data-testid="live-stake-broadcast"

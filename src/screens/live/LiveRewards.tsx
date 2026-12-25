@@ -20,6 +20,7 @@ import { LiveNav } from './LiveNav';
 import { LiveRewardsHistory } from './LiveRewardsHistory';
 import { LiveSatoriSweep, SATORI_DECIMALS, SatoriOnEvrmore } from './LiveSatoriSweep';
 import { useSending } from './useSending';
+import { useSendAsks } from './pageParts';
 
 interface LiveRewardsProps {
   onBack(): void;
@@ -38,10 +39,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
   const confirmSatoriClaim = useLiveStore((s) => s.confirmSatoriClaim);
   const clearSatoriClaim = useLiveStore((s) => s.clearSatoriClaim);
   const arm = useLiveStore((s) => s.arm);
-  const verifyPassword = useLiveStore((s) => s.verifyPassword);
-  const requirePasswordToSend = useLiveStore((s) => s.requirePasswordToSend);
-  const wallets = useLiveStore((s) => s.wallets);
-  const activeWalletId = useLiveStore((s) => s.activeWalletId);
+  const { askTick, askPassword, passes } = useSendAsks();
   const assets = useLiveStore((s) => s.assets);
   const address = useLiveStore((s) => s.address);
   const chain = useLiveStore(activeEvmChain);
@@ -62,13 +60,6 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
     return () => clearSatoriClaim();
   }, [refreshSatoriRewards, clearSatoriClaim]);
 
-  const isPasswordless = wallets.find((w) => w.id === activeWalletId)?.passwordless ?? false;
-  const requirePassword = requirePasswordToSend && !isPasswordless;
-  // With "Require password to send" on, the confirm step also asks for the
-  // "I understand" tick before its button works. Off, the review itself is the
-  // confirmation: a plain notice stands where the tick was, and pressing the
-  // button arms the broadcast gate for that one attempt.
-  const askConfirmTick = requirePasswordToSend;
   const { snapshot, evrKey, allotments, plan, planning, loading, error } = rewards;
   const planSatoriMove = useLiveStore((s) => s.planSatoriMove);
   const ticker = chain?.nativeTicker ?? 'ETH';
@@ -136,7 +127,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
       setConfirmError('');
       setPasswordError('');
       try {
-        if (requirePassword && !(await verifyPassword(password))) {
+        if (!(await passes(password))) {
           setPasswordError('Incorrect password');
           return;
         }
@@ -242,7 +233,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
 
           <div className="section-label">Confirm</div>
           <div className="card" style={{ marginBottom: 14 }}>
-            {askConfirmTick ? (
+            {askTick ? (
               <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
                 <input
                   type="checkbox"
@@ -260,7 +251,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
             )}
           </div>
 
-          {requirePassword && (
+          {askPassword && (
             <div style={{ marginBottom: 14 }}>
               <PasswordField
                 label="Wallet password"
@@ -294,7 +285,7 @@ export function LiveRewards({ onBack }: LiveRewardsProps) {
             <Button
               block
               variant="danger"
-              disabled={(askConfirmTick && !armed) || blocked}
+              disabled={(askTick && !armed) || blocked}
               loading={sending}
               onClick={() => void send(handleConfirm)}
               data-testid="live-rewards-confirm"

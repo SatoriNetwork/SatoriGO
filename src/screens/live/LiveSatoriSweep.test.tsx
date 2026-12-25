@@ -15,6 +15,7 @@ vi.mock('../../services/chain/engine', async (original) => ({
 
 import { ONE, fakeTime, openSweepWallet, type SweepWallet } from '../../test/satoriSweepWallet';
 import { pressEveryBack, pressEveryTab } from '../../test/pressBack';
+import { APP_PW, openAndProtect } from '../../test/protectedWallet';
 import type { SatoriChain } from '../../test/satoriChain';
 import * as magicUsed from '../../services/magicUsed';
 import type { WalletEntry } from '../../services/chain/liveWallet';
@@ -193,23 +194,6 @@ describe('the review', () => {
     press('live-sweep-confirm');
     await seen('live-sweep-done');
     expect(kinds()).toEqual(ALL);
-    t.store.setState({ wallets, verifyPassword });
-  });
-
-  it('with Require password to send on: a wallet set to send without its password is still asked for it here', async () => {
-    const { wallets, verifyPassword } = t.state();
-    t.store.setState({
-      requirePasswordToSend: true,
-      wallets: wallets.map((w) => ({ ...w, passwordless: false, noSendPassword: true })),
-      verifyPassword: async (typed: string) => typed === 'right',
-    });
-    open();
-    await seen('live-sweep-review');
-    press('live-sweep-arm');
-    fireEvent.change(screen.getByTestId('live-sweep-password'), { target: { value: 'wrong' } });
-    await act(async () => press('live-sweep-confirm'));
-    expect(screen.getByRole('alert')).toHaveTextContent('Incorrect password');
-    expect(chain.mined).toEqual([]);
     t.store.setState({ wallets, verifyPassword });
   });
 
@@ -466,4 +450,47 @@ describe('while the Evrmore wallet still owes its scan', () => {
     expect(text('live-sweep-done')).toBe(`Nothing found so farThere is no SATORI on the addresses known so far.${NOT_ALL}Done`);
     expect(endMark()).toBe('result-icon info');
   });
+});
+
+// What is asked before money moves is what Send asks of this wallet (useSendAsks). Last in the file: the wallet is moved
+// under an app password here, and stays there.
+describe('a wallet that had no password, after "Open and protect it"', () => {
+  beforeAll(async () => {
+    await openAndProtect(t.store);
+    t.state().stopAutoRefresh();
+  });
+
+  it('is asked the tick and no password, and the SATORI comes', async () => {
+    t.store.setState({ requirePasswordToSend: true });
+    open();
+    await seen('live-sweep-review');
+    expect(screen.queryByTestId('live-sweep-password')).toBeNull();
+    expect(screen.getByTestId('live-sweep-confirm')).toBeDisabled();
+    press('live-sweep-arm');
+    press('live-sweep-confirm');
+    await seen('live-sweep-done');
+    expect(kinds()).toEqual(ALL);
+  });
+
+  it('set to ask when sending: a wrong password is refused and nothing goes; the app password brings it', async () => {
+    expect((await t.state().setNoSendPassword(false, APP_PW)).ok).toBe(true);
+    t.store.setState({ requirePasswordToSend: true });
+    open();
+    await seen('live-sweep-review');
+    press('live-sweep-arm');
+    fireEvent.change(screen.getByTestId('live-sweep-password'), { target: { value: 'not the password' } });
+    press('live-sweep-confirm');
+    for (let i = 0; i < 400 && !screen.queryByRole('alert'); i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500);
+        await new Promise((resolve) => setImmediate(resolve));
+      });
+    }
+    expect(screen.getByRole('alert')).toHaveTextContent('Incorrect password');
+    expect(chain.mined).toEqual([]);
+    fireEvent.change(screen.getByTestId('live-sweep-password'), { target: { value: APP_PW } });
+    press('live-sweep-confirm');
+    await seen('live-sweep-done');
+    expect(kinds()).toEqual(ALL);
+  }, 120_000);
 });
