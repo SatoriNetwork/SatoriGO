@@ -194,7 +194,7 @@ describe('Settings > Security: the app password', () => {
     // belongs where the decision is made.
     expect(screen.queryByTestId('live-app-password-warning')).toBeNull();
     expect(screen.getByTestId('live-app-password-card').textContent).toContain(
-      'Wallets that have not moved over keep their own passwords',
+      'Wallets that have not moved over stay as they are.',
     );
 
     // A wrong current password is refused, and the session is left alone.

@@ -1925,7 +1925,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 {appPasswordSet && (
                   <p className="text-faint" style={{ fontSize: 11, margin: '6px 2px 0', lineHeight: 1.5 }}>
                     Changing it locks the wallet, so you will sign in again with the new password.
-                    Wallets that have not moved over keep their own passwords.
+                    Wallets that have not moved over stay as they are.
                   </p>
                 )}
                 {appPwError && (

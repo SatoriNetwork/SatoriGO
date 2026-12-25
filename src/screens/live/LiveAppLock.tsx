@@ -37,14 +37,14 @@ export function LiveAppLock() {
   const unlockApp = useLiveStore((s) => s.unlockApp);
   const storeError = useLiveStore((s) => s.error);
   // NOTHING IS STRANDED (the app-password design notes §4 rule 5). Wallets that
-  // never migrated still open with their own password, and this screen used to
+  // never migrated open without the app password (with their own, or with none), and this screen used to
   // be the one place that could not reach them: one field, no list, and a
   // forgotten app password locked the user out of wallets it had never touched.
   // Offered only while such a wallet exists, so an install where everything has
   // moved over sees exactly the screen it saw before.
   const wallets = useLiveStore((s) => s.wallets);
   const openWithWalletPassword = useLiveStore((s) => s.openWithWalletPassword);
-  const ownPasswordWallets = wallets.filter((w) => !w.appProtected);
+  const unmovedWallets = wallets.filter((w) => !w.appProtected);
 
   const [password, setPassword] = useState('');
   // "I forgot my password" (the app-password design notes §13.9). It replaces the
@@ -164,13 +164,13 @@ export function LiveAppLock() {
         </form>
         )}
 
-        {!recovering && ownPasswordWallets.length > 0 && (
-          <div className="lock-alt" data-testid="live-app-lock-own-password">
+        {!recovering && unmovedWallets.length > 0 && (
+          <div className="lock-alt" data-testid="live-app-lock-unmoved">
             <span className="lock-alt-sep">or</span>
             <p className="text-faint" style={{ fontSize: 11, margin: '0 0 9px', lineHeight: 1.5 }}>
-              {ownPasswordWallets.length === 1
-                ? 'One wallet has not moved to your app password yet. It still opens with its own.'
-                : `${ownPasswordWallets.length} wallets have not moved to your app password yet. They still open with their own.`}
+              {unmovedWallets.length === 1
+                ? 'One wallet has not moved to your app password yet and opens without it.'
+                : `${unmovedWallets.length} wallets have not moved to your app password yet and open without it.`}
             </p>
             <Button
               type="button"
@@ -179,7 +179,7 @@ export function LiveAppLock() {
               data-testid="live-app-lock-use-wallet-password"
               onClick={() => void openWithWalletPassword()}
             >
-              Use a wallet&apos;s own password
+              Open without the app password
             </Button>
           </div>
         )}

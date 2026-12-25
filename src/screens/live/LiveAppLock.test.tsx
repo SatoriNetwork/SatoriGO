@@ -271,11 +271,7 @@ describe('LiveAppLock: the way through to a wallet that never migrated (§4 rule
     // never unreachable. This screen was the exact inverse of it: one field,
     // no list, and a forgotten app password locked the user out of a wallet it
     // had nothing to do with.
-    const way = screen.getByTestId('live-app-lock-use-wallet-password');
-    expect(screen.getByTestId('live-app-lock-own-password')).toHaveTextContent(
-      'One wallet has not moved to your app password yet',
-    );
-    fireEvent.click(way);
+    fireEvent.click(screen.getByTestId('live-app-lock-use-wallet-password'));
     await waitFor(() => expect(state().openWithWalletPassword).toHaveBeenCalled());
   });
 
@@ -285,19 +281,30 @@ describe('LiveAppLock: the way through to a wallet that never migrated (§4 rule
       wallets: [wallet({ id: 'w-1', appProtected: true }), wallet({ id: 'w-2', appProtected: true })],
     });
     render(<LiveAppLock />);
-    expect(screen.queryByTestId('live-app-lock-own-password')).toBeNull();
+    expect(screen.queryByTestId('live-app-lock-unmoved')).toBeNull();
     expect(screen.queryByTestId('live-app-lock-use-wallet-password')).toBeNull();
   });
 
-  it('counts the wallets it is talking about', () => {
+  // A wallet that has not moved may have a password of its own or none at all (one that came from the old
+  // version and was answered "Not now"), so the words must be true of both.
+  const one = 'One wallet has not moved to your app password yet and opens without it.';
+  const two = '2 wallets have not moved to your app password yet and open without it.';
+  it.each([
+    ['one wallet with no password', [true], one],
+    ['one wallet with its own password', [false], one],
+    ['one wallet of each kind', [true, false], two],
+  ])('says what is true of %s, and counts them', (_, passwordless, sentence) => {
     seed({
       appPasswordSet: true,
-      wallets: [wallet({ id: 'w-1' }), wallet({ id: 'w-2', name: 'Savings' })],
+      wallets: [
+        wallet({ id: 'w-1', appProtected: true }),
+        ...passwordless.map((none, i) => wallet({ id: `w-${i + 2}`, passwordless: none })),
+      ],
     });
     render(<LiveAppLock />);
-    const note = screen.getByTestId('live-app-lock-own-password');
-    expect(note).toHaveTextContent('2 wallets have not moved to your app password yet');
-    expect(note.textContent ?? '').not.toContain('—'); // the repo's copy rule
+    expect(screen.getByTestId('live-app-lock-unmoved').querySelector('p')?.textContent).toBe(sentence);
+    expect(screen.getByTestId('live-app-lock-use-wallet-password').textContent).toBe('Open without the app password');
+    expect(screen.getByTestId('live-app-lock').textContent).not.toMatch(/its own|own password/i);
   });
 });
 
@@ -347,7 +354,7 @@ describe('LiveLock: a screen that says "Locked" can now actually lock', () => {
   });
 
   it('does NOT promise a move while the app is locked (the escape-hatch route)', () => {
-    // Reached from the app lock screen's "Use a wallet's own password": there is
+    // Reached from the app lock screen's "Open without the app password": there is
     // no master key, so nothing can migrate. Promising it would be exactly the
     // lie the seed-group defect told for months.
     seed({ appPasswordSet: true, appUnlocked: false });
