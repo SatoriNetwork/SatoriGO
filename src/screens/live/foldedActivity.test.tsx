@@ -272,6 +272,29 @@ describe("Home's Activity", () => {
     for (const n of rows.slice(6)) expect(drawn(n)).toEqual([null, '']);
   }, 60_000);
 
+  it.each([
+    ["the coin's own name", 'ETH'],
+    ['a vouched name with a mark that is not drawn', 'USDC \u2705'],
+    ['a vouched name with a space of no width in it', 'US\u200BDC'],
+  ])('calls an arrival under %s unlisted, not one still being checked', async (_, name) => {
+    const taker = token(name, undefined, 'f');
+    await onBase([row('a8', { ...of(taker), direction: 'in', amount: 4 })], { discovered: [USDC, taker] });
+    renderHome();
+    expect(note()).toHaveTextContent('1 incoming transfer of unlisted tokens hidden. Show');
+  }, 60_000);
+
+  it("marks a send with our fee under a vouched name whose contract is another's", async () => {
+    await onBase(
+      [row('b3', { ...of(USDC_COPY), amount: 5, feeEvr: 0.00001 }), row('b4', { amount: 5, feeEvr: 0.00001 })],
+      { discovered: [USDC, USDC_COPY] },
+    );
+    renderHome();
+    const copy = screen.getByTestId(`live-tx-row-${id('b3')}`);
+    expect(copy).toHaveAttribute('data-unlisted', 'true');
+    expect(copy).toHaveTextContent('unlisted');
+    expect(screen.getByTestId(`live-tx-row-${id('b4')}`)).not.toHaveAttribute('data-unlisted');
+  }, 60_000);
+
   it("leaves another chain's rows as they were", async () => {
     await onChain('mainnet', [row('a7', { asset: 'SATORIEVR', contractAddress: undefined })]);
     renderHome();
@@ -488,9 +511,11 @@ describe("an EVM Send's warnings", () => {
   const PLANTED = '0x12abbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcd78';
   const CONTACT = '0x9999000000000000000000000000000000009999';
   const realSend = () => row('f1', { amount: 40, feeEvr: 0.00001, counterparty: PAID });
+  /** One the person added and the wallet does not vouch for. */
+  const ADDED = token('MINE', false, 'd');
 
   async function paste(address: string, planted: LiveTransaction) {
-    await onBase([planted, realSend()], { discovered: [USDC, FAKE_TOKEN] });
+    await onBase([planted, realSend()], { tracked: [ADDED], discovered: [USDC, FAKE_TOKEN] });
     storeMod.useLiveStore.setState({ addressBook: [{ label: 'Friend', address: CONTACT }] });
     inNav(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
     fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: address } });
@@ -501,6 +526,7 @@ describe("an EVM Send's warnings", () => {
     ['a fake token\'s "sent" row', { ...of(FAKE_TOKEN), amount: 40, counterparty: PLANTED }],
     ['a "sent" row of a contract the wallet lists nowhere', { ...unlisted('NOBODY'), amount: 40, counterparty: PLANTED }],
     ['dust that came in', { ...COIN, direction: 'in' as const, amount: 0.000001, counterparty: PLANTED }],
+    ['a "sent" row with no fee of ours of a token they added', { ...of(ADDED), amount: 40, counterparty: PLANTED }],
   ])('%s does not make a look-alike one the person has paid', async (_, over) => {
     await paste(PLANTED, row('f2', over));
     expect(screen.getByTestId('live-send-lookalike')).toHaveTextContent('(0x12AB…Cd78)');
@@ -523,8 +549,11 @@ describe("an EVM Send's warnings", () => {
     expect(quote).toHaveBeenCalledWith(expect.objectContaining({ assetId: degen.address }));
   });
 
-  it('a send with no fee of a vouched token is one paid, whatever copies of its name there are', async () => {
-    await onBase([row('f3', { amount: 40, counterparty: PAID })], { discovered: [USDC, USDC_COPY] });
+  it.each([
+    ['a vouched token, whatever copies of its name there are', {}],
+    ["the chain's own coin", COIN],
+  ])('a send with no fee of %s is one paid', async (_, over) => {
+    await onBase([row('f3', { ...over, amount: 40, counterparty: PAID })], { discovered: [USDC, USDC_COPY] });
     inNav(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
     fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: PAID } });
     expect(screen.queryByTestId('live-send-first-time')).toBeNull();

@@ -563,6 +563,16 @@ describe('found tokens on an address strangers send to', () => {
     await until(() => expect(state().evmTokens.tracked[0].trusted).toBe(true));
   }, 60_000);
 
+  it('21. a token the person added is not listed again among the found', async () => {
+    const seen: string[] = [];
+    await open(seen);
+    await state().addAsset(WETH);
+    await read(seen, [WETH, AIRDROP]);
+    await until(() => expect(vouched()).toContain('SPAM'));
+    expect(state().evmTokens.discovered.map((t) => t.symbol)).toEqual(['SPAM']);
+    expect(state().evmTokens.tracked.map((t) => t.symbol)).toEqual(['WETH']);
+  }, 60_000);
+
   // Both lists are asked about again at every refresh while any of them is unjudged, so a pass must
   // not pile up on one still out, nor work through hundreds at a host that is down.
   describe.each([
