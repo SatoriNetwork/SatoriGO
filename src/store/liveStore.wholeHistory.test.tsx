@@ -337,6 +337,17 @@ describe('an account with more history than the saved file keeps', () => {
     expect(listed()).toHaveLength(1_100);
     expect(lastPage()).toBe('whole');
   });
+
+  it('keeps more than a thousand rows at the next refresh too', async () => {
+    hoisted.ledger = list('fromAddress', 'external', 1_100, 989_000, 10);
+    await refresh();
+    await loadOlderToTheEnd();
+    const walked = listed();
+    expect(walked).toHaveLength(1_100);
+
+    await refresh();
+    expect(listed()).toEqual(walked);
+  });
 });
 
 describe('a press of Load older that fails part of the way', () => {

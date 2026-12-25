@@ -1720,6 +1720,17 @@ describe('what was read here is not told again (the alerts)', () => {
     await arrived();
     expect(Object.keys(shown)).toEqual([account('w1').key]);
   });
+
+  it('noted for the shared wallet whose page is open alone, not another one on this network', async () => {
+    const second = '0x90F79bf6EB2c4f870365E785982E1f101E93b906';
+    fake.others[second.toLowerCase()] = {};
+    watch.accounts = [account('w1'), { ...account('w1'), key: `safe:w1:base:${second.toLowerCase()}`, addresses: [second] }];
+    expect(await check()).toEqual([]);
+    fake.wait(pay(), [K2]);
+    await open();
+    await arrived();
+    expect(Object.keys(shown)).toEqual([account('w1').key]);
+  });
 });
 
 describe('how many signatures a payment needs and has', () => {
