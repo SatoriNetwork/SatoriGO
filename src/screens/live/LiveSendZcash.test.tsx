@@ -163,6 +163,22 @@ describe('LiveSendZcash', () => {
     expect(screen.getByTestId('live-zec-send-available').textContent).toBe('Available: 0 ZEC');
   });
 
+  it('with nothing spendable no chip can be pressed, and the row gives each the one dead look', () => {
+    hoisted.state.zcash.snapshot = { confirmed: 200_000_000n, spendable: [] } as unknown;
+    renderScreen();
+    const box = screen.getByTestId('live-zec-send-amount') as HTMLInputElement;
+    fireEvent.change(box, { target: { value: '0.5' } });
+    fireEvent.click(screen.getByTestId('live-zec-send-amt-25'));
+    expect(box.value).toBe('0.5');
+    for (const which of ['amt-25', 'amt-50', 'amt-75', 'sweep']) {
+      const chip = screen.getByTestId(`live-zec-send-${which}`);
+      expect(chip).toBeDisabled();
+      expect(chip.parentElement).toHaveClass('amt-chips');
+      // A style of the chip's own would win over the row's rule.
+      expect([chip.style.opacity, chip.style.cursor]).toEqual(['', '']);
+    }
+  });
+
   it('Max says why when the sweep would pass the fee cap (more than 200 coins)', () => {
     hoisted.state.zcash.snapshot = { confirmed: 201n * 100_000n, spendable: Array.from({ length: 201 }, (_, i) => coin(100_000n, i)) } as unknown;
     renderScreen();

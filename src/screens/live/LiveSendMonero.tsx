@@ -634,7 +634,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
               ) : null}
             </div>
 
-            <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+            <div className="amt-chips" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
               {[25, 50, 75].map((pct) => (
                 <button
                   key={pct}
@@ -643,12 +643,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
                   data-testid={`live-xmr-send-amt-${pct}`}
                   onClick={() => fillPct(pct)}
                   disabled={unlockedPico === 0n}
-                  style={{
-                    flex: 1,
-                    justifyContent: 'center',
-                    cursor: unlockedPico === 0n ? 'not-allowed' : 'pointer',
-                    opacity: unlockedPico === 0n ? 0.5 : 1,
-                  }}
+                  style={{ flex: 1, justifyContent: 'center' }}
                 >
                   {pct}%
                 </button>
@@ -664,12 +659,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
                 disabled={unlockedPico === 0n}
                 title={unlockedPico === 0n ? 'Nothing to sweep: no unlocked XMR balance yet.' : undefined}
                 onClick={toggleMax}
-                style={{
-                  flex: 1,
-                  justifyContent: 'center',
-                  cursor: unlockedPico === 0n ? 'not-allowed' : 'pointer',
-                  opacity: unlockedPico === 0n ? 0.5 : 1,
-                }}
+                style={{ flex: 1, justifyContent: 'center' }}
               >
                 Max
               </button>

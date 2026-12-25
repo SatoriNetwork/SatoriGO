@@ -568,7 +568,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
               Available: {account ? formatRaoForDisplay(spendableRao) : '-'} TAO
             </div>
 
-            <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+            <div className="amt-chips" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
               <button
                 type="button"
                 className={sweep ? 'chip' : 'chip neutral'}
@@ -576,7 +576,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
                 aria-pressed={sweep}
                 disabled={runtimeBlocked || spendableRao === 0n}
                 onClick={toggleMax}
-                style={{ flex: 1, justifyContent: 'center', cursor: runtimeBlocked || spendableRao === 0n ? 'not-allowed' : 'pointer' }}
+                style={{ flex: 1, justifyContent: 'center' }}
               >
                 Max
               </button>

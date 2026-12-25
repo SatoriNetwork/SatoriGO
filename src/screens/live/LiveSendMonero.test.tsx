@@ -295,6 +295,18 @@ describe('LiveSendMonero', () => {
     expect(screen.getByTestId('live-xmr-send-amt-75')).toBeDisabled();
   });
 
+  it('with nothing unlocked no chip can be pressed, and the row gives each the one dead look', () => {
+    hoisted.state.monero.balance = { total: 500_000_000_000n, unlocked: 0n, height: 1, daemonHeight: 1 } as unknown;
+    renderScreen();
+    for (const which of ['amt-25', 'amt-50', 'amt-75', 'sweep']) {
+      const chip = screen.getByTestId(`live-xmr-send-${which}`);
+      expect(chip).toBeDisabled();
+      expect(chip.parentElement).toHaveClass('amt-chips');
+      // A style of the chip's own would win over the row's rule.
+      expect([chip.style.opacity, chip.style.cursor]).toEqual(['', '']);
+    }
+  });
+
   it('offers the address book scoped to Monero addresses, and fills the recipient', () => {
     hoisted.state.addressBook = [
       { label: 'XMR friend', address: XMR_B },

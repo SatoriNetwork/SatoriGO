@@ -575,7 +575,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
               Available: {withTicker(snapshot ? zatToText(availableZat) : 'Loading…', 'ZEC')}
             </div>
 
-            <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+            <div className="amt-chips" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
               {[25, 50, 75].map((pct) => (
                 <button
                   key={pct}
@@ -583,7 +583,8 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
                   className="chip neutral"
                   data-testid={`live-zec-send-amt-${pct}`}
                   onClick={() => fillPct(pct)}
-                  style={{ flex: 1, justifyContent: 'center', cursor: 'pointer' }}
+                  disabled={availableZat === 0n}
+                  style={{ flex: 1, justifyContent: 'center' }}
                 >
                   {pct}%
                 </button>
@@ -602,12 +603,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
                       : undefined
                 }
                 onClick={toggleMax}
-                style={{
-                  flex: 1,
-                  justifyContent: 'center',
-                  cursor: availableZat === 0n ? 'not-allowed' : 'pointer',
-                  opacity: availableZat === 0n ? 0.5 : 1,
-                }}
+                style={{ flex: 1, justifyContent: 'center' }}
               >
                 Max
               </button>

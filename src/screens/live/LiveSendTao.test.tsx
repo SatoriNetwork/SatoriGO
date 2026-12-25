@@ -138,6 +138,20 @@ describe('LiveSendTao', () => {
     expect(taoMaxFill(50_000n)).toBe(0n);
   });
 
+  it.each([
+    ['nothing is spendable', 'same', 0n],
+    ['the runtime is blocked', 'layout-changed', 2_000_000_000n],
+  ] as const)('while %s Max cannot be pressed, and its row gives it the one dead look', (_why, runtime, spendable) => {
+    hoisted.state.tao.runtime = runtime;
+    hoisted.state.tao.account = { exists: true, info: null, spendable, finalizedHash: '', finalizedNumber: 0 } as unknown;
+    renderScreen();
+    const chip = screen.getByTestId('live-tao-send-max');
+    expect(chip).toBeDisabled();
+    expect(chip.parentElement).toHaveClass('amt-chips');
+    // A style of the chip's own would win over the row's rule.
+    expect([chip.style.opacity, chip.style.cursor]).toEqual(['', '']);
+  });
+
   it('Max sends that amount as an ordinary transfer (sweep: false)', async () => {
     hoisted.state.buildTaoSend.mockImplementation(async () => {
       hoisted.state.taoSend = plan;

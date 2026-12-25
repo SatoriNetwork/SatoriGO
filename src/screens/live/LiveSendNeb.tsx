@@ -536,7 +536,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
               </div>
             )}
 
-            <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+            <div className="amt-chips" style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
               {[25, 50, 75].map((pct) => (
                 <button
                   key={pct}
@@ -545,7 +545,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
                   data-testid={`live-neb-send-amt-${pct}`}
                   disabled={blocked || spendable === 0n}
                   onClick={() => fillPct(pct)}
-                  style={{ flex: 1, justifyContent: 'center', cursor: blocked || spendable === 0n ? 'not-allowed' : 'pointer' }}
+                  style={{ flex: 1, justifyContent: 'center' }}
                 >
                   {pct}%
                 </button>
@@ -557,7 +557,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
                 aria-pressed={sweep}
                 disabled={blocked || spendable === 0n}
                 onClick={toggleMax}
-                style={{ flex: 1, justifyContent: 'center', cursor: blocked || spendable === 0n ? 'not-allowed' : 'pointer' }}
+                style={{ flex: 1, justifyContent: 'center' }}
               >
                 Max
               </button>

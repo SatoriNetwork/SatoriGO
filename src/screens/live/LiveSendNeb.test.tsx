@@ -225,6 +225,18 @@ describe('LiveSendNeb', () => {
     expect(screen.getByTestId('live-neb-send-max')).toBeDisabled();
   });
 
+  it('with nothing spendable no chip can be pressed, and the row gives each the one dead look', () => {
+    hoisted.state.neb = { snapshot: { spendableTotal: 0n, maturingTotal: 100n, lock: { state: 'open' } }, pendingSend: null };
+    renderScreen();
+    for (const which of ['amt-25', 'amt-50', 'amt-75', 'max']) {
+      const chip = screen.getByTestId(`live-neb-send-${which}`);
+      expect(chip).toBeDisabled();
+      expect(chip.parentElement).toHaveClass('amt-chips');
+      // A style of the chip's own would win over the row's rule.
+      expect([chip.style.opacity, chip.style.cursor]).toEqual(['', '']);
+    }
+  });
+
   it('a pending earlier send is a full-width notice and blocks Send', () => {
     hoisted.state.neb = { snapshot: { spendableTotal: 200_000_000n, maturingTotal: 0n, lock: { state: 'open' } }, pendingSend: { txid: 'old' } };
     renderScreen();
