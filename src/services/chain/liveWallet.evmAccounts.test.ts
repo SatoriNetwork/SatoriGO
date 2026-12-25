@@ -334,6 +334,34 @@ describe('LiveWalletService: EVM accounts on one seed', () => {
     expect(await storedWallets()).toHaveLength(1);
   }, 60_000);
 
+  // lock() zeroes the seed where it lies, so nothing is derived from it after a wait.
+  it.each(['while the store is read, before the networks are asked', 'while the networks are asked'])(
+    '5b. a lock %s: no address is saved that the words do not give',
+    async (when) => {
+      const svc = new LiveWalletService(offlineClient);
+      await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'EVM', '', { family: 'evm' });
+      const storage = getStorage();
+      const get = storage.get.bind(storage);
+      let reads = 0;
+      vi.spyOn(storage, 'get').mockImplementation(async <T,>(key: string) => {
+        const value = await get<T>(key);
+        // The scan's second read: it has the seed by then.
+        if (key === 'liveWallets' && ++reads === 2 && when.startsWith('while the store')) svc.lockApp();
+        return value;
+      });
+      await svc.discoverEvmAccounts(async (addresses) => {
+        if (when.startsWith('while the networks')) svc.lockApp();
+        return addresses.map(() => true);
+      });
+      expect(svc.isUnlocked()).toBe(false);
+
+      const own: string[] = [];
+      for (let i = 0; i <= EVM_ACCOUNT_SCAN_MAX; i++) own.push((await vectorKeys(i)).address);
+      expect((await storedWallets()).map((w) => w.address)).toEqual(own);
+    },
+    60_000,
+  );
+
   it('6. account operations refuse clearly when locked, on a pk wallet and on a UTXO wallet', async () => {
     const svc = new LiveWalletService(offlineClient);
     await svc.import(VECTOR_MNEMONIC, PW, 'mainnet', 'EVM', '', { family: 'evm' });

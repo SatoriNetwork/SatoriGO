@@ -5068,8 +5068,14 @@ export class LiveWalletService implements WalletEngine {
     const probeStore = await this.loadStore();
     const probeEntry = this.requireEvmSeedEntry(probeStore);
     const seed = this.requireSeed();
+    // Everything from the seed is derived here, before any wait: lock() zeroes it where it lies, so nothing is
+    // derived from it after one.
     const seedGroup = this.evmSeedGroupOf(probeEntry, evm, seed);
-    const seedId = seedIdOf(seed); // now: a lock during a wait below zeroes the seed
+    const seedId = seedIdOf(seed);
+    const candidates: string[] = [];
+    for (let index = 1; index <= EVM_ACCOUNT_SCAN_MAX; index++) {
+      candidates.push(this.evmAddressAt(evm, seed, index));
+    }
     const walletId = probeEntry.id;
     // The group must exist BEFORE the probe: the entries created afterwards
     // join it, and a pre-feature entry that never joined would be left outside
@@ -5085,10 +5091,6 @@ export class LiveWalletService implements WalletEngine {
       return needsSave ? true : NO_WRITE;
     });
 
-    const candidates: string[] = [];
-    for (let index = 1; index <= EVM_ACCOUNT_SCAN_MAX; index++) {
-      candidates.push(this.evmAddressAt(evm, seed, index));
-    }
     const verdicts = await probe(candidates);
     let highest = 0;
     for (let i = 0; i < candidates.length; i++) {
