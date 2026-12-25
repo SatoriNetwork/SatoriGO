@@ -1637,11 +1637,12 @@ describe('runCheck: the gateway asks it to slow down', () => {
     expect(read).toEqual(['n1:neb', 'n2:neb']);
   });
 
-  /** A wallet on Base that was paid since its first look, and whose list of payments fails `times` over, refused for
-   *  speed unless `reason` says otherwise. `asks` takes when the list was asked for. */
+  /** A wallet on Base that was paid since its first look, and whose lists of payments, the coin's and the tokens', each
+   *  fail `times` over, refused for speed unless `reason` says otherwise. `asks` takes when the coin's was asked for. */
   async function paid(times: number, reason: EvmIndexerError['reason'] = 'rate-limited', asks: number[] = []) {
     const node = { block: 100n, native: 0n };
     let refusals = times;
+    let tokenRefusals = times;
     const evm: Servers['evm'] = async () => ({
       chain: { displayName: 'Base', nativeTicker: 'ETH', nativeDecimals: 18 },
       rpc: {
@@ -1654,7 +1655,10 @@ describe('runCheck: the gateway asks it to slow down', () => {
           if (refusals-- > 0) throw new EvmIndexerError(reason, 'the list was not given');
           return [{ hash: '0x1', from: PAYER, to: owner(1), value: 7n, blockNumber: 105n, isError: false }] as never;
         },
-        listTokenTransfers: async () => [] as never,
+        listTokenTransfers: async () => {
+          if (tokenRefusals-- > 0) throw new EvmIndexerError(reason, 'the list was not given');
+          return [] as never;
+        },
       },
     });
     const run = phone(watchOf(wallets(1, ['base'])), servers(() => none(), { evm }));
@@ -1691,6 +1695,22 @@ describe('runCheck: the gateway asks it to slow down', () => {
     vi.useFakeTimers();
     const next = await paid(Infinity);
     expect([await next(), await next(), await next()]).toEqual([[], [], ['Received 0.000000000000000007 ETH']]);
+  });
+
+  it('a refusal long after the first, with accounts read between them, gives nothing up: the look reads them all', async () => {
+    vi.useFakeTimers();
+    let question = 0;
+    // The first and the fifth question are refused, and each answer takes 7 seconds.
+    const history = async () => {
+      if (++question === 1 || question === 5) throw new NebRpcError('http', 'The NEB history is busy', { status: 429 });
+      await new Promise((done) => setTimeout(done, 7_000));
+      return { tip: { height: 50 }, pending: [], entries: [], next: null };
+    };
+    const accounts = [1, 2, 3, 4, 5].map((n) =>
+      account({ key: `n${n}:neb`, walletId: `n${n}`, kind: 'neb', chain: 'neb:mainnet', addresses: [encodeNebAddress(new Uint8Array(32).fill(n))] }),
+    );
+    const { read } = await look(accounts, servers(() => none(), { neb: () => ({ history }) as never }));
+    expect(read).toEqual(['n2:neb', 'n3:neb', 'n4:neb', 'n1:neb', 'n5:neb']);
   });
 
   it.each([

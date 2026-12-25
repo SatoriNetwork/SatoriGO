@@ -334,6 +334,16 @@ describe('a shared wallet payment that waits for a signature, on Base', () => {
     return going;
   };
 
+  it('3: two shared wallets of one network are read over one node, made once in a run', async () => {
+    const other = `0x${'5'.repeat(40)}`;
+    fake.others[other] = {};
+    const accounts = [shared(), shared(O1, 'w2', {}, other)];
+    let made = 0;
+    const p = phone(accounts, { ...liveServers, node: (chain) => (made++, liveServers.node(chain)) });
+    expect((await p.run()).reported).toEqual(accounts.map((a) => a.key));
+    expect(made).toBe(1);
+  });
+
   it("3: the networks are read at once and Safe's service is asked one question at a time, 500 ms apart or more", async () => {
     await fakeTime();
     const answer = fake.fetch;
