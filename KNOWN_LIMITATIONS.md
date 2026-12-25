@@ -478,7 +478,7 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     here), has no button in Settings, and on an unused wallet asks about
     340 history reads, because the gateway answers history one address and 200,000
     blocks at a time. It asks eight a second, under the gateway's limit, so it
-    takes about a minute; cut short by a lock or a closed popup, it goes on at the
+    takes about 45 seconds; cut short by a lock or a closed popup, it goes on at the
     next unlock past what was already answered. Activity still lists only
     /0/0 and addresses that hold, or have held while watched, a coin. Reads and sends go through the Satori GO
     gateway to public lightwalletd servers, which therefore see the wallet's addresses. The

@@ -2,12 +2,15 @@
 // Bitcoin-family scan walks: a chain ends after 20 addresses in a row with no
 // transaction. The gateway answers history one address and one span of blocks at
 // a time, so a coin is looked for first (one call for 20 addresses) and history
-// only for the addresses above the highest one that holds a coin.
+// only for the addresses above the highest one that holds a coin. Those reads go
+// out side by side: the pace below is what a scan waits on.
 
+import { eachAtOnce } from '../../eachAtOnce';
 import { ZCASH_HISTORY_FLOOR, ZCASH_TXS_SPAN, ZcashRpcError, type ZcashRpc } from './rpc';
 
-/** History calls in flight for one address. */
-const SPANS_AT_ONCE = 4;
+/** History calls in flight: a second's worth at the pace below, so an answer
+ *  that takes under a second holds nothing up. */
+const CALLS_AT_ONCE = 8;
 
 /** One history read every this often. The gateway lets about ten a second
  *  through after a short burst and answers 429 past that, and the open wallet's
@@ -44,23 +47,14 @@ export function pacedZcashRpc(rpc: ZcashRpc): ZcashRpc {
   };
 }
 
-/** Newest blocks first, so a used address answers early; an unused one costs
- *  every span. */
-async function hasHistory(rpc: ZcashRpc, address: string, tip: number): Promise<boolean> {
+/** The spans one history is read in, newest first, so a used address answers
+ *  early; an unused one costs them all. */
+function spansTo(tip: number): [number, number][] {
   const spans: [number, number][] = [];
   for (let end = tip; end >= ZCASH_HISTORY_FLOOR; end -= ZCASH_TXS_SPAN + 1) {
     spans.push([Math.max(ZCASH_HISTORY_FLOOR, end - ZCASH_TXS_SPAN), end]);
   }
-  for (let i = 0; i < spans.length; i += SPANS_AT_ONCE) {
-    const pages = await Promise.all(
-      spans.slice(i, i + SPANS_AT_ONCE).map(([start, end]) => {
-        const read = () => rpc.txs(address, start, end);
-        return read().catch(read); // one retry: an unused wallet is hundreds of calls
-      }),
-    );
-    if (pages.some((p) => p.txs.length > 0 || p.truncated)) return true;
-  }
-  return false;
+  return spans;
 }
 
 /**
@@ -69,7 +63,8 @@ async function hasHistory(rpc: ZcashRpc, address: string, tip: number): Promise<
  * were seen above it; a walk that stopped at `max` first has a lower bound.
  * `failed` means a call did not answer, or `stopped` ended the walk, and `used`
  * is then a lower bound too. The history of an address `known` answers for (true
- * = it has some) is not asked again, and `answered` is told each one that was read.
+ * = it has some) is not asked again, and `answered` is told what each read answered,
+ * save one below a find, which does not count.
  */
 export async function zcashHighestUsed(
   rpc: ZcashRpc,
@@ -86,29 +81,59 @@ export async function zcashHighestUsed(
   let used = -1;
   let seen = 0;
   try {
-    const tip = (await rpc.info()).height;
+    const spans = spansTo((await rpc.info()).height);
     for (;;) {
       const end = Math.min(used + 1 + opts.gap, opts.max);
       if (end <= seen) return { used, failed: false, endedOnGapLimit: seen - (used + 1) >= opts.gap };
       const batch = Array.from({ length: end - seen }, (_, i) => addressAt(seen + i));
       const funded = new Set((await rpc.utxos(batch)).utxos.map((u) => u.address));
-      for (let i = batch.length - 1; i >= 0; i--) {
-        if (opts.stopped?.()) return { used, failed: true, endedOnGapLimit: false };
-        opts.onAddress?.();
-        if (funded.has(batch[i])) {
-          used = seen + i;
-          break;
-        }
-        let has = opts.known?.(seen + i);
-        if (has === undefined) {
-          has = await hasHistory(rpc, batch[i], tip);
-          await opts.answered?.(seen + i, has);
-        }
-        if (has) {
-          used = seen + i;
-          break;
+      // The highest of the batch known to be used, and the highest a read failed for.
+      let found = -1;
+      let failed = -1;
+      let stopped = false;
+      // Top down, to the first a coin or an earlier read says is used.
+      const reads: { index: number; span: [number, number] }[] = [];
+      const unread = new Map<number, number>();
+      for (let i = batch.length - 1; i >= 0 && found < 0; i--) {
+        const index = seen + i;
+        const has = funded.has(batch[i]) ? true : opts.known?.(index);
+        if (has) found = index;
+        if (has !== undefined) opts.onAddress?.();
+        else {
+          unread.set(index, spans.length);
+          for (const span of spans) reads.push({ index, span });
         }
       }
+      // Side by side, as each is needed unless one above it turns out used. Nothing
+      // is started at or below a find, nor below a failure, which only a find above
+      // it makes good.
+      await eachAtOnce(reads, CALLS_AT_ONCE, async ({ index, span }) => {
+        if (stopped || index <= Math.max(found, failed)) return;
+        if (span === spans[0]) {
+          if (opts.stopped?.()) {
+            stopped = true;
+            return;
+          }
+          opts.onAddress?.();
+        }
+        const read = () => rpc.txs(batch[index - seen], ...span);
+        let page: Awaited<ReturnType<typeof read>>;
+        try {
+          page = await read().catch(read); // one retry: an unused wallet is hundreds of calls
+        } catch {
+          failed = Math.max(failed, index);
+          return;
+        }
+        const left = unread.get(index)! - 1;
+        unread.set(index, left);
+        const has = page.txs.length > 0 || page.truncated;
+        if (index > found && (has || left === 0)) {
+          if (has) found = index;
+          await opts.answered?.(index, has);
+        }
+      });
+      if (stopped || failed > found) return { used, failed: true, endedOnGapLimit: false };
+      if (found >= 0) used = found;
       seen = end;
     }
   } catch {

@@ -86,6 +86,63 @@ describe('zcashHighestUsed', () => {
     expect((await zcashHighestUsed(gateway({ coins: [5] }).rpc, addressAt, { gap: 20, max: 500, known })).used).toBe(5);
   });
 
+  describe('the reads of addresses not yet answered for', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    /** A gateway that takes `ms(address)` over each history read; `answer` is what it then says. */
+    function slow(ms: (address: string) => number, answer: (address: string, start: number) => boolean = () => false) {
+      const tip = ZCASH_HISTORY_FLOOR + 16 * (ZCASH_TXS_SPAN + 1); // 17 spans, as the chain stands
+      const asked: string[] = [];
+      const rpc = {
+        info: async () => ({ height: tip }),
+        utxos: async () => ({ utxos: [] }),
+        txs: async (address: string, start: number) => {
+          asked.push(address);
+          await later(ms(address));
+          return { txs: answer(address, start) ? [{}] : [], truncated: false };
+        },
+      } as unknown as ZcashRpc;
+      return { rpc, asked, tip };
+    }
+    const run = async <T>(work: Promise<T>) => {
+      await vi.runAllTimersAsync();
+      return work;
+    };
+
+    it('a chain never used waits on the pace alone, not on one answer after another', async () => {
+      vi.useFakeTimers();
+      const { rpc, asked } = slow(() => 800);
+      const from = Date.now();
+      expect(await run(walk(pacedZcashRpc(rpc)))).toEqual({ used: -1, failed: false, endedOnGapLimit: true });
+      expect(asked).toHaveLength(20 * 17);
+      // One read every 125 ms, and the last one's answer.
+      expect(Date.now() - from).toBeLessThanOrEqual(20 * 17 * 125 + 800);
+    });
+
+    it('a find starts no more reads below it than were already out', async () => {
+      vi.useFakeTimers();
+      const { rpc, asked, tip } = slow(
+        () => 300,
+        (address, start) => address === addressAt(19) && start === tip - ZCASH_TXS_SPAN,
+      );
+      expect((await run(walk(pacedZcashRpc(rpc)))).used).toBe(19);
+      expect(asked.filter((a) => Number(a.slice(2)) < 19).length).toBeLessThan(8);
+    });
+
+    it('a read that fails below a find is nothing: the walk is whole', async () => {
+      vi.useFakeTimers();
+      const { rpc } = slow(
+        (address) => (address === addressAt(19) ? 900 : 10),
+        (address) => {
+          if (address === addressAt(18)) throw new Error('gateway busy');
+          return address === addressAt(19);
+        },
+      );
+      expect(await run(walk(rpc))).toEqual({ used: 19, failed: false, endedOnGapLimit: true });
+    });
+  });
+
   it('stops reading once it is told to, with a lower bound', async () => {
     const { rpc, calls } = gateway();
     let asked = 0;
