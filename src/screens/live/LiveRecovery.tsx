@@ -1172,12 +1172,15 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
         I have a backup file
       </Button>
       {nativeMagicKeys && threeWays && <BringAgainPastPassword />}
-      {/* The honest floor: what is left when nothing above can be used. */}
-      <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }} data-testid="live-recover-floor">
-        With {threeWays ? 'none of these' : 'neither'}, your wallets can only be brought back from their {restoredFrom(wallets)}, on{' '}
-        {oldVersionKept ? 'another phone' : 'a fresh install'}. Your password is not stored anywhere but this
-        device, so there is nothing we can reset for you.
-      </p>
+      {/* The honest floor: what is left when nothing above can be used. Not said before the phone has
+          answered whether the third way is there. */}
+      {threeWays !== null && (
+        <p className="text-faint" style={{ fontSize: 11, margin: '11px 2px 0', lineHeight: 1.5 }} data-testid="live-recover-floor">
+          With {threeWays ? 'none of these' : 'neither'}, your wallets can only be brought back from their {restoredFrom(wallets)}, on{' '}
+          {oldVersionKept ? 'another phone' : 'a fresh install'}. Your password is not stored anywhere but this
+          device, so there is nothing we can reset for you.
+        </p>
+      )}
       <Button
         block
         variant="secondary"

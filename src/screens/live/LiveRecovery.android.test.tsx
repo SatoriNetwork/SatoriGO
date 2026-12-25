@@ -136,13 +136,21 @@ describe('forgot the password, on a phone that may have had the old version', ()
     expect(menu.textContent).not.toContain('fresh install');
   });
 
-  // Not knowing yet is not knowing that it had none: a fresh install would take the old version's keys.
-  it('says it already while the phone has not answered', async () => {
-    magic.kept.mockReturnValue(new Promise(() => {}));
+  // Not knowing yet is not knowing that it had none. The warning is right to say early: a fresh install would
+  // take the old version's keys. What is left with none of the ways is not: one may still be here.
+  it.each([
+    ['kept', 'With none of these', 'on another phone.', true],
+    ['none', 'With neither', 'on a fresh install.', false],
+  ])('warns at once, and counts the ways only once the phone has answered (%s)', async (status, count, where, third) => {
+    let answer!: (a: { status: string }) => void;
+    magic.kept.mockReturnValue(new Promise((done) => (answer = done)));
     await forgot();
     expect(screen.getByTestId('live-recover-keep').textContent).toBe(KEPT);
-    expect(floor()).toContain('on another phone.');
-    expect(screen.getByTestId('live-recover-menu').textContent).not.toContain('fresh install');
+    expect(screen.queryByTestId('live-recover-floor')).toBeNull();
+    await act(async () => answer({ status }));
+    expect(floor()).toContain(`${count}, your wallets`);
+    expect(floor()).toContain(where);
+    expect(screen.queryByTestId('live-recover-old-version') !== null).toBe(third);
   });
 
   it('says it where the phone could not be asked', async () => {
