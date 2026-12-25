@@ -112,7 +112,8 @@ function seed(wallets: WalletSummary[], over: Partial<ReturnType<typeof state>> 
       migrated: wallets.filter((w) => w.passwordless).map((w) => w.id),
       kept: [] as string[],
     })),
-    finishForcedAppPassword: vi.fn(async () => {}),
+    // As the real one, which leaves this screen's phase: a phase left standing is a handover that was refused.
+    finishForcedAppPassword: vi.fn(async () => useLiveStore.setState({ phase: 'ready' })),
     revealPasswordlessBackup: vi.fn(async (id: string) => ({
       kind: 'seed' as const,
       secret: `phrase of ${wallets.find((w) => w.id === id)?.name ?? '?'}`,

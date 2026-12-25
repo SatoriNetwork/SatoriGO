@@ -55,7 +55,7 @@ import { useTypedInView } from './useTypedInView';
 
 export function LiveForceAppPassword() {
   const oldVersionKept = useOldVersionKept({ sure: true });
-  const wallets = useLiveStore((s) => s.wallets);
+  const inStore = useLiveStore((s) => s.wallets);
   const setAppPassword = useLiveStore((s) => s.setAppPassword);
   const finishForcedAppPassword = useLiveStore((s) => s.finishForcedAppPassword);
   const revealPasswordlessBackup = useLiveStore((s) => s.revealPasswordlessBackup);
@@ -64,7 +64,12 @@ export function LiveForceAppPassword() {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  /** The list as it stood when Set was pressed, held while Set is at work, and the screen speaks of that one: the
+   *  store reads the list again before it answers, and over that list the offer says no wallet is left without a
+   *  password. Not let go once the password is set: the offer is then on its way out. */
+  const [pressedOn, setPressedOn] = useState<typeof inStore | null>(null);
+  const wallets = pressedOn ?? inStore;
+  const busy = pressedOn !== null;
   /** "Not now" was tapped: the phone's lock is being asked. */
   const [leaving, setLeaving] = useState(false);
   /** Which wallet's backup is on screen, if any. */
@@ -83,6 +88,9 @@ export function LiveForceAppPassword() {
   const { counted, unprotected, ownPassword, apart, said, moved } = byPassword(wallets);
   const revealTarget = unprotected.find((w) => w.id === revealId) ?? null;
 
+  // A read of the phone's store can be refused here: the page is then left as it is, to be pressed again.
+  const handOver = () => finishForcedAppPassword().catch(() => {});
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
@@ -95,10 +103,11 @@ export function LiveForceAppPassword() {
       setError('App passwords do not match.');
       return;
     }
-    setBusy(true);
+    setPressedOn(wallets);
     const result = await setAppPassword(password);
-    setBusy(false);
-    if (!result.ok) {
+    // Written with none left behind is set, whatever failed after the move: no offer has a wallet left to name.
+    if (!result.ok && !(result.written && result.kept.length === 0)) {
+      setPressedOn(null);
       setError(result.error ?? 'Could not set the app password.');
       return;
     }
@@ -107,8 +116,10 @@ export function LiveForceAppPassword() {
     // ONE wallet, all of it moved, nothing left to explain: go straight in.
     // Anything else and the user is owed the state they are now in.
     if (counted.length <= 1 && ownPassword.length === 0 && result.kept.length === 0) {
-      await finishForcedAppPassword();
-      return;
+      // Not after a lock meanwhile: its screen stands, and the handover would leave it for the wallet's.
+      if (useLiveStore.getState().phase === 'force-app-password') await handOver();
+      // Still here, the handover was refused: the password is set, and the end page says so.
+      if (useLiveStore.getState().phase !== 'force-app-password') return;
     }
     // `moved` is this render's, of the list as it stood before the move.
     setDone(moved(result));
@@ -151,7 +162,7 @@ export function LiveForceAppPassword() {
             block
             style={{ marginTop: 18 }}
             data-testid="live-force-app-password-continue"
-            onClick={() => void finishForcedAppPassword()}
+            onClick={() => void handOver()}
           >
             Continue
           </Button>
