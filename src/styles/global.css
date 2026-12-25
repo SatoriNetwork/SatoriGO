@@ -2455,7 +2455,8 @@ button.list-row:hover, a.list-row:hover { background: var(--card-hover); border-
   font-weight: 650;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
 }
-.lock-change:hover { background: var(--card-hover); border-color: var(--border-strong); }
+.lock-change:hover:not(:disabled) { background: var(--card-hover); border-color: var(--border-strong); }
+.lock-change:disabled { opacity: 0.45; cursor: not-allowed; }
 .lock-change:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* List view: a title row, then the list takes every remaining pixel and scrolls

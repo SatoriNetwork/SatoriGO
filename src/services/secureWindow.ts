@@ -6,6 +6,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { nativeSecureWindow } from '#platform-native';
 import type { NativeSecureWindow } from '../platform/types';
+import { onceDrawn } from './onceDrawn';
 
 let holders = 0;
 /** The shell's answer to "make it secure", while that is the last it was asked. */
@@ -22,13 +23,11 @@ function release(set: NativeSecureWindow): void {
   holders -= 1;
   // The frame the screen was just taken out of is still shown: the window stays secure until the page
   // has drawn one without it, and longer if another such screen came meanwhile.
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      if (holders > 0 || !secured) return;
-      secured = null;
-      void set(false).catch(() => undefined);
-    }),
-  );
+  onceDrawn(() => {
+    if (holders > 0 || !secured) return;
+    secured = null;
+    void set(false).catch(() => undefined);
+  });
 }
 
 /** Holds the window secure while `active`. True once it is: what shows a secret draws it only then. */

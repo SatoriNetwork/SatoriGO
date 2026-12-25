@@ -2,8 +2,9 @@
 // is drawn (`NativeLaunch`, platform/types.ts).
 
 import { nativeLaunch } from '#platform-native';
+import { onceDrawn } from './onceDrawn';
 
-/** Says it, once what was just rendered is on the screen: the second frame from now. */
+/** Says it, once what was just rendered is on the screen. */
 export function readyOnceDrawn(): void {
-  requestAnimationFrame(() => requestAnimationFrame(() => nativeLaunch.ready()));
+  onceDrawn(() => nativeLaunch.ready());
 }

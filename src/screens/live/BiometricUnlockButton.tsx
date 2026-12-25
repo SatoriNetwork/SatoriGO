@@ -8,11 +8,14 @@ export function BiometricUnlockButton({
   busy,
   note,
   run,
+  held,
 }: {
   kind: BiometryKind | null;
   busy: boolean;
   note: string | null;
   run: () => Promise<void>;
+  /** A password is being tried, by the typed one or by this button. */
+  held?: boolean;
 }) {
   if (!kind && !note) return null;
   return (
@@ -23,6 +26,7 @@ export function BiometricUnlockButton({
           variant="secondary"
           block
           loading={busy}
+          disabled={held}
           style={{ marginTop: 10 }}
           onClick={() => void run()}
           data-testid="live-biometric-unlock"

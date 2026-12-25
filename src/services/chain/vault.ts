@@ -18,7 +18,7 @@
 // used throughout; all binary fields in the record are base64 strings so the
 // record is plain-JSON-serializable.
 
-import { scryptAsync } from '@noble/hashes/scrypt';
+import { scryptDrawn } from './scryptDrawn';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import {
   asRefusal,
@@ -159,7 +159,7 @@ async function deriveKey(
   p: number,
 ): Promise<CryptoKey> {
   const passwordBytes = utf8Encode(password);
-  const dk = await scryptAsync(passwordBytes, salt, { N, r, p, dkLen: DK_LEN });
+  const dk = await scryptDrawn(passwordBytes, salt, { N, r, p, dkLen: DK_LEN });
   try {
     return await crypto.subtle.importKey('raw', dk, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
   } finally {

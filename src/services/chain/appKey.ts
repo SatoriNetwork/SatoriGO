@@ -42,7 +42,7 @@
 // is still strictly better than holding one long-lived CryptoKey, which JS
 // could neither zero NOR drop early.
 
-import { scryptAsync } from '@noble/hashes/scrypt';
+import { scryptDrawn } from './scryptDrawn';
 import { base64ToBytes, bytesToBase64 } from './base64';
 
 // ---------------------------------------------------------------------------
@@ -298,7 +298,7 @@ async function scryptMaster(
 ): Promise<Uint8Array> {
   const passwordBytes = utf8Encode(password);
   try {
-    return await scryptAsync(passwordBytes, salt, { N, r, p, dkLen: MASTER_KEY_LEN });
+    return await scryptDrawn(passwordBytes, salt, { N, r, p, dkLen: MASTER_KEY_LEN });
   } finally {
     passwordBytes.fill(0);
   }

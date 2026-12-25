@@ -349,16 +349,20 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     }
   };
 
-  /** The app password, typed or handed over by the fingerprint: the move runs once it is right. */
+  /** The app password, typed or handed over by the fingerprint: the move runs once it is right. One is tried at a
+   *  time, so that one move is started. */
   const open = async (entered: string): Promise<Opened> => {
-    if (view.kind !== 'password') return 'failed';
+    if (view.kind !== 'password' || busy) return 'failed';
     wasLeft.current = false;
+    setBusy(true);
     let ok: boolean;
     try {
       ok = await target().unlockApp(entered);
     } catch {
       setView({ kind: 'failed', read: true });
       return 'failed';
+    } finally {
+      setBusy(false);
     }
     setWrong(!ok);
     if (!ok) return 'wrong';
@@ -563,9 +567,9 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                 style={{ marginTop: 0 }}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  setBusy(true);
+                  // Sent while a password is being tried: dropped here, so that the field is left as it is.
+                  if (busy) return;
                   void open(password).then((opened) => {
-                    setBusy(false);
                     if (opened === 'opened') void savePasswordFor(APP_SLOT, password);
                     else setPassword('');
                   });
@@ -588,7 +592,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                 <Button type="submit" block loading={busy} disabled={!password} style={{ marginTop: 16 }}>
                   Unlock
                 </Button>
-                <BiometricUnlockButton {...biometric} />
+                <BiometricUnlockButton {...biometric} held={busy} />
                 {/* Not while either check is at work: the move would run behind the lock screen. */}
                 <Button type="button" block variant="secondary" style={{ marginTop: 10 }} disabled={busy || biometric.busy} onClick={onDone}>
                   {again ? 'Cancel' : 'Skip for now'}

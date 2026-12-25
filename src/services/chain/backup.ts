@@ -24,7 +24,7 @@
 // forgotten app password is survivable. Encrypting it with the thing that was
 // forgotten would make it useless in precisely the case it is for.
 
-import { scryptAsync } from '@noble/hashes/scrypt';
+import { scryptDrawn } from './scryptDrawn';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import { appName } from '../../platform/shell';
 
@@ -98,7 +98,7 @@ async function fileKey(
 ): Promise<Uint8Array> {
   const bytes = new TextEncoder().encode(password);
   try {
-    return await scryptAsync(bytes, salt, { N, r, p, dkLen: KEY_LEN });
+    return await scryptDrawn(bytes, salt, { N, r, p, dkLen: KEY_LEN });
   } finally {
     bytes.fill(0);
   }

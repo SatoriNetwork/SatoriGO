@@ -151,7 +151,7 @@ export function LiveLock(_props: LiveLockProps) {
       // With an app password set, a passwordless wallet must NOT be opened
       // silently: opening it is what moves it to the app key, and §6 says the
       // user has to be told and allowed to decline. The prompt below does that.
-      if (w?.passwordless && !appPasswordSet) void unlock('');
+      if (w?.passwordless && !appPasswordSet) void handleOpenPasswordless(false);
       return;
     }
     setPassword('');
@@ -184,9 +184,7 @@ export function LiveLock(_props: LiveLockProps) {
       triggerShake();
       return;
     }
-    setLoading(true);
     const opened = await open(password);
-    setLoading(false);
     if (opened !== 'opened' || !biometricSlot) return;
     if (!activeWallet?.appProtected) {
       // Moved to the app password by this very unlock, the wallet has none of its own: what was typed is not
@@ -197,9 +195,13 @@ export function LiveLock(_props: LiveLockProps) {
     void savePasswordFor(biometricSlot, password);
   };
 
-  // The password typed or handed over by the biometric: a failure shows the same for both.
+  // The password typed or handed over by the biometric: a failure shows the same for both. One is tried at a
+  // time: the page takes presses until scrypt starts, and the biometric may answer after a password was typed.
   const open = async (entered: string) => {
+    if (loading) return 'failed';
+    setLoading(true);
     const opened = await storeOpened(unlock(entered, { migrate: !keepOwnPassword }));
+    setLoading(false);
     if (opened !== 'opened') {
       setLocalError(opened === 'wrong' ? 'Incorrect password. Try again.' : 'Could not open this wallet. Try again.');
       setPassword('');
@@ -330,6 +332,8 @@ export function LiveLock(_props: LiveLockProps) {
           type="button"
           className="lock-change"
           data-testid="live-lock-change"
+          // Another wallet picked while this one is being opened would leave the page on this one, the record on that.
+          disabled={loading}
           onClick={() => setView('wallets')}
         >
           Change
@@ -634,7 +638,7 @@ export function LiveLock(_props: LiveLockProps) {
             >
               Unlock
             </Button>
-            <BiometricUnlockButton {...biometric} />
+            <BiometricUnlockButton {...biometric} held={loading} />
           </form>
         )}
 

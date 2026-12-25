@@ -240,6 +240,8 @@ export function LiveForceAppPassword() {
               icon={<Eye size={14} />}
               style={{ marginTop: i === 0 ? 0 : 7 }}
               data-testid={`live-force-app-password-reveal-${i}`}
+              // Its sheet derives a key of its own.
+              disabled={busy || leaving}
               onClick={() => setRevealId(w.id)}
             >
               {n === 1

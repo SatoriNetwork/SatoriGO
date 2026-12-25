@@ -74,15 +74,17 @@ export function LiveAppLock() {
       triggerShake();
       return;
     }
-    setLoading(true);
     const opened = await open(password);
-    setLoading(false);
     if (opened === 'opened') void savePasswordFor(APP_SLOT, password);
   };
 
-  // The password typed or handed over by the biometric: a failure shows the same for both.
+  // The password typed or handed over by the biometric: a failure shows the same for both. One is tried at a
+  // time: the page takes presses until scrypt starts, and the biometric may answer after a password was typed.
   const open = async (entered: string) => {
+    if (loading) return 'failed';
+    setLoading(true);
     const opened = await storeOpened(unlockApp(entered));
+    setLoading(false);
     if (opened !== 'opened') {
       // The SAME words the per-wallet lock screen uses.
       setLocalError(opened === 'wrong' ? 'Incorrect password. Try again.' : 'Could not open this wallet. Try again.');
@@ -151,7 +153,7 @@ export function LiveAppLock() {
           <Button type="submit" block loading={loading} style={{ marginTop: 16 }}>
             Unlock
           </Button>
-          <BiometricUnlockButton {...biometric} />
+          <BiometricUnlockButton {...biometric} held={loading} />
           <button
             type="button"
             className="lock-forgot"
