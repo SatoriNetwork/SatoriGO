@@ -269,6 +269,32 @@ describe('LiveHome Activity while history loads', () => {
   }, 30_000);
 });
 
+describe('LiveHome Activity with nothing listed', () => {
+  it('draws an empty history with another mark than one that is unavailable or delayed, which keep Wi-Fi', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'My EVM', 'evm:base');
+    await state().loadWallets();
+    const markOf = (title: string, message: string | null) => {
+      storeMod.useLiveStore.setState({
+        historyLoading: false,
+        loadingRefresh: false,
+        txs: [],
+        historyIssue: message === null ? null : { address: ADDR_1, message, serverMessage: '' },
+      });
+      const { unmount } = renderHome('activity');
+      const mark = screen.getByText(title).closest('.empty-state')!.querySelector('.empty-icon')!.innerHTML;
+      unmount();
+      return mark;
+    };
+    const none = markOf('No transactions yet', null);
+    const unavailable = markOf('Activity unavailable', 'The history service refused the request.');
+    const delayed = markOf('Activity delayed', 'Activity on Base is behind: the explorer has not caught up.');
+    expect(none).not.toBe(unavailable);
+    expect(none).not.toBe(delayed);
+    expect(unavailable).toContain('lucide-wifi');
+    expect(delayed).toContain('lucide-wifi');
+  }, 30_000);
+});
+
 describe('LiveHome wallet switcher: accounts of one seed (the EVM accounts design notes)', () => {
   // Every test here starts from a REAL EVM import, so the active chain target is
   // an EVM one and the switcher's chain scoping behaves as in the app.

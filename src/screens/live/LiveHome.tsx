@@ -3251,7 +3251,9 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                 />
               ) : (
                 <EmptyState
-                  icon={<Wifi size={20} />}
+                  // Nothing is wrong here: the mark an asset's own page has for no activity, not the
+                  // Wi-Fi of the state above.
+                  icon={<ArrowDownLeft size={20} />}
                   title="No transactions yet"
                   description={
                     stakingSupported()
