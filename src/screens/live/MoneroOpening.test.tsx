@@ -91,6 +91,21 @@ describe('a Monero wallet that is opening', () => {
     await waitFor(() => expect(screen.getByTestId('live-xmr-receive-address').textContent).toBe('4primaryAddress'));
     expect(screen.queryByTestId('live-xmr-receive-closed')).toBeNull();
   });
+
+  it('gives way to the form on a Send screen left up, once it is open', () => {
+    send();
+    expect(screen.getByTestId('live-xmr-send-closed').textContent).toBe('Opening the Monero wallet…');
+    act(() => setMonero({ host: { walletId: 'w1' } as unknown as MoneroWalletHost }));
+    expect(screen.queryByTestId('live-xmr-send-closed')).toBeNull();
+    expect(screen.getByTestId('live-xmr-send-submit')).toBeTruthy();
+  });
+
+  it('is said not to be open on a Receive screen left up, once the open fails', () => {
+    receive();
+    expect(screen.getByTestId('live-xmr-receive-closed').textContent).toBe('Opening the Monero wallet…');
+    act(() => setMonero({ status: 'error', error: 'The Monero node did not answer.' }));
+    expect(screen.getByTestId('live-xmr-receive-closed').textContent).toBe('Your Monero wallet is not open. Unlock it to receive.');
+  });
 });
 
 describe('a Monero wallet that is not opening', () => {
@@ -103,6 +118,14 @@ describe('a Monero wallet that is not opening', () => {
 
   it('is still said not to be open on Send', () => {
     send();
+    expect(screen.getByTestId('live-xmr-send-closed').textContent).toBe('Your Monero wallet is not open. Unlock it to send.');
+  });
+
+  it.each(['closed', 'busy'] as const)('is still said not to be open on Receive and Send when it is %s', (status) => {
+    setMonero({ status, error: null });
+    receive();
+    send();
+    expect(screen.getByTestId('live-xmr-receive-closed').textContent).toBe('Your Monero wallet is not open. Unlock it to receive.');
     expect(screen.getByTestId('live-xmr-send-closed').textContent).toBe('Your Monero wallet is not open. Unlock it to send.');
   });
 });
