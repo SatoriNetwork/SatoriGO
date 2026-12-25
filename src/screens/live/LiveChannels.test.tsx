@@ -55,6 +55,8 @@ const store = vi.hoisted(() => ({
   keeping: null as null | (() => ReturnType<Store['keepChannel']>),
   /** A test's own answer to hiding a channel. */
   hiding: null as null | ReturnType<Store['hideChannel']>,
+  /** What each look at one channel, from its page left open, came to. */
+  pageLooks: [] as ReturnType<Store['lookAtChannel']>[],
 }));
 vi.mock('../../store/channels', async (importOriginal) => {
   const real = await importOriginal<Store>();
@@ -100,6 +102,11 @@ vi.mock('../../store/channels', async (importOriginal) => {
     hideChannel: (address: string, hidden: boolean) => store.hiding ?? real.hideChannel(address, hidden),
     quoteClaim: (address: string) => drawn(real.quoteClaim(address)),
     quoteTakeBack: (address: string) => drawn(real.quoteTakeBack(address)),
+    lookAtChannel: (address: string) => {
+      const look = real.lookAtChannel(address);
+      store.pageLooks.push(look);
+      return look;
+    },
     pay: noted('pay', real.pay),
     claim: noted('claim', real.claim),
     takeBack: noted('takeBack', real.takeBack),
@@ -386,7 +393,7 @@ beforeEach(async () => {
   fakeRelays.reset();
   vi.stubGlobal('fetch', () => Promise.reject(new TypeError('no network in unit tests')));
   for (const key of await storage.keys()) if (key.startsWith('channels:')) await storage.remove(key);
-  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], left: [], strangers: null, looks: [], on: [], keeping: null, sent: [], acts: [], hiding: null });
+  Object.assign(store, { loaded: null, quoted: null, opens: [], funds: [], pays: [], reads: [], left: [], strangers: null, looks: [], on: [], keeping: null, sent: [], acts: [], hiding: null, pageLooks: [] });
   await open(mine);
   state().setRequirePasswordToSend(true);
   storeMod.useLiveStore.setState({ verifyPassword: checkPassword });
@@ -935,6 +942,26 @@ describe('channels with the same other side and nothing in them', () => {
     await screen.findByTestId('live-channel');
     expect(screen.getByTestId('live-channels-held').textContent).toBe('Held beforeSATORI');
     expect(screen.getByTestId('live-channels-lock').textContent).toBe('Locked for60 days');
+  });
+
+  it('name each thing they held once, where the coin went in twice and an asset too', async () => {
+    world.chain.give(bytesToHex(buildTransferAssetScriptFromHash160(addressToHash160(svc().deriveKey(0).address).hash, 'SATORI', 50n * COIN)), 0n);
+    const { address, script } = await opened(10n * COIN);
+    // The same key for as many days: each goes into the same channel.
+    expect((await opened(2n * COIN)).address).toBe(address);
+    const asset = await channels.quoteOpen(THEIR_KEY, 30, { coin: 0n, assets: { SATORI: 5n * COIN } });
+    if (!asset.ok) throw new Error(asset.message);
+    state().arm(true);
+    expect(await channels.fund(asset.draft)).toMatchObject({ ok: true });
+    world.chain.mine();
+    await channels.loadChannels();
+    const coins = world.chain.unspent(bytesToHex(p2shOutputScript(hexToBytes(script))));
+    expect(coins).toHaveLength(3);
+    for (const coin of coins) coin.spent = true;
+
+    renderList();
+    await settled();
+    expect(row(address, 'live-channels-held')).toBe('Held beforeEVR and SATORI');
   });
 });
 
@@ -1754,6 +1781,65 @@ describe('a channel page left open', () => {
     await refreshes();
     await waitFor(() => expect(paid()).toBe('Yours to claim3 EVR'));
     expect(screen.queryByTestId('live-channel-relay-note')).toBeNull();
+  });
+
+  /** The same refresh, and the page's look after it to its end. Gives what the look found. */
+  async function looked() {
+    const before = store.pageLooks.length;
+    await refreshes();
+    await waitFor(() => expect(store.pageLooks.length).toBe(before + 1));
+    return act(() => store.pageLooks[before]);
+  }
+
+  it('shows the list read again after a payment made from it, not what its last look found', async () => {
+    const { address } = await opened();
+    await openPage(address);
+    expect(await looked()).not.toBeNull();
+    tap('live-channel-pay');
+    type('live-channel-amount', '1');
+    tap('live-channel-review-open');
+    await screen.findByTestId('live-channel-review');
+    await confirm();
+    await screen.findByTestId('live-channel-paid');
+    tap('live-channel-done');
+    // The store's own figure, the closing fee held back beside the payment.
+    const left = amountWords((await viewOf(address)).left, 'EVR');
+    expect(left).not.toBe('10 EVR');
+    await waitFor(() => expect(screen.getByTestId('live-channels-left').textContent).toBe(`Left to pay${left}`));
+  });
+
+  it('keeps what a look put on it when the chain does not answer the next', async () => {
+    const { address, arrives } = await paymentOnTheWay();
+    await openPage(address);
+    arrives();
+    await looked();
+    expect(paid()).toBe('Yours to claim3 EVR');
+
+    world.chain.down = true;
+    expect(await looked()).toBeNull();
+    expect(paid()).toBe('Yours to claim3 EVR');
+  });
+
+  it('no longer says the chain did not answer once it has', async () => {
+    const { address } = await opened();
+    world.chain.down = true;
+    await openPage(address);
+    expect(screen.getByTestId('live-channel-chain-note')).toBeInTheDocument();
+
+    world.chain.down = false;
+    expect(await looked()).not.toBeNull();
+    expect(screen.queryByTestId('live-channel-chain-note')).toBeNull();
+  });
+
+  it('still says the relays did not answer after a look they did not answer', async () => {
+    const { address } = await paymentOnTheWay();
+    fakeRelays.down = true;
+    await openPage(address);
+    expect(screen.getByTestId('live-channel-relay-note')).toBeInTheDocument();
+
+    // The chain answers this look, so there is one, and the relays still do not.
+    expect(await looked()).not.toBeNull();
+    expect(screen.getByTestId('live-channel-relay-note')).toBeInTheDocument();
   });
 });
 
