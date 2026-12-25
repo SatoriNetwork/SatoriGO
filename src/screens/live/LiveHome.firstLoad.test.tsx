@@ -153,22 +153,26 @@ describe('Home after a read', () => {
   });
 });
 
-/** Unlocked, and the first read made: here it cannot be, the server answering nothing. */
+/** Unlocked, and the first read made: here it cannot be, the server answering nothing. A wallet made here, so
+ *  owed no look for more addresses: while one is owed it reads "-" whether or not the server answers. */
 async function unlockedOffline(saved?: LiveAssetBalance[]) {
   const refuses = async () => Promise.reject(new Error('the server did not answer'));
   vi.spyOn(LiveWalletService.prototype, 'getProvider').mockReturnValue({
-    getNetworkStatus: refuses,
+    // The real one never refuses this: of a server out of reach it answers a status that says so.
+    getNetworkStatus: async () => ({ ...connected, state: 'offline' as const, blockHeight: 0 }),
     getAllAssetBalances: refuses,
     getAddressHistory: refuses,
     classifyTxHash: refuses,
   } as never);
-  await state().importWallet(WORDS, PW, 'Words');
+  await state().createWallet(PW, 'Words');
+  state().clearPendingMnemonic();
   await waitFor(() => expect(state().offline).toBe(true));
   const address = state().address;
   state().lock();
   if (saved) await saveBalanceCache('mainnet', address, saved);
   expect(await state().unlock(PW)).toBe(true);
   await waitFor(() => expect(state().offline).toBe(true));
+  await waitFor(() => expect(state().addressScan.owed).toBeUndefined());
   if (saved) await waitFor(() => expect(state().assets).toHaveLength(saved.length));
 }
 
