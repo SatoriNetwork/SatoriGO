@@ -70,6 +70,7 @@ import { AccentSwatches } from '../settings/AppearanceSettings';
 import { RecoverySettings, RestoredLine } from './LiveRecovery';
 import { useWalletEdits } from './useWalletEdits';
 import { walletsBySecret } from './walletsBySecret';
+import { backHeld } from '../../services/phoneGestures';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSettingsStore } from '../../store/settingsStore';
 import {
@@ -379,7 +380,7 @@ function Shell({
   return (
     <div className="app-frame screen-enter">
       <div className="sub-header">
-        <button type="button" className="icon-btn" onClick={onBack} aria-label="Back">
+        <button type="button" className="icon-btn" onClick={() => { if (!backHeld(document)) onBack(); }} aria-label="Back">
           <ChevronLeft size={20} />
         </button>
         <h2>{title}</h2>

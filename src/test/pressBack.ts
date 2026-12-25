@@ -5,7 +5,7 @@ import { installBackButton } from '../services/phoneGestures';
 installBackButton(document, window);
 
 /** jsdom lays nothing out, so every element would count as hidden. */
-function laidOut(press: () => void): void {
+export function laidOut(press: () => void): void {
   const boxes = vi.spyOn(Element.prototype, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList);
   press();
   boxes.mockRestore();

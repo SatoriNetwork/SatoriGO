@@ -28,6 +28,7 @@ import type { BackupPreview, WalletSummary } from '../../services/chain/liveWall
 import type { RestoreKey } from '../../services/chain/restoreKey';
 import { isAndroid, nativeMagicKeys } from '#platform-native';
 import { inApp } from '../../platform/shell';
+import { backHeld } from '../../services/phoneGestures';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSecureWindow } from '../../services/secureWindow';
 import { BACKUP_NOT_SAVED, backupAnswered, backupAsked } from '../../store/backupMark';
@@ -109,7 +110,10 @@ export function RecoverySettings() {
   const [panel, setPanel] = useState<Panel>('none');
   const oldVersionKept = useOldVersionKept({ sure: true });
 
-  const open = (next: Panel) => setPanel((p) => (p === next ? 'none' : next));
+  // Not while a restore is being written: that would take the form away, and its hold with it.
+  const open = (next: Panel) => {
+    if (!backHeld(document)) setPanel((p) => (p === next ? 'none' : next));
+  };
 
   return (
     // `.stack`: the one gap between the screen's cards, in every state.
@@ -581,7 +585,8 @@ export function backupFileAccept(native: boolean): string | undefined {
 export function RestorePanel({ onDone, cancel = true, onWriting }: {
   onDone: (wallets?: number) => void;
   cancel?: boolean;
-  /** Told while the restore is being written: the screen around it must not be left then. */
+  /** Told while the restore is being written, for a screen with a Back button of its own to turn it off.
+   *  Back and the tabs are held by the panel itself. */
   onWriting?: (writing: boolean) => void;
 }) {
   const readBackupFile = useLiveStore((s) => s.readBackupFile);
@@ -698,7 +703,8 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
     // Which of several files this is: Replace takes its names over any given since. It may not say.
     const saved = new Date(preview.createdAt || NaN);
     return (
-      <div style={{ marginTop: 11 }} data-testid="live-rec-restore-preview">
+      // Held while it is written (`busy` is nothing else on this step): left then, the person is not told how it ended.
+      <div style={{ marginTop: 11 }} data-testid="live-rec-restore-preview" data-back-held={busy}>
         {!Number.isNaN(saved.getTime()) && (
           <p className="text-dim" style={{ fontSize: 11.5, margin: '0 0 8px', lineHeight: 1.55 }} data-testid="live-rec-restore-saved">
             This file was saved on {saved.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.
@@ -921,6 +927,7 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
             size="sm"
             variant="secondary"
             style={{ marginTop: 9 }}
+            disabled={busy}
             onClick={() => {
               cancelRestore();
               onDone();
@@ -1109,7 +1116,7 @@ export function AppRecoverPanel({ onBack }: { onBack: () => void }) {
 
   if (mode === 'file') {
     return (
-      <div data-testid="live-recover-file" data-back-held={restoring}>
+      <div data-testid="live-recover-file">
         <RestorePanel onDone={() => setMode('menu')} cancel={false} onWriting={setRestoring} />
         <Button
           block

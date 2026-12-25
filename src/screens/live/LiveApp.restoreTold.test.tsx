@@ -30,6 +30,7 @@ import { LiveApp } from './LiveApp';
 import { add, fresh, WORDS_A, WORDS_B } from '../../test/wordsStore';
 import { declineOffer } from '../../services/phoneLock';
 import { useLiveStore } from '../../store/liveStore';
+import { laidOut, pressPhoneBack } from '../../test/pressBack';
 
 // Real scrypt, several times a test: see recovery.test.ts.
 vi.setConfig({ testTimeout: 180_000 });
@@ -110,6 +111,46 @@ describe('a Replace of everything is told once, where it ends', () => {
     expect(screen.getByTestId('live-settings-row-recovery')).toBeTruthy();
 
     await notAgainOnASecondVisit();
+  });
+
+  it('is not left while it is written: not by Back, a tab, Cancel or another button of the card', async () => {
+    const file = await backupThenOneMore();
+    const real = useLiveStore.getState().applyRestore;
+    let write = () => {};
+    const held = new Promise<void>((go) => (write = go));
+    useLiveStore.setState({ applyRestore: async (...args) => held.then(() => real(...args)) });
+    const click = (element: () => HTMLElement) => () => laidOut(() => fireEvent.click(element()));
+    const byId = (id: string) => click(() => screen.getByTestId(id));
+    try {
+      await replaceFromSettings(file);
+      const ways = {
+        "the header's arrow": click(() => screen.getByRole('button', { name: 'Back' })),
+        "the phone's Back": pressPhoneBack,
+        'the Wallet tab': byId('live-tab-assets'),
+        'the Activity tab': byId('live-tab-activity'),
+        'the Settings tab': byId('live-settings-btn'),
+        'the Satori tab': byId('live-tab-network'),
+        'Restore, pressed again': byId('live-rec-restore-open'),
+        'Save a backup': byId('live-rec-backup-open'),
+        "the form's Cancel": byId('live-rec-restore-cancel'),
+      };
+      for (const [way, press] of Object.entries(ways)) {
+        press();
+        expect(screen.queryByTestId('live-rec-restore-preview'), `the form after ${way}`).not.toBeNull();
+      }
+      await act(async () => write());
+      await shown('live-rec-restored');
+      expect(said()).toBe(SAID);
+      // Written: the tabs and Back work again.
+      byId('live-tab-assets')();
+      expect(screen.queryByTestId('live-settings')).toBeNull();
+      byId('live-settings-btn')();
+      await press('live-settings-row-recovery');
+      click(() => screen.getByRole('button', { name: 'Back' }))();
+      await shown('live-settings-row-recovery');
+    } finally {
+      useLiveStore.setState({ applyRestore: real });
+    }
   });
 
   it('says nothing of a restore that failed', async () => {

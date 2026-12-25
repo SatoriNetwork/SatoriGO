@@ -1584,7 +1584,7 @@ export function LiveOnboarding() {
         {step === 'pk-form' && <PkImportForm onBack={() => setStep('choose')} />}
         {step === 'restore-form' && (
           // The panel Settings and the lock screen restore with, under a heading.
-          <div data-testid="live-restore-file" data-back-held={restoring}>
+          <div data-testid="live-restore-file">
             <h3 style={{ marginBottom: 4 }}>Restore from a backup file</h3>
             <p className="text-dim" style={{ fontSize: 12, marginBottom: 5 }}>
               Choose the backup file you saved. You will need the password you gave it.
