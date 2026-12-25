@@ -108,11 +108,13 @@ afterEach(() => {
   cleanup();
 });
 
-/** A wallet brought in and locked again, then unlocked with the read of its
- *  addresses still on its way: the time before the first refresh. */
+/** A wallet made here, so owed no look for more addresses, and locked again, then
+ *  unlocked with the read of its addresses still on its way: the time before the
+ *  first refresh. */
 async function unlockedAndUnread(before: () => void = () => {}) {
   storeMod.useLiveStore.setState({ loadAddresses: never });
-  await state().importWallet(WORDS, PW, 'Words');
+  await state().createWallet(PW, 'Words');
+  state().clearPendingMnemonic();
   state().lock();
   before();
   expect(await state().unlock(PW)).toBe(true);

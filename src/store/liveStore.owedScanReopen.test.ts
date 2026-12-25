@@ -1,0 +1,291 @@
+// The look for more addresses that words brought in are owed, cut off before it ended: nothing read
+// until then is saved as the balance, and the next open looks again by itself before it draws one.
+// The real store, wallet service and storage, over a scripted server and gateway.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bytesToHex } from '@noble/hashes/utils';
+import type { ServedCoin } from '../test/scriptedServer';
+
+const hoisted = vi.hoisted(() => ({
+  coins: new Map<string, ServedCoin[]>(),
+  raws: new Map<string, string>(),
+  /** Script hashes whose history never answers, and those whose history is refused. */
+  held: new Set<string>(),
+  broken: new Set<string>(),
+  /** How many times each script hash's history was asked, and how many reads are held. */
+  asked: new Map<string, number>(),
+  waiting: 0,
+  zecWaiting: 0,
+  outOfReach: false,
+  /** The first Zcash address the gateway was asked about. */
+  zecFirst: '',
+}));
+
+vi.mock('../services/chain/electrumClient', async (original) => {
+  const { scriptedClient, served } = await import('../test/scriptedServer');
+  return {
+    ...(await original<typeof import('../services/chain/electrumClient')>()),
+    createElectrumClient: () =>
+      scriptedClient(async (method, params = []) => {
+        if (hoisted.outOfReach) throw new Error('server out of reach');
+        const [key] = params as [string];
+        if (method === 'blockchain.scripthash.get_history') {
+          hoisted.asked.set(key, (hoisted.asked.get(key) ?? 0) + 1);
+          if (hoisted.broken.has(key)) throw new Error('no answer');
+          if (hoisted.held.has(key)) {
+            hoisted.waiting++;
+            await new Promise(() => {});
+          }
+        }
+        if (method === 'blockchain.headers.subscribe') return { height: 1 };
+        return served(method, params, hoisted.coins.get(key), hoisted.raws);
+      }),
+  };
+});
+vi.mock('../services/prices', async (original) => (await import('../test/scriptedServer')).withNoPrices(await original<object>()));
+
+vi.mock('../services/gateway', () => ({
+  GATEWAY_URL: 'https://gw.test',
+  HAS_GATEWAY: true,
+  GATEWAY_CLIENT_TOKEN: 'sgw_test',
+  gatewayUrl: () => 'https://gw.test',
+  gatewayHeaders: () => ({ 'X-Satori-Client': 'sgw_test' }),
+}));
+
+// Zcash's gateway: the balance read is answered, and of the look's history reads only the first address's.
+vi.mock('../services/chain/zcash/rpc', async (original) => {
+  const reach = <T>(answer: T) => {
+    if (hoisted.outOfReach) throw new Error('gateway out of reach');
+    return answer;
+  };
+  return {
+    ...(await original<typeof import('../services/chain/zcash/rpc')>()),
+    zcashRpc: () => ({
+      info: async () => reach({ height: 3_000_000 }),
+      balance: async (addresses: string[]) => {
+        hoisted.zecFirst ||= addresses[0];
+        return reach(addresses.includes(hoisted.zecFirst) ? 101_000_000n : 0n);
+      },
+      utxos: async () => reach({ utxos: [], truncated: false }),
+      mempool: async () => reach([]),
+      txs: async (address: string) => {
+        if (!hoisted.outOfReach && address !== hoisted.zecFirst) {
+          hoisted.zecWaiting++;
+          await new Promise(() => {});
+        }
+        return reach({ txs: [], truncated: false, resumeFrom: null });
+      },
+      tx: async () => reach(null),
+    }),
+  };
+});
+
+import { isUnread } from '../screens/live/firstLoad';
+import { EVRMORE_MAINNET, RAVENCOIN_MAINNET, type EvrmoreNetwork } from '../services/chain/chainParams';
+import { addressToScript, deriveAddress, mnemonicToSeed, scriptToElectrumScripthash } from '../services/chain/keys';
+import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
+import { coherentUtxos } from '../test/prevout';
+import { APP_PW, openAndProtect } from '../test/protectedWallet';
+import { loadBalanceCache } from './balanceCache';
+
+/** A phrase BIP39 publishes among its test vectors, never to be funded. */
+const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const PASSWORD = 'correct horse battery staple';
+const COIN = 100_000_000;
+const PART = 1.01 * COIN;
+const WHOLE = 321.01 * COIN;
+
+const addressOf = async (net: EvrmoreNetwork, index: number) =>
+  deriveAddress(await mnemonicToSeed(WORDS), net, 0, 0, index).address;
+const scriptHashOf = (address: string) => scriptToElectrumScripthash(addressToScript(address));
+/** An address only the look reads. */
+const lookedAt = async (net: EvrmoreNetwork) => scriptHashOf(await addressOf(net, 10));
+
+async function fund(net: EvrmoreNetwork, index: number, value: number, txid: string) {
+  const address = await addressOf(net, index);
+  const coin = coherentUtxos(
+    [{ tx_hash: txid.repeat(64), tx_pos: 0, height: 1, value }],
+    hoisted.raws,
+    bytesToHex(addressToScript(address)),
+  )[0];
+  hoisted.coins.set(scriptHashOf(address), [coin]);
+}
+
+/** Coins on the first address, and more on the next, which only the look finds. */
+async function fundBoth(net: EvrmoreNetwork) {
+  await fund(net, 0, PART, 'a');
+  await fund(net, 1, 320 * COIN, 'b');
+}
+
+const started: { getState(): { lock(): void } }[] = [];
+
+/** The app as it starts: every module new, and only what is on `disk` kept. */
+async function startApp(disk: MemoryStorageAdapter) {
+  vi.resetModules();
+  (await import('../services/storage')).setStorageForTests(disk);
+  const app = (await import('./liveStore')).useLiveStore;
+  started.push(app);
+  await app.getState().init();
+  return app;
+}
+
+type App = Awaited<ReturnType<typeof startApp>>;
+
+/** A new install: the disk the app writes, which the test reads too, and the app on it. */
+async function install() {
+  const disk = new MemoryStorageAdapter();
+  setStorageForTests(disk);
+  return { disk, app: await startApp(disk) };
+}
+
+/** Every total Home draws from here on, by its own rule (isUnread), in coin units. */
+function totalsDrawn(app: App): number[] {
+  const drawn: number[] = [];
+  app.subscribe((s) => {
+    if (!s.address || isUnread(s)) return;
+    const total = Number(s.assets.reduce((n, a) => n + a.amountBase, 0n));
+    if (total !== drawn.at(-1)) drawn.push(total);
+  });
+  return drawn;
+}
+
+const until = (check: () => void) => vi.waitFor(check, { timeout: 25_000 });
+const rest = () => new Promise((r) => setTimeout(r, 200));
+/** The wallet on screen has been read, and nothing still looks for more of it. */
+async function opened(app: App) {
+  await until(() => {
+    expect(app.getState().lastSyncAt).not.toBeNull();
+    expect(app.getState().addressScan.owed).toBeUndefined();
+    expect(app.getState().addressScan.scanning).toBe(false);
+  });
+  await rest();
+}
+
+beforeEach(() => {
+  hoisted.coins.clear();
+  hoisted.raws.clear();
+  hoisted.held.clear();
+  hoisted.broken.clear();
+  hoisted.asked.clear();
+  hoisted.waiting = 0;
+  hoisted.zecWaiting = 0;
+  hoisted.outOfReach = false;
+  hoisted.zecFirst = '';
+  vi.stubGlobal('fetch', async () => {
+    throw new Error('offline');
+  });
+});
+afterEach(() => {
+  // A look still going would go on into the next test.
+  for (const app of started.splice(0)) app.getState().lock();
+  vi.unstubAllGlobals();
+});
+
+describe('a balance read while the look is still owed', () => {
+  it('is not saved, nor drawn at the next open with no server', async () => {
+    await fundBoth(RAVENCOIN_MAINNET);
+    hoisted.held.add(await lookedAt(RAVENCOIN_MAINNET));
+    const { disk, app: first } = await install();
+    await first.getState().importWallet(WORDS, PASSWORD, undefined, 'ravencoin-mainnet');
+    // The look is under way, and the first address alone is read.
+    await until(() => expect(hoisted.waiting).toBeGreaterThan(0));
+    await until(() => expect(first.getState().lastSyncAt).not.toBeNull());
+    expect(first.getState().addressScan.owed).toBeDefined();
+    expect(first.getState().assets.map((a) => a.amountBase)).toEqual([BigInt(PART)]);
+
+    // The app is closed here: nothing of `first` is answered or asked again.
+    hoisted.outOfReach = true;
+    const again = await startApp(disk);
+    const drawn = totalsDrawn(again);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await until(() => expect(again.getState().addressScan.result).not.toBeNull());
+    await rest();
+
+    expect(drawn).toEqual([]);
+    expect(await loadBalanceCache('ravencoin-mainnet', await addressOf(RAVENCOIN_MAINNET, 0))).toBeNull();
+  }, 90_000);
+
+  it('is not saved on Zcash either', async () => {
+    const { disk, app: first } = await install();
+    await first.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+    await opened(first);
+    expect(await first.getState().enableChain('zec:mainnet', PASSWORD)).toEqual({ ok: true });
+    await until(() => expect(hoisted.zecWaiting).toBeGreaterThan(0));
+    await until(() => expect(first.getState().lastSyncAt).not.toBeNull());
+    expect(first.getState().assets.map((a) => a.amountBase)).toEqual([BigInt(PART)]);
+    const { address } = first.getState();
+
+    hoisted.outOfReach = true;
+    const again = await startApp(disk);
+    const drawn = totalsDrawn(again);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await until(() => expect(again.getState().addressScan.result).not.toBeNull());
+    await rest();
+
+    expect(drawn).toEqual([]);
+    expect(await loadBalanceCache('zec:mainnet', address)).toBeNull();
+  }, 90_000);
+});
+
+describe('words brought in on a chain that the one-time look was not owed on', () => {
+  it.each([
+    // Held before the look has stored what it found: at an address past the coins.
+    { how: 'the app is closed before the look ends', trouble: 'held', index: 10 },
+    // Refused where the later coins are, so the look ends without finding them.
+    { how: 'the server leaves a read of the look unanswered', trouble: 'broken', index: 1 },
+  ] as const)('are looked at again by the next open where $how', async ({ trouble, index }) => {
+    await fundBoth(EVRMORE_MAINNET);
+    hoisted[trouble].add(scriptHashOf(await addressOf(EVRMORE_MAINNET, index)));
+    const { disk, app: first } = await install();
+    await first.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+    if (trouble === 'held') await until(() => expect(hoisted.waiting).toBeGreaterThan(0));
+    else await until(() => expect(first.getState().addressScan.result?.complete).toBe(false));
+
+    hoisted[trouble].clear();
+    const again = await startApp(disk);
+    const drawn = totalsDrawn(again);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await opened(again);
+
+    expect(drawn).toEqual([WHOLE]);
+  }, 90_000);
+
+  it('are looked at once where the import ended its look: the next open looks for nothing', async () => {
+    await fundBoth(EVRMORE_MAINNET);
+    const { disk, app: first } = await install();
+    await first.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+    await opened(first);
+    expect(first.getState().addressScan.result?.complete).toBe(true);
+    const later = await lookedAt(EVRMORE_MAINNET);
+    expect(hoisted.asked.get(later)).toBe(1);
+
+    const again = await startApp(disk);
+    const drawn = totalsDrawn(again);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await opened(again);
+
+    expect(again.getState().addressScan.result).toBeNull();
+    expect(hoisted.asked.get(later)).toBe(1);
+    expect(drawn).toEqual([WHOLE]);
+  }, 90_000);
+
+  it('are owed the look too where the chain is added with no password typed', async () => {
+    const { disk, app: first } = await install();
+    await first.getState().importWallet(WORDS, '', undefined, 'ravencoin-mainnet');
+    await opened(first);
+    await openAndProtect(first);
+    await fundBoth(EVRMORE_MAINNET);
+    hoisted.held.add(await lookedAt(EVRMORE_MAINNET));
+    hoisted.waiting = 0;
+    expect(await first.getState().enableChain('mainnet', '')).toEqual({ ok: true });
+    await until(() => expect(hoisted.waiting).toBeGreaterThan(0));
+
+    hoisted.held.clear();
+    const again = await startApp(disk);
+    const drawn = totalsDrawn(again);
+    expect(await again.getState().unlockApp(APP_PW)).toBe(true);
+    await opened(again);
+
+    expect(drawn).toEqual([WHOLE]);
+  }, 90_000);
+});

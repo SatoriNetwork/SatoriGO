@@ -177,10 +177,11 @@ function midMove(then: () => Promise<void>): void {
 const onScreen = () => ({ address: state().address, addresses: state().addresses, assets: state().assets, scan: state().addressScan });
 const NOTHING = { address: '', addresses: [], assets: [], scan: { scanning: false, scanned: 0, result: null, error: null } };
 
-/** A, opened again, is as its own: its two addresses, its balance, nothing of another's. */
+/** A, opened again, is as its own: its two addresses, its balance, nothing of another's. Its look was cut
+ *  short, so what was read of it until then is not saved for the next open. */
 async function aIsItsOwn(): Promise<void> {
   expect(await counted('Wallet 1')).toBe(2);
-  expect(await saved(A)).toEqual([['EVR', '500000000']]);
+  expect(await saved(A)).toBeUndefined();
   const { id } = await wallet('Wallet 1');
   await act(async () => state().switchWallet(id));
   await until(() => expect(state().addresses.map((a) => a.address).slice(0, 2)).toEqual([A, second]));

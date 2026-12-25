@@ -305,6 +305,12 @@ async function whileOwed(run: (claim: { latest: () => boolean; release: () => vo
   }
 }
 
+/** Whether what is read of the open wallet from now is only a part, its scan not yet ended whole
+ *  (scanOwed): a part is never saved for the next cold open. Asked before the read goes out, as a
+ *  scan that ends while it is on its way has not made it whole. A check that fails says part too.
+ *  `?.`: a stand-in for the service may have none to ask. */
+const readIsPart = (): Promise<boolean> => Promise.resolve(svc.scanOwed?.()).then(Boolean, () => true);
+
 /** An open's first read, then the scan an unlock runs by itself: every time where the
  *  reward key moves, and once on a wallet that is owed it and has not had it whole
  *  (needsWiderScan). Only that one-time scan looks for further accounts, and none
@@ -3165,6 +3171,10 @@ async function openThere(get: LiveGet, chainId: string, walletId: string): Promi
   await get().openWalletOnChain(walletId, chainId);
 }
 
+/** Words brought in on a chain the import scans: owed that scan until one has ended whole, so an app
+ *  closed before then looks again at its next open (needsWiderScan). */
+const OWES_SCAN = { owesScan: true } as const;
+
 /** The private-key twin of landSeedImport (importPrivateKeyWallet's landing). */
 async function landPkImport(set: LiveSet, get: LiveGet, doImport: () => Promise<void>) {
   set({ error: null });
@@ -3578,7 +3588,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         evmKey !== null || isNeb ? 'mainnet' : (network as LiveNetworkId),
         name?.trim() || undefined,
         passphrase,
-        evmKey !== null ? { family: 'evm', evmChainKey: evmKey } : isNeb ? { family: 'neb' } : undefined,
+        evmKey !== null ? { family: 'evm', evmChainKey: evmKey } : isNeb ? { family: 'neb' } : OWES_SCAN,
       ),
     );
   },
@@ -4413,7 +4423,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (sessionKey) {
       const evmKey = evmChainKeyOf(chainId);
       const network = evmKey !== null ? 'mainnet' : (chainId as LiveNetworkId);
-      const family = evmKey !== null ? { family: 'evm' as const, evmChainKey: evmKey } : undefined;
+      const family = evmKey !== null ? { family: 'evm' as const, evmChainKey: evmKey } : OWES_SCAN;
       // PREPARE FIRST, before anything is torn down: prove the key for THIS
       // wallet and read its secret. A failure here leaves everything as it was
       // (an active Monero wallet keeps its worker) and asks for the password.
@@ -5212,6 +5222,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const walletId = svc.activeWalletId();
       if (!walletId) return;
       const stillCurrent = () => svc.activeWalletId() === walletId && get().address === address;
+      const part = readIsPart();
       set((s) => ({
         zcash: { ...s.zcash, status: 'refreshing', error: null },
         historyLoading: s.txs.length === 0,
@@ -5235,7 +5246,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           zcash: { ...s.zcash, snapshot: result.snapshot, status: 'ready', error: null },
           lastSyncAt: Date.now(),
         }));
-        void saveBalanceCache(balanceCacheChain, address, result.assets);
+        void part.then((p) => (p ? undefined : saveBalanceCache(balanceCacheChain, address, result.assets)));
       } catch (err) {
         if (!stillCurrent()) return;
         const message = err instanceof Error && err.message ? err.message : 'Could not reach Zcash through the gateway.';
@@ -5537,6 +5548,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // Every derived receive address of the active wallet — balances and activity
     // are aggregated across all of them (falls back to the primary alone until
     // loadAddresses has run).
+    const part = readIsPart();
     const addrs =
       get().addresses.length > 0 ? get().addresses.map((a) => a.address) : [address];
 
@@ -5623,7 +5635,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         assets: nextAssets,
       });
       // Saved for the next cold open, exactly as on the EVM path above.
-      if (whole) void saveBalanceCache(balanceCacheChain, address, nextAssets);
+      if (whole) void part.then((p) => (p ? undefined : saveBalanceCache(balanceCacheChain, address, nextAssets)));
       void scanStillOwed(assets.status === 'fulfilled', get);
     } catch {
       clearInitial();

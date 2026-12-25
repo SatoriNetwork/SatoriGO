@@ -363,18 +363,22 @@ describe('a wallet the person makes or imports in the app', () => {
     expect(state().addressScan).toMatchObject({ scanning: false, result: null });
   }, 180_000);
 
-  it('owes nothing when its own import scan was cut short: a refresh that fails and comes back runs none', async () => {
+  it('is still owed its scan when its own import scan was cut short: a refresh that fails and comes back runs it once more', async () => {
     hoisted.broken.add(scriptHashOf(await addressOf(WORDS, 0, 10)));
     await state().importWallet(WORDS, '', 'Typed in', 'mainnet');
     await scanEnds();
     await settled();
     expect(state().addressScan.result?.complete).toBe(false);
+    expect(await liveService().needsWiderScan()).toBe(true);
 
     hoisted.offline.value = true;
     await poll();
     hoisted.offline.value = false;
     await poll();
 
-    expect(await readsOf(0, 10)).toBe(1);
+    expect(await readsOf(0, 10)).toBe(2);
+    // Once, not at every refresh.
+    await poll();
+    expect(await readsOf(0, 10)).toBe(2);
   }, 180_000);
 });

@@ -4717,7 +4717,11 @@ export class LiveWalletService implements WalletEngine {
    * hex for an EVM target, which takes no WIF).
    */
   async prepareSiblingWithSessionKey(expectedId: string | null): Promise<{
-    commit(network: LiveNetworkId, name: string | undefined, family?: { family?: WalletFamily; evmChainKey?: string }): Promise<void>;
+    commit(
+      network: LiveNetworkId,
+      name: string | undefined,
+      family?: { family?: WalletFamily; evmChainKey?: string; owesScan?: boolean },
+    ): Promise<void>;
     there(network: LiveNetworkId | 'evm'): Promise<string | null>;
     discard(): void;
   }> {
@@ -6086,16 +6090,21 @@ export class LiveWalletService implements WalletEngine {
   }
 
   /** True for an unlocked seed wallet the scan owes a look and has never had every
-   *  answer for: the next unlock runs it, once. Owed are a wallet of Zcash or a
-   *  legacyBip44 chain, on the addresses the scan added there, so one imported
-   *  before it looked there finds its coins by itself, and one marked so
-   *  (widerScanned false), whose import ran no scan. */
-  async needsWiderScan(): Promise<boolean> {
+   *  answer for: what is read of it until then is only a part. Owed are a wallet of
+   *  Zcash or a legacyBip44 chain, on the addresses the scan added there, so one
+   *  imported before it looked there finds its coins by itself, and one marked so
+   *  (widerScanned false): words brought in, until a scan of them has ended whole. */
+  async scanOwed(): Promise<boolean> {
     if (!this.isUnlocked() || this.activeKind === 'pk') return false;
     const entry = this.sessionEntry(await this.loadStore());
     if (!entry || entry.widerScanned) return false;
     const hasWiderScan = this.activeFamily === 'zcash' || (this.activeFamily === 'utxo' && !!this.net.legacyBip44);
     return hasWiderScan || entry.widerScanned === false;
+  }
+
+  /** scanOwed, as an open asks it: the next unlock runs the scan, once. */
+  needsWiderScan(): Promise<boolean> {
+    return this.scanOwed();
   }
 
   getProvider(): WalletDataProvider {
