@@ -20,6 +20,7 @@ import { ChevronLeft } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
 import { liveService, useLiveStore } from '../../store/liveStore';
+import { SESSION_KEY_UNAVAILABLE } from '../../services/chain/liveWallet';
 import { MIN_PASSWORD_LENGTH } from '../../services/constants';
 import { useSecureWindow } from '../../services/secureWindow';
 import { isValidLegacyMnemonic, normalizeLegacyWords, MoneroMnemonicError } from '../../services/chain/monero/mnemonic';
@@ -35,6 +36,7 @@ interface LiveImportMoneroProps {
 }
 
 const LEGACY_MNEMONIC_WORD_COUNT = 25;
+const LOCKED_UNSAVED = 'The app locked before this Monero wallet was saved. Unlock and import it again.';
 
 /** The first of these words that is none of Monero's, lower-case. A word is read by its first three letters. */
 function unknownMoneroWord(text: string): string | undefined {
@@ -178,6 +180,11 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
       else if (err instanceof Error && err.message === 'already-added') {
         const { walletName } = err as Error & { walletName: string };
         setFormError(`This Monero wallet is already in the app, under the name “${walletName}”.`);
+      } else if (err instanceof Error && err.message === SESSION_KEY_UNAVAILABLE) {
+        // The lock took this page's place: its screen says it too.
+        setFormError(LOCKED_UNSAVED);
+        const { phase } = useLiveStore.getState();
+        if (phase === 'app-locked' || phase === 'locked') useLiveStore.setState({ error: LOCKED_UNSAVED });
       } else setFormError(err instanceof Error ? err.message : 'Could not import this wallet.');
     } finally {
       setSubmitting(false);

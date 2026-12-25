@@ -4230,7 +4230,9 @@ export class LiveWalletService implements WalletEngine {
    *
    * THE VAULT PASSWORD. When this session holds the app master key (an app
    * password is set and the app is open), the vault is written as v2 under
-   * that key, exactly where an unlock would migrate it to anyway. Otherwise
+   * that key, exactly where an unlock would migrate it to anyway, sealed
+   * inside the write as every other import's is (sealUnderSessionKey): a lock
+   * meanwhile writes nothing and throws SESSION_KEY_UNAVAILABLE. Otherwise
    * `password` protects it as a v1 vault, and without one the import is
    * refused: a wallet whose words sit under an empty passphrase is the state
    * the app-password design exists to end, so it is never created here.
@@ -4256,17 +4258,17 @@ export class LiveWalletService implements WalletEngine {
     try {
       const address = monero.primaryAddress(keys);
       const store = await this.loadStore();
-      let vault: StoredVaultRecord;
-      if (await this.masterKeyBelongsTo(store)) {
-        vault = await createVaultV2(words, this.masterKey as Uint8Array);
-      } else if (password && password.length > 0) {
-        vault = await createVault(words, password);
-      } else {
-        throw new Error('Set a password to protect this wallet.');
+      // Null where the session's key is to seal the words, which only the write below does.
+      let own: VaultRecord | null = null;
+      if (!(await this.masterKeyBelongsTo(store))) {
+        if (password && password.length > 0) own = await createVault(words, password);
+        // An app password with no key in hand is a locked app.
+        else throw new Error(store.appKey ? SESSION_KEY_UNAVAILABLE : 'Set a password to protect this wallet.');
       }
-      const created = await this.updateStore((fresh) => {
+      const created = await this.updateStore(async (fresh) => {
         const there = fresh.wallets.find((w) => (w.family ?? 'utxo') === 'monero' && w.address === address);
         if (there) throw Object.assign(new Error('already-added'), { walletName: there.name });
+        const vault: StoredVaultRecord = own ?? (await this.sealUnderSessionKey(fresh, words));
         const id = genWalletId(new Set(fresh.wallets.map((w) => w.id)));
         const count = fresh.wallets.filter((w) => (w.family ?? 'utxo') === 'monero').length;
         const walletName = name?.trim() || defaultName(fresh.wallets, count + 1, (n) => (n === 1 ? 'Monero wallet' : `Monero wallet ${n}`));
