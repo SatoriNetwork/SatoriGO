@@ -591,7 +591,6 @@ function CreateForm({ onBack }: { onBack(): void }) {
         onChange={(e) => setName(e.target.value)}
         placeholder="e.g. Savings"
         testId="live-wallet-name"
-        autoComplete="off"
       />
 
       <ChainPicker
@@ -1095,7 +1094,6 @@ function ImportForm({ onBack }: { onBack(): void }) {
         onChange={(e) => setName(e.target.value)}
         placeholder="e.g. Imported"
         testId="live-wallet-name"
-        autoComplete="off"
       />
 
       <ChainPicker
@@ -1295,7 +1293,6 @@ function PkImportForm({ onBack }: { onBack(): void }) {
         onChange={(e) => setName(e.target.value)}
         placeholder="e.g. Imported key"
         testId="live-wallet-name"
-        autoComplete="off"
       />
 
       <ChainPicker

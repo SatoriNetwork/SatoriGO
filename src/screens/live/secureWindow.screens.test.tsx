@@ -89,6 +89,8 @@ const click = (id: string) => fireEvent.click(screen.getByTestId(id));
 const clickText = (text: string) => fireEvent.click(screen.getByRole('button', { name: text }));
 const type = (id: string, value: string) => fireEvent.change(screen.getByTestId(id), { target: { value } });
 const page = () => document.body.textContent ?? '';
+/** The web view asks the keyboard for no suggestions over a box with autocomplete off (the Android app's SecretKeyboard). */
+const asksNoSuggestions = (id: string) => screen.getByTestId(id).getAttribute('autocomplete') === 'off';
 
 /** The window is secure now. */
 const secure = () => shell.told.at(-1) === true;
@@ -355,11 +357,49 @@ describe('the recovery code', () => {
 
     click('live-rec-restore-use-code');
     expect(secure()).toBe(true);
+    expect(asksNoSuggestions('live-rec-restore-code')).toBe(true);
     click('live-rec-restore-use-code');
     letGo();
     click('live-rec-restore-use-code');
     expect(secure()).toBe(true);
     click('live-rec-restore-cancel');
     letGo();
+  });
+});
+
+describe('what a box on a screen with a secret asks of the keyboard', () => {
+  it('asks for no suggestions where a phrase, a key or the recovery code is typed', () => {
+    render(<LiveOnboarding />);
+    clickText('Import recovery phrase');
+    expect(asksNoSuggestions('live-import-input')).toBe(true);
+    clickText('Back');
+    click('live-choose-pk');
+    expect(asksNoSuggestions('live-pk-input')).toBe(true);
+    cleanup();
+    render(<LiveImportMonero onBack={() => undefined} onImported={() => undefined} />);
+    expect(asksNoSuggestions('live-xmr-import-words')).toBe(true);
+    cleanup();
+    useLiveStore.setState({ recoveryCodeSet: true, cancelRestore: () => undefined });
+    render(<AppRecoverPanel onBack={() => undefined} />);
+    click('live-recover-use-code');
+    expect(asksNoSuggestions('live-recover-code-input')).toBe(true);
+  });
+
+  // A box that asks for none is given a keyboard that may type Latin letters alone.
+  it("does not ask for none over a wallet's name, so that it can be typed in any script", () => {
+    const asked: Record<string, boolean> = {};
+    render(<LiveOnboarding />);
+    clickText('Create new wallet');
+    asked['new wallet'] = asksNoSuggestions('live-wallet-name');
+    clickText('Back');
+    clickText('Import recovery phrase');
+    asked['recovery phrase'] = asksNoSuggestions('live-wallet-name');
+    clickText('Back');
+    click('live-choose-pk');
+    asked['private key'] = asksNoSuggestions('live-wallet-name');
+    cleanup();
+    render(<LiveImportMonero onBack={() => undefined} onImported={() => undefined} />);
+    asked['Monero words'] = asksNoSuggestions('live-xmr-import-name');
+    expect(asked).toEqual({ 'new wallet': false, 'recovery phrase': false, 'private key': false, 'Monero words': false });
   });
 });

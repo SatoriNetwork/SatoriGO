@@ -187,7 +187,6 @@ export function LiveImportMonero({ onBack, onImported }: LiveImportMoneroProps) 
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Imported Monero"
             testId="live-xmr-import-name"
-            autoComplete="off"
           />
 
           <div className="field" style={{ marginBottom: 13 }}>

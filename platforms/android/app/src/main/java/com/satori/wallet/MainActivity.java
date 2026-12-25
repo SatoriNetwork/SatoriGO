@@ -8,6 +8,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
 import androidx.activity.EdgeToEdge;
@@ -62,10 +63,23 @@ public class MainActivity extends BridgeActivity {
     private boolean secretOnScreen;
     private boolean secretOnPage;
     private boolean paused;
+    // The secretOnScreen the keyboard's input was last started anew for.
+    private boolean keyboardSecret;
+
+    public boolean isSecretOnScreen() {
+        return secretOnScreen;
+    }
 
     public void secretOnScreen(boolean shown) {
         secretOnScreen = shown;
         secureWindow();
+        // The keyboard is told of a box as it is connected to it (WalletWebView), and one may be
+        // focused before this is said, as the recovery code's is on opening: it is connected anew.
+        WebView page = page();
+        if (shown != keyboardSecret && page != null) {
+            keyboardSecret = shown;
+            getSystemService(InputMethodManager.class).restartInput(page);
+        }
     }
 
     // The page's words leave its view a moment before the screen does: the window stays secure until the

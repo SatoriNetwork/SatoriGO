@@ -133,6 +133,11 @@ states listed there).
   the view gives the site), which counts only while that view is on the screen and is forgotten
   when a new page takes the screen: a load that leaves the old page there leaves what it said.
   `MainActivity` sets the one flag for these and for Recents by one rule (`SecureWindow`).
+- While one of the app's own such screens is up, the keyboard is asked to learn nothing typed in any
+  box of that screen, and to show no suggestions over a box that asks for none itself
+  (`autocomplete="off"`: the phrase, key and code boxes, not a wallet's name), which is then told it
+  is a password that shows (`SecretKeyboard`, asked by the page's web view, `WalletWebView`). A
+  keyboard may leave either request unheeded.
 - Back and the return to the app reach the page straight from `MainActivity` (`satori-back`,
   `satori-resume`), not through a plugin listener, which Capacitor wipes at every page start. A Back
   the page does not take (no Back control on the screen, page still loading) sends the app to the

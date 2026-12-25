@@ -105,6 +105,34 @@ describe('A secret on the screen on Android', () => {
   });
 });
 
+describe('The keyboard over a secret on Android', () => {
+  const read = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const capacitor = 'node_modules/@capacitor/android/capacitor/src/main';
+  const layout = 'res/layout/capacitor_bridge_layout_main.xml';
+  const tags = (xml: string) => xml.replace(/<!--[\s\S]*?-->\s*/g, '');
+
+  // The app's layout takes the place of Capacitor's by its name alone: one renamed or changed there
+  // would leave this one behind, with nothing said.
+  it("is asked by the app's own web view, in Capacitor's layout with that alone changed", () => {
+    expect(read(`${capacitor}/java/com/getcapacitor/BridgeActivity.java`)).toContain('R.layout.capacitor_bridge_layout_main');
+    expect(tags(read(`platforms/android/app/src/main/${layout}`))).toBe(
+      tags(read(`${capacitor}/${layout}`)).replace('com.getcapacitor.CapacitorWebView', 'com.satori.wallet.WalletWebView'),
+    );
+  });
+
+  it('is told anew of a box focused before the secret was said, and only as that changes', () => {
+    expect(activity).toMatch(/void secretOnScreen\(boolean \w+\) \{[^}]*if \(shown != keyboardSecret[^}]*keyboardSecret = shown;[^}]*restartInput\(page\)/);
+  });
+
+  // A theme's wrapper round the view's context must neither crash a tap on a box nor quietly end the rule.
+  it("finds its activity behind whatever wraps the view's context, and takes a secret to be there where it finds none", () => {
+    const view = read('platforms/android/app/src/main/java/com/satori/wallet/WalletWebView.kt');
+    expect(view).not.toMatch(/context as MainActivity/);
+    expect(view).toMatch(/firstWithin<Context>\(context, \{ \(it as\? ContextWrapper\)\?\.baseContext \}\) \{ it is MainActivity \}/);
+    expect(view).toMatch(/isSecretOnScreen != false/);
+  });
+});
+
 // The Satori site's own screens show its wallet's words and keys in a web view beside the app's page: it
 // says so by the object that view gives it, and what takes its page away is the view's to see. What the
 // words are and when they count is SatoriPageRulesTest's: here, that the view and the activity ask.
