@@ -120,6 +120,19 @@ describe('The keyboard over a secret on Android', () => {
     );
   });
 
+  // Set before the call to super they would be written over by the web view's own.
+  it('puts to the keyboard what SecretKeyboard asks, over what the web view has said of the box', () => {
+    const view = read('platforms/android/app/src/main/java/com/satori/wallet/WalletWebView.kt');
+    const after = 'super\\.onCreateInputConnection\\(outAttrs\\)[\\s\\S]*^\\s*';
+    for (const field of ['inputType', 'imeOptions']) {
+      expect(view).toMatch(new RegExp(`${after}outAttrs\\.${field} = SecretKeyboard\\.${field}\\(outAttrs\\.${field}, secret\\)`, 'm'));
+    }
+  });
+
+  it('is told by the activity whether a secret is on the screen', () => {
+    expect(activity).toMatch(/boolean isSecretOnScreen\(\) \{\s*return secretOnScreen;\s*\}/);
+  });
+
   it('is told anew of a box focused before the secret was said, and only as that changes', () => {
     expect(activity).toMatch(/void secretOnScreen\(boolean \w+\) \{[^}]*if \(shown != keyboardSecret[^}]*keyboardSecret = shown;[^}]*restartInput\(page\)/);
   });

@@ -40,6 +40,13 @@ class SecretKeyboardTest {
         }
     }
 
+    // The box's class decides, not the flag: a password's variation is for text alone.
+    @Test
+    fun aNumberBoxThatAsksForNoSuggestionsStaysANumberBox() {
+        val asked = numberBox or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        assertEquals(asked, SecretKeyboard.inputType(asked, true))
+    }
+
     private class Wrapped(val inside: Wrapped? = null, val activity: Boolean = false)
 
     private fun activityWithin(context: Wrapped) = SecretKeyboard.firstWithin(context, { it.inside }) { it.activity }
