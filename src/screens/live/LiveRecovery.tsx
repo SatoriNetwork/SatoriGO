@@ -17,7 +17,7 @@
 
 import { saveTextFile } from '../../services/saveFile';
 import type { SavedFile } from '../../platform/types';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AlertTriangle, Download, KeyRound, Upload } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { TextField, PasswordField } from '../../components/TextField';
@@ -107,14 +107,9 @@ export function RecoverySettings() {
   const recoveryCodeSet = useLiveStore((s) => s.recoveryCodeSet);
   const appPasswordSet = useLiveStore((s) => s.appPasswordSet);
   const [panel, setPanel] = useState<Panel>('none');
-  // How many wallets a restore just done brought from its file: said where its form was.
-  const [restored, setRestored] = useState(0);
   const oldVersionKept = useOldVersionKept({ sure: true });
 
-  const open = (next: Panel) => {
-    setRestored(0);
-    setPanel((p) => (p === next ? 'none' : next));
-  };
+  const open = (next: Panel) => setPanel((p) => (p === next ? 'none' : next));
 
   return (
     // `.stack`: the one gap between the screen's cards, in every state.
@@ -212,15 +207,12 @@ export function RecoverySettings() {
               <RestorePanel
                 onDone={(wallets = 0) => {
                   setPanel('none');
-                  setRestored(wallets);
+                  // Also after a Replace has taken this screen away: RestoredLine says it where that ends.
+                  useLiveStore.setState({ restoredUntold: wallets });
                 }}
               />
             )}
-            {restored > 0 && (
-              <p role="status" style={{ color: 'var(--success)', fontSize: 11.5, margin: '9px 0 0', lineHeight: 1.55 }} data-testid="live-rec-restored">
-                Restored: {restored === 1 ? '1 wallet from the file is' : `${restored} wallets from the file are`} now on this device.
-              </p>
-            )}
+            {panel === 'none' && <RestoredLine style={{ margin: '9px 0 0' }} />}
           </div>
         </>
       )}
@@ -241,6 +233,24 @@ export function RecoverySettings() {
         </p>
       )}
     </div>
+  );
+}
+
+/** What a restore just done says, where it ends: where its form was, or on Settings' list after a Replace
+ *  that locked the app on its way. Once: it takes the count from the store, so it goes with its screen. */
+export function RestoredLine({ style }: { style: CSSProperties }) {
+  const untold = useLiveStore((s) => s.restoredUntold);
+  const [restored, setRestored] = useState(0);
+  useEffect(() => {
+    if (!untold) return;
+    setRestored(untold);
+    useLiveStore.setState({ restoredUntold: 0 });
+  }, [untold]);
+  if (!restored) return null;
+  return (
+    <p role="status" style={{ color: 'var(--success)', fontSize: 11.5, lineHeight: 1.55, ...style }} data-testid="live-rec-restored">
+      Restored: {restored === 1 ? '1 wallet from the file is' : `${restored} wallets from the file are`} now on this device.
+    </p>
   );
 }
 

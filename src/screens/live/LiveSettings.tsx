@@ -67,7 +67,7 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { AccountAvatar } from '../../components/AccountAvatar';
 import { EmptyState } from '../../components/EmptyState';
 import { AccentSwatches } from '../settings/AppearanceSettings';
-import { RecoverySettings } from './LiveRecovery';
+import { RecoverySettings, RestoredLine } from './LiveRecovery';
 import { useWalletEdits } from './useWalletEdits';
 import { walletsBySecret } from './walletsBySecret';
 import { opensByPhoneLock } from '../../services/phoneLock';
@@ -1294,6 +1294,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
 
     return (
       <Shell title="Settings" onBack={onBack} testId="live-settings" modals={modals} scrollKey="root">
+        <RestoredLine style={{ margin: '0 0 12px' }} />
         {/* Mode switch first: it explains why the list below is short. */}
         <div className="field" style={{ marginBottom: 12 }}>
           {/* The connection pill rides on this label's row rather than a row of

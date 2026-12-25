@@ -2593,6 +2593,9 @@ interface LiveState {
   /** The wallets a restore brought from its file and that were not opened since: a password of their own
    *  is the one they had when it was saved, and the lock screen says so. */
   restoredWallets: string[];
+  /** How many wallets a restore just done brought from its file, until a screen has said so (RestoredLine).
+   *  Here because a Replace locks the app, which takes the screen that asked for it away. */
+  restoredUntold: number;
   /** Forget a decoded backup that was never confirmed. */
   cancelRestore(): void;
 
@@ -3245,6 +3248,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   canEnableChainWithoutPassword: false,
   recoveryCodeSet: false,
   restoredWallets: [],
+  restoredUntold: 0,
   address: '',
   addresses: [],
   assets: [],
