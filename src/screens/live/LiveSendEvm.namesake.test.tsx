@@ -135,12 +135,25 @@ class NoNetWebSocket {
   }
 }
 
+/** The store's refreshes not yet waited for. */
+const refreshing: Array<Promise<void>> = [];
+
 beforeAll(async () => {
   (globalThis as { WebSocket?: unknown }).WebSocket = NoNetWebSocket;
   mod = await import('../../store/liveStore');
+  const { refresh } = state();
+  mod.useLiveStore.setState({
+    refresh: (opts) => {
+      const run = refresh(opts);
+      refreshing.push(run);
+      return run;
+    },
+  });
 });
 
 beforeEach(async () => {
+  // Time passes as usual, and what is still on a timer when the test ends can be dropped.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
   setStorageForTests(new MemoryStorageAdapter());
   resetEvmProvidersForTests();
   resetEvmIndexersForTests();
@@ -151,7 +164,12 @@ beforeEach(async () => {
   for (let i = 0; i < 50 && state().evm.chains.length === 0; i++) await settle(5);
 });
 
-afterEach(() => {
+// A broadcast leaves work behind: a refresh now, two more on timers and a receipt watcher of a minute.
+// The refresh is waited for and the timers are dropped, so none of it runs into the next test.
+afterEach(async () => {
+  await Promise.all(refreshing.splice(0));
+  vi.clearAllTimers();
+  vi.useRealTimers();
   cleanup();
   state().stopAutoRefresh();
   vi.unstubAllGlobals();
@@ -161,6 +179,7 @@ afterEach(() => {
 async function wallet(held: Tokens, add: string[]) {
   const node = fakeBase(held);
   vi.stubGlobal('fetch', node.fetchImpl);
+  resetEvmProvidersForTests(); // so that none built before this stub is used
   await state().importWallet(VECTOR_MNEMONIC, 'password123', 'EVM', 'evm:base');
   await state().loadWallets();
   await settle();
