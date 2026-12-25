@@ -573,6 +573,16 @@ describe('found tokens on an address strangers send to', () => {
     expect(state().evmTokens.tracked.map((t) => t.symbol)).toEqual(['WETH']);
   }, 60_000);
 
+  it('22. a found token is saved by the read that finds it, with no verdict to be had: the next read asks only for newer ones', async () => {
+    const node = fakeNodes({ indexerTokens: [AIRDROP] });
+    await open([], async (url, init) =>
+      String(url).startsWith('https://raw.githubusercontent.com/') ? new Response('', { status: 500 }) : node.fetchImpl(url, init),
+    );
+    await until(() => expect(state().evmTokens.discovered.map((t) => t.symbol)).toEqual(['SPAM']));
+    const kept = await getStorage().get<Array<{ symbol: string; trusted?: boolean }>>(`evmDiscovered:${state().activeWalletId}:base`);
+    expect(kept?.map((t) => [t.symbol, t.trusted])).toEqual([['SPAM', undefined]]);
+  }, 60_000);
+
   // Both lists are asked about again at every refresh while any of them is unjudged, so a pass must
   // not pile up on one still out, nor work through hundreds at a host that is down.
   describe.each([
