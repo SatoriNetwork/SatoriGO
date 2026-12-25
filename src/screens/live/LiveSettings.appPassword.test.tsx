@@ -4,8 +4,8 @@
  * Settings > Security: the app password card (the app-password design notes §5).
  *
  * Real store, REAL LiveWalletService and real scrypt, because the thing being
- * checked is that this screen actually sets an app password and that the wallet
- * it was set from is untouched by it. A WebSocket that refuses to connect keeps
+ * checked is that this screen actually sets an app password and that a wallet with
+ * a password of its own is untouched by it (those with none: appPasswordMove). A WebSocket that refuses to connect keeps
  * every read off the network.
  *
  * The rule this file holds down hardest: an install with no app password sees a
@@ -151,7 +151,7 @@ describe('Settings > Security: the app password', () => {
     expect(state().appPasswordSet).toBe(false);
   }, 60_000);
 
-  it('sets it, flips the chip to On, and MIGRATES NOTHING', async () => {
+  it('sets it, flips the chip to On, and leaves a wallet with its own password as it was', async () => {
     await state().importWallet(VECTOR_MNEMONIC, WALLET_PW, 'EVR', 'mainnet');
     await state().loadWallets();
     const before = JSON.parse(JSON.stringify(state().wallets));
@@ -168,9 +168,10 @@ describe('Settings > Security: the app password', () => {
     await waitFor(() => expect(screen.getByTestId('live-app-password-chip')).toHaveTextContent('On'), {
       timeout: SCRYPT_WAIT,
     });
-    expect(screen.getByTestId('live-app-pw-success')).toHaveTextContent(
-      'App password set. To move a wallet over, enter your app password first, then open that wallet.',
-    );
+    await waitFor(() => expect(screen.getByTestId('live-force-app-password-still-own')).toHaveTextContent(
+      'still has its own password. To move it to your app password too, enter your app password first, then open it.',
+    ), { timeout: SCRYPT_WAIT });
+    expect(screen.queryByTestId('live-force-app-password-protected')).toBeNull();
     // §5: nothing migrated. The wallet is byte for byte what it was, and it is
     // still opened by its own password.
     expect(JSON.parse(JSON.stringify(state().wallets))).toEqual(before);

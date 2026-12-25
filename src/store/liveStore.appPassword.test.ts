@@ -28,6 +28,8 @@ const hoisted = vi.hoisted(() => ({
     name: string;
     passwordless: boolean;
     appProtected: boolean;
+    /** A wallet the move cannot take: it stays with no password under an app password. */
+    unmovable?: boolean;
   }>,
   activeId: '',
   unlockCalls: [] as Array<{ password: string; migrate: boolean | undefined }>,
@@ -116,13 +118,13 @@ vi.mock('../services/chain/liveWallet', () => {
       const migrated: string[] = [];
       if (!hoisted.masterKeyHeld) return { migrated, kept: [] as string[] };
       for (const w of hoisted.wallets) {
-        if (!w.passwordless || w.appProtected) continue;
+        if (!w.passwordless || w.appProtected || w.unmovable) continue;
         w.appProtected = true;
         w.passwordless = false;
         hoisted.noSendPassword.add(w.id);
         migrated.push(w.id);
       }
-      return { migrated, kept: [] as string[] };
+      return { migrated, kept: hoisted.wallets.filter((w) => w.passwordless && w.unmovable).map((w) => w.id) };
     }
     async revealNoPasswordBackup(walletId: string) {
       const w = hoisted.wallets.find((x) => x.id === walletId);
@@ -218,13 +220,14 @@ import { MemoryStorageAdapter, setStorageForTests } from '../services/storage';
 const state = () => useLiveStore.getState();
 
 function seedWallets(
-  wallets: Array<{ id: string; name: string; passwordless?: boolean; appProtected?: boolean; password?: string }>,
+  wallets: Array<{ id: string; name: string; passwordless?: boolean; appProtected?: boolean; password?: string; unmovable?: boolean }>,
 ) {
   hoisted.wallets = wallets.map((w) => ({
     id: w.id,
     name: w.name,
     passwordless: w.passwordless ?? false,
     appProtected: w.appProtected ?? false,
+    unmovable: w.unmovable,
   }));
   hoisted.walletPasswords = Object.fromEntries(
     wallets.map((w) => [w.id, w.password ?? 'wallet-pw']),
@@ -392,7 +395,8 @@ describe('liveStore: with an app password', () => {
     // way to decline. §6 requires the opposite. Found by the live smoke.
     seedWallets([
       { id: 'w-1', name: 'Migrated', appProtected: true },
-      { id: 'w-2', name: 'Open', passwordless: true },
+      // Still with no password under an app password: one that could not be moved when it was set.
+      { id: 'w-2', name: 'Open', passwordless: true, unmovable: true },
     ]);
     await state().setAppPassword('app-pw');
     hoisted.masterKeyHeld = false;
@@ -443,13 +447,13 @@ describe('liveStore: with an app password', () => {
     expect(state().phase).toBe('ready');
   });
 
-  it('setting the app password migrates nothing and does not lock the session', async () => {
+  it('setting the app password leaves a wallet with its own password and does not lock the session', async () => {
     seedWallets([{ id: 'w-1', name: 'Wallet 1' }]);
     await state().init();
     await state().unlock('wallet-pw');
     expect(state().phase).toBe('ready');
 
-    expect(await state().setAppPassword('app-pw')).toEqual({ ok: true });
+    expect(await state().setAppPassword('app-pw')).toEqual({ ok: true, migrated: [], kept: [] });
     expect(state().phase).toBe('ready');
     expect(state().appPasswordSet).toBe(true);
     expect(hoisted.wallets[0].appProtected).toBe(false); // nothing moved

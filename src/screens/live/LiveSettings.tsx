@@ -69,6 +69,7 @@ import { AccentSwatches } from '../settings/AppearanceSettings';
 import { RecoverySettings, RestoredLine } from './LiveRecovery';
 import { useWalletEdits } from './useWalletEdits';
 import { walletsBySecret } from './walletsBySecret';
+import { beforeAppPassword, byPassword, MovedSentences, type Moved } from './appPasswordMove';
 import { backHeld } from '../../services/phoneGestures';
 import { opensByPhoneLock } from '../../services/phoneLock';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -687,8 +688,14 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const [appNewPw, setAppNewPw] = useState('');
   const [appConfirmPw, setAppConfirmPw] = useState('');
   const [appPwBusy, setAppPwBusy] = useState(false);
+  /** A first app password is being set and the wallets moved: the page is held, the form stays a first one's. */
+  const [appPwFirst, setAppPwFirst] = useState(false);
+  const appPwChange = appPasswordSet && !appPwFirst;
   const [appPwError, setAppPwError] = useState('');
-  const [appPwSuccess, setAppPwSuccess] = useState('');
+  /** What the first app password did to the wallets, to say under the card. */
+  const [appPwMoved, setAppPwMoved] = useState<Moved | null>(null);
+  // It names wallets as they stood at the press: a visit to another section, where the list changes, ends it.
+  useEffect(() => setAppPwMoved(null), [section]);
   const [appFormOpen, setAppFormOpen] = useState(false);
   const resetAppForm = () => {
     setAppCurrentPw('');
@@ -699,7 +706,6 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const onAppFieldChange = (setter: (v: string) => void) => (v: string) => {
     setter(v);
     setAppPwError('');
-    setAppPwSuccess('');
   };
 
   // --- "Ask for the password when sending" (§6) local form state ---
@@ -749,7 +755,6 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
    *  user: this password, and nothing else, opens the wallets it protects. */
   const handleAppPassword = async () => {
     setAppPwError('');
-    setAppPwSuccess('');
     if (appPasswordSet && !appCurrentPw) {
       setAppPwError('Enter your current app password.');
       return;
@@ -762,20 +767,23 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       setAppPwError('App passwords do not match.');
       return;
     }
+    // By this render's list, as it stands before anything moves.
+    const { moved } = byPassword(wallets);
     setAppPwBusy(true);
-    const result = appPasswordSet
-      ? await changeAppPassword(appCurrentPw, appNewPw)
-      : await setAppPassword(appNewPw);
+    setAppPwFirst(!appPasswordSet);
+    const first = appPasswordSet ? null : await setAppPassword(appNewPw);
+    const result = first ?? (await changeAppPassword(appCurrentPw, appNewPw));
     setAppPwBusy(false);
-    if (!result.ok) {
+    setAppPwFirst(false);
+    // A password that was written is said to be set, whatever became of the move after it.
+    if (!result.ok && !first?.written) {
       setAppPwError(result.error ?? 'Could not save the app password.');
       return;
     }
     resetAppForm();
     setAppFormOpen(false);
-    // On a CHANGE the store has already locked the wallet (the design drops any
-    // cached master key), so this success line is only ever read after a SET.
-    setAppPwSuccess('App password set. To move a wallet over, enter your app password first, then open that wallet.');
+    // A CHANGE has locked the wallet in the store (the design drops any cached master key): nothing is read after it.
+    if (first) setAppPwMoved(moved(first));
   };
 
 
@@ -1816,12 +1824,13 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           )}
 
           {/* ---- ONE PASSWORD FOR THE WHOLE WALLET (the app-password design notes)
-              Optional, and off until the user turns it on. Nothing here changes
-              anything about an existing wallet: setting it writes one record,
-              and a wallet moves over only when it is opened while the app
-              password is already entered (unlock(), LAZY MIGRATION). */}
+              Optional, and off until the user turns it on. Setting it puts every
+              wallet with no password under it at once (the store's
+              setAppPassword); one with a password of its own is not touched, and
+              moves over only when it is opened while the app password is already
+              entered (unlock(), LAZY MIGRATION). */}
           <div className="section-label">App password</div>
-          <div className="card" data-testid="live-app-password-card">
+          <div className="card" data-testid="live-app-password-card" data-back-held={appPwFirst}>
             <div className="list-row" style={{ padding: 0, border: 'none' }}>
               <span className="row-main">
                 <span className="row-title">
@@ -1844,9 +1853,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               data-testid="live-app-password-state"
               style={{ marginTop: 3, lineHeight: 1.55 }}
             >
-              {appPasswordSet
-                ? 'Set. It opens every wallet that has moved over.'
-                : 'One password opens every wallet. To move a wallet over, first set an app password.'}
+              {appPasswordSet ? 'Set. It opens every wallet that has moved over.' : beforeAppPassword(wallets)}
             </p>
 
             {!appFormOpen && (
@@ -1857,7 +1864,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 icon={<KeyRound size={14} />}
                 onClick={() => {
                   resetAppForm();
-                  setAppPwSuccess('');
+                  setAppPwMoved(null);
                   setAppFormOpen(true);
                 }}
                 data-testid="live-app-password-open"
@@ -1869,7 +1876,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
 
             {appFormOpen && (
               <div style={{ marginTop: 10 }}>
-                {appPasswordSet ? (
+                {appPwChange ? (
                   <PasswordField
                     label="Current app password"
                     showLabel="Show password"
@@ -1904,7 +1911,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   </>
                 )}
                 <PasswordField
-                  label={appPasswordSet ? 'New app password' : 'App password'}
+                  label={appPwChange ? 'New app password' : 'App password'}
                   showLabel="Show password"
                   hideLabel="Hide password"
                   value={appNewPw}
@@ -1922,7 +1929,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   testId="live-app-pw-confirm"
                   enterClicks="live-app-pw-submit"
                 />
-                {appPasswordSet && (
+                {appPwChange && (
                   <p className="text-faint" style={{ fontSize: 11, margin: '6px 2px 0', lineHeight: 1.5 }}>
                     Changing it locks the wallet, so you will sign in again with the new password.
                     Wallets that have not moved over stay as they are.
@@ -1944,11 +1951,12 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                     onClick={() => void handleAppPassword()}
                     data-testid="live-app-pw-submit"
                   >
-                    {appPasswordSet ? 'Update app password' : 'Set app password'}
+                    {appPwChange ? 'Update app password' : 'Set app password'}
                   </Button>
                   <Button
                     block
                     variant="ghost"
+                    disabled={appPwFirst}
                     onClick={() => {
                       resetAppForm();
                       setAppFormOpen(false);
@@ -1961,13 +1969,10 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               </div>
             )}
 
-            {appPwSuccess && !appFormOpen && (
-              <span
-                data-testid="live-app-pw-success"
-                style={{ fontSize: 11.5, color: 'var(--success)', display: 'block', marginTop: 8, lineHeight: 1.5 }}
-              >
-                {appPwSuccess}
-              </span>
+            {appPwMoved && !appFormOpen && (
+              <div data-testid="live-app-pw-success" style={{ marginTop: 10 }}>
+                <MovedSentences {...appPwMoved} />
+              </div>
             )}
           </div>
 
@@ -1979,7 +1984,8 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           <button
             type="button"
             className="list-row"
-            onClick={() => setSection('recovery')}
+            // Not while the card above holds the page: it would take the card away.
+            onClick={() => { if (!backHeld(document)) setSection('recovery'); }}
             data-testid="live-security-to-recovery"
           >
             <span className="row-main">

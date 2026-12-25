@@ -26,7 +26,7 @@ import { LiveSettings } from './LiveSettings';
 import { NavProvider } from './LiveNav';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { biometricUnlockEnabled, setBiometricUnlockEnabled } from '../../services/biometricUnlock';
-import { useLiveStore } from '../../store/liveStore';
+import { liveService, useLiveStore } from '../../store/liveStore';
 import { APP_PW, openAndProtect } from '../../test/protectedWallet';
 
 const NAV = { tab: 'assets' as const, section: 'settings' as const, openTab: () => {}, openSettings: () => {} };
@@ -149,8 +149,9 @@ describe('turning it on', () => {
 
   it('a wallet with no password once an app password is set: the app password, and it is kept for the app lock screen', async () => {
     await state().importWallet(WORDS, '', 'EVR', 'mainnet');
-    expect((await state().setAppPassword(APP_PW)).ok).toBe(true);
-    await state().loadWallets();
+    // Who set an app password on an older build, which moved no wallet under it: theirs still has none.
+    expect(await liveService().setAppPassword(APP_PW)).toBe(true);
+    await state().init();
     expect(state().wallets[0]).toMatchObject({ passwordless: true });
     await refusedThenSaved(APP_PW, 'app');
   }, 120_000);

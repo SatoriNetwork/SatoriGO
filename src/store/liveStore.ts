@@ -2569,8 +2569,14 @@ interface LiveState {
   /** Unlock the APP with the app password, then open the active wallet when it
    *  is already migrated (no second prompt) or show its own prompt when not. */
   unlockApp(password: string): Promise<boolean>;
-  /** Set the app password for the first time. Migrates nothing. */
-  setAppPassword(password: string): Promise<{ ok: boolean; error?: string }>;
+  /** Set the app password for the first time, for the app's offer of one and for Settings: the phone's lock, the
+   *  password written, every wallet that opens with no password moved under it, the list read again, every saved
+   *  fingerprint password forgotten. Wallets with their own passwords are not touched: they migrate lazily, each
+   *  asking its own password once. `migrated`/`kept` are the ids of the entries moved and not, for the pages to
+   *  name. `ok` false with `written`: the password is set, and the move after it failed. */
+  setAppPassword(
+    password: string,
+  ): Promise<{ ok: boolean; written?: boolean; error?: string; migrated: string[]; kept: string[] }>;
   /** Change it: re-wrap every migrated wallet, then lock (the design's rule). */
   changeAppPassword(oldPassword: string, newPassword: string): Promise<{ ok: boolean; error?: string }>;
   /** After the app password is accepted: open a migrated active wallet straight
@@ -2620,13 +2626,6 @@ interface LiveState {
   revealPasswordlessBackup(
     walletId: string,
   ): Promise<{ kind: 'seed' | 'pk'; secret: string } | null>;
-  /** Set the app password from the FORCED setup screen and move every wallet
-   *  that opens with no password onto it. Wallets with their own passwords are
-   *  not touched: they migrate lazily, each asking its own password once.
-   *  `migrated`/`kept` are the ids of the entries moved and not, for the summary the screen shows. */
-  completeForcedAppPassword(
-    password: string,
-  ): Promise<{ ok: boolean; error?: string; migrated: string[]; kept: string[] }>;
   /** Leave the forced setup screen once the password is set: open the active
    *  wallet, or fall through to its own prompt when it still has a password. */
   finishForcedAppPassword(): Promise<void>;
@@ -7771,43 +7770,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     }
   },
 
-  async completeForcedAppPassword(password: string) {
-    const none = { migrated: [] as string[], kept: [] as string[] };
-    try {
-      if (!password) return { ok: false, error: 'Enter an app password.', ...none };
-      // Moving them reads their secrets: the phone's lock first (the Android app).
-      if (!(await passPhoneLock())) return { ok: false, error: phoneLockRefusal() ?? undefined, ...none };
-      const ok = await svc.setAppPassword(password);
-      if (!ok) {
-        // setAppPassword refuses for exactly two reasons, and the trigger for
-        // this screen rules both of them out, so reaching here means another
-        // page did one of them in the meantime. Say what is true either way.
-        const already = await svc.hasAppPassword();
-        return {
-          ok: false,
-          error: already
-            ? inApp(
-                'Your app password is already set. Close Satori and open it again.',
-                'An app password was set in another window. Close this window and open the wallet again.',
-              )
-            : 'Could not set an app password on this device. Your wallets are unchanged.',
-          ...none,
-        };
-      }
-      // The session now holds the master key (setAppPassword keeps it), which is
-      // what lets these wallets move with nothing else typed.
-      const moved = await svc.migratePasswordlessWallets();
-      set({ appPasswordSet: true, appUnlocked: svc.appUnlocked() });
-      await get().loadWallets();
-      return { ok: true, ...moved };
-    } catch (err) {
-      // StoreWriteFailedError carries its own true sentence (nothing was
-      // written), and every other failure is reported as itself rather than as a
-      // guess about the password.
-      return { ok: false, error: err instanceof Error ? err.message : String(err), ...none };
-    }
-  },
-
   async finishForcedAppPassword() {
     // FORCED MEANS FORCED: but for Android's "Not now", this is the only door out
     // of the screen, and it opens only once the password it demanded actually exists. The screen never calls
@@ -7849,28 +7811,54 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async setAppPassword(password: string) {
+    const none = { migrated: [] as string[], kept: [] as string[] };
+    // Pressed on the app's offer at a launch, or in Settings: each says a refusal in its own words.
+    const offered = get().phase === 'force-app-password';
+    let open: string[];
     try {
-      if (!password) return { ok: false, error: 'Enter an app password.' };
-      if (!(await passPhoneLockForNoPasswordWallets())) return { ok: false, error: phoneLockRefusal() ?? undefined };
-      const ok = await svc.setAppPassword(password);
-      if (!ok) {
-        // Two reasons the service refuses, and they need different answers.
+      if (!password) return { ok: false, error: 'Enter an app password.', ...none };
+      // Moving them reads their secrets: the phone's lock first (the Android app).
+      if (!(await passPhoneLockForNoPasswordWallets())) return { ok: false, error: phoneLockRefusal() ?? undefined, ...none };
+      open = get().wallets.filter((w) => w.passwordless).map((w) => w.id);
+      if (!(await svc.setAppPassword(password))) {
+        // The service refuses for two reasons, and they need different answers. The offer stands only where
+        // neither holds, so there another page did one of them in the meantime.
         const already = await svc.hasAppPassword();
-        return {
-          ok: false,
-          error: already
-            ? 'An app password is already set on this device. Change it instead.'
-            : 'Could not set an app password: some wallets on this device are already protected by one. Their recovery phrases are the way back.',
-        };
+        const inSettings = already
+          ? 'An app password is already set on this device. Change it instead.'
+          : 'Could not set an app password: some wallets on this device are already protected by one. Their recovery phrases are the way back.';
+        const atTheOffer = already
+          ? inApp(
+              'Your app password is already set. Close Satori and open it again.',
+              'An app password was set in another window. Close this window and open the wallet again.',
+            )
+          : 'Could not set an app password on this device. Your wallets are unchanged.';
+        return { ok: false, error: offered ? atTheOffer : inSettings, ...none };
       }
-      set({ appPasswordSet: true, appUnlocked: svc.appUnlocked() });
-      await get().loadWallets();
-      // Any password change drops every password saved for the biometric (biometricUnlock.ts).
-      await forgetSavedPasswords();
-      return { ok: true };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      // StoreWriteFailedError carries its own true sentence (nothing was
+      // written), and every other failure is reported as itself rather than as a
+      // guess about the password.
+      return { ok: false, error: err instanceof Error ? err.message : String(err), ...none };
     }
+    // THE PASSWORD IS WRITTEN: nothing from here may answer that it was not set.
+    set({ appPasswordSet: true, appUnlocked: svc.appUnlocked() });
+    // The session now holds the master key (svc.setAppPassword keeps it), which is
+    // what lets the wallets with no password move with nothing else typed.
+    let moved: typeof none | null = null;
+    let error = '';
+    try {
+      moved = await svc.migratePasswordlessWallets();
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
+    await get().loadWallets();
+    // Any password change drops every password saved for the biometric (biometricUnlock.ts).
+    await forgetSavedPasswords();
+    if (moved) return { ok: true, ...moved };
+    // The move gave no answer: what stayed is what the list shows still with no password.
+    const kept = get().wallets.filter((w) => w.passwordless && open.includes(w.id)).map((w) => w.id);
+    return { ok: false, written: true, error, kept, migrated: open.filter((id) => !kept.includes(id)) };
   },
 
   async changeAppPassword(oldPassword: string, newPassword: string) {

@@ -65,7 +65,7 @@ async function installed(): Promise<void> {
   render(<App />);
   await until(() => expect(state().phase).toBe('force-app-password'));
   await act(async () => {
-    expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+    expect((await state().setAppPassword(APP_PASSWORD)).ok).toBe(true);
     await state().finishForcedAppPassword();
   });
   await until(() => expect(state().phase).toBe('ready'));
@@ -123,7 +123,7 @@ describe('bringing in the old version\'s wallets again', () => {
     // The app password went with the last wallet: asked for one, as after the first move.
     await bringIn('force-app-password');
     await act(async () => {
-      expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+      expect((await state().setAppPassword(APP_PASSWORD)).ok).toBe(true);
       await state().finishForcedAppPassword();
     });
     await until(() => expect(state().phase).toBe('ready'));

@@ -146,7 +146,7 @@ async function moveAndGoToRavencoin(): Promise<void> {
   expect(hoisted.asked.value).toBe(0);
   await state().init();
   expect(state().phase).toBe('force-app-password');
-  expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+  expect((await state().setAppPassword(APP_PASSWORD)).ok).toBe(true);
   await state().finishForcedAppPassword();
   expect(state().phase).toBe('ready');
   expect(await listed()).toEqual(BOTH);
@@ -272,7 +272,7 @@ async function moveTwo(first: string, second: string): Promise<void> {
   };
   expect(await runMagicImport(liveService(), planMagicImport(held).items)).toEqual({ 'words-0': 'moved', 'words-1': 'moved' });
   await state().init();
-  expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+  expect((await state().setAppPassword(APP_PASSWORD)).ok).toBe(true);
   await state().finishForcedAppPassword();
   expect(state().phase).toBe('ready');
   expect(await listed()).toEqual([
@@ -353,7 +353,7 @@ async function moveHeld(held: Record<string, string>, expected: Record<string, s
   expect(await runMagicImport(liveService(), planMagicImport(held).items)).toEqual(expected);
   expect(hoisted.asked.value).toBe(0);
   await state().init();
-  expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+  expect((await state().setAppPassword(APP_PASSWORD)).ok).toBe(true);
   await state().finishForcedAppPassword();
   expect(state().phase).toBe('ready');
 }

@@ -132,7 +132,7 @@ async function installed(): Promise<void> {
   render(<App />);
   await until(() => expect(state().phase).toBe('force-app-password'));
   await act(async () => {
-    expect((await state().completeForcedAppPassword('the app password')).ok).toBe(true);
+    expect((await state().setAppPassword('the app password')).ok).toBe(true);
     await state().finishForcedAppPassword();
   });
   await until(() => expect(state().phase).toBe('ready'));

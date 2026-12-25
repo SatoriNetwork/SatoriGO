@@ -162,7 +162,7 @@ async function open(...phrases: string[]) {
   render(<LiveApp />);
   await waitFor(() => expect(state().phase).toBe('force-app-password'), slow);
   await act(async () => {
-    expect((await state().completeForcedAppPassword(PASSWORD)).ok).toBe(true);
+    expect((await state().setAppPassword(PASSWORD)).ok).toBe(true);
     await state().finishForcedAppPassword();
   });
   expect(state().phase).toBe('ready');

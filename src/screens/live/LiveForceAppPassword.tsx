@@ -36,7 +36,7 @@
 // stands for every other build, where the screen has no such button.
 
 import { useEffect, useRef, useState } from 'react';
-import { KeyRound, AlertTriangle, ShieldAlert, Eye } from 'lucide-react';
+import { KeyRound, ShieldAlert, Eye } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { PasswordField } from '../../components/TextField';
 import { PasswordStrengthBar } from '../../components/PasswordStrengthBar';
@@ -50,26 +50,13 @@ import { RevealSecretModal } from './RevealSecretModal';
 import { backupNoun } from './walletKindTag';
 import { IfPasswordLost } from './IfPasswordLost';
 import { useOldVersionKept } from './useOldVersionKept';
-import { walletsBySecret } from './walletsBySecret';
-import { apartFromNamesake, nameList } from './walletGroups';
+import { byPassword, count, listed, MovedSentences, quoted, type Moved } from './appPasswordMove';
 import { useTypedInView } from './useTypedInView';
-
-/** "one" .. "ten", then the digits. Copy reads better in words at small counts,
- *  and a wallet list is small by nature. */
-const WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
-function count(n: number): string {
-  return n < WORDS.length ? WORDS[n] : String(n);
-}
-
-/** A name as a sentence says it, and what tells it from another wallet of that name ('' where none). */
-type Said = { name: string; apart: string };
-const quoted = ({ name, apart }: Said) => `"${name}"${apart}`;
-const listed = (all: Said[]) => nameList(all.map(({ name, apart }) => name + apart));
 
 export function LiveForceAppPassword() {
   const oldVersionKept = useOldVersionKept({ sure: true });
   const wallets = useLiveStore((s) => s.wallets);
-  const completeForcedAppPassword = useLiveStore((s) => s.completeForcedAppPassword);
+  const setAppPassword = useLiveStore((s) => s.setAppPassword);
   const finishForcedAppPassword = useLiveStore((s) => s.finishForcedAppPassword);
   const revealPasswordlessBackup = useLiveStore((s) => s.revealPasswordlessBackup);
   const declineAppPassword = useLiveStore((s) => s.declineAppPassword);
@@ -83,7 +70,7 @@ export function LiveForceAppPassword() {
   /** Which wallet's backup is on screen, if any. */
   const [revealId, setRevealId] = useState<string | null>(null);
   /** Set once the password is in place: what moved, and what still asks. */
-  const [done, setDone] = useState<{ migrated: Said[]; kept: Said[]; own: Said[] } | null>(null);
+  const [done, setDone] = useState<Moved | null>(null);
 
   // Each block typed in (a field and the line under it) stays above the keys, and a refusal is brought into view.
   const whileTyping = useTypedInView();
@@ -92,25 +79,9 @@ export function LiveForceAppPassword() {
     if (error && isNativeShell()) errorLine.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
-  // WHAT IS SAID IS BY WALLET, NOT BY ENTRY (walletsBySecret): counted once, with one backup to show.
-  // No wallet is app-protected while this screen is up, so an entry opens with nothing typed or has a
-  // password of its own, and one wallet can have both. It is called by its first entry that opens with
-  // nothing, where it has one (`unprotected`: setting the password moves every such entry). Where an
-  // entry has its own password that is said too, by that entry's name (`ownPassword`).
-  const counted = walletsBySecret(wallets).map((entries) => {
-    const open = entries.filter((w) => w.passwordless);
-    const { id, name, kind, address } = open[0] ?? entries[0];
-    return { id, name, kind, address, open, own: entries.find((w) => !w.passwordless) };
-  });
-  const unprotected = counted.filter((c) => c.open.length > 0);
-  const ownPassword = counted.flatMap((c) => c.own ?? []);
+  // By wallet, not by entry, and namesakes told apart (appPasswordMove.tsx).
+  const { counted, unprotected, ownPassword, apart, said, moved } = byPassword(wallets);
   const revealTarget = unprotected.find((w) => w.id === revealId) ?? null;
-  // Magic let two wallets have one name, and two buttons that read alike can have one phrase written down
-  // twice and the other never. Where two entries named here (two wallets, or one wallet's two) are called by one
-  // name, the address of each stands beside it, in every sentence, on the button and on the sheet.
-  type Named = Parameters<typeof apartFromNamesake>[0];
-  const apart = (c: Named) => apartFromNamesake(c, [...counted, ...ownPassword]);
-  const said = (c: Named, name = c.name): Said => ({ name, apart: apart(c) });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,11 +95,8 @@ export function LiveForceAppPassword() {
       setError('App passwords do not match.');
       return;
     }
-    // Named BEFORE the move: afterwards these are ordinary app-protected wallets
-    // and nothing on the entry says which ones this screen just protected.
-    const ownNames = ownPassword.map((c) => said(c));
     setBusy(true);
-    const result = await completeForcedAppPassword(password);
+    const result = await setAppPassword(password);
     setBusy(false);
     if (!result.ok) {
       setError(result.error ?? 'Could not set the app password.');
@@ -142,11 +110,8 @@ export function LiveForceAppPassword() {
       await finishForcedAppPassword();
       return;
     }
-    // A wallet is protected once every entry of it that opened with no password has moved. An entry
-    // that could not be moved is named by itself.
-    const migrated = unprotected.filter((c) => c.open.every((w) => result.migrated.includes(w.id))).map((c) => said(c));
-    const kept = unprotected.flatMap((c) => c.open.filter((w) => result.kept.includes(w.id)).map((w) => said(c, w.name)));
-    setDone({ migrated, kept, own: ownNames });
+    // `moved` is this render's, of the list as it stood before the move.
+    setDone(moved(result));
   };
 
   // ---- what is happening, in the user's own arithmetic ----------------------
@@ -180,53 +145,7 @@ export function LiveForceAppPassword() {
           </div>
           <h2 style={{ marginBottom: 10 }}>Your app password is set</h2>
 
-          {done.migrated.length > 0 && (
-            <p className="text-dim force-pw-text" data-testid="live-force-app-password-protected">
-              {done.migrated.length === 1
-                ? `${quoted(done.migrated[0])} is protected by it now.`
-                : `${count(done.migrated.length).replace(/^./, (c) => c.toUpperCase())} wallets are protected by it now: ${listed(done.migrated)}.`}
-            </p>
-          )}
-
-          {done.own.length > 0 && (
-            <p className="text-dim force-pw-text" data-testid="live-force-app-password-still-own">
-              {done.own.length === 1
-                ? `${quoted(done.own[0])} still has its own password. To move it to your app password too, enter your app password first, then open it.`
-                : `${count(done.own.length).replace(/^./, (c) => c.toUpperCase())} wallets still have their own password: ${listed(done.own)}. To move one to your app password too, enter your app password first, then open that wallet.`}
-            </p>
-          )}
-
-          {done.own.length > 0 && (
-            <div
-              className="banner info"
-              style={{ marginTop: 4, alignItems: 'flex-start' }}
-              data-testid="live-force-app-password-both"
-            >
-              <span>
-                Until then you need both: your app password to open {appName()}, and{' '}
-                {done.own.length === 1 ? 'that password for that wallet' : 'those passwords for those wallets'}. Forgetting
-                the app password does not lock you out of{' '}
-                {done.own.length === 1 ? 'that wallet' : 'those wallets'}.
-              </span>
-            </div>
-          )}
-
-          {done.kept.length > 0 && (
-            <div
-              className="banner warning"
-              style={{ marginTop: 8, alignItems: 'flex-start' }}
-              data-testid="live-force-app-password-kept"
-            >
-              <AlertTriangle size={14} />
-              <span>
-                {done.kept.length === 1
-                  ? `${quoted(done.kept[0])} could not be moved and still opens with no password.`
-                  : `${count(done.kept.length).replace(/^./, (c) => c.toUpperCase())} wallets could not be moved and still open with no password: ${listed(done.kept)}.`}{' '}
-                {appName()} offers to move {done.kept.length === 1 ? 'it' : 'them'} again the next
-                time {done.kept.length === 1 ? 'it is' : 'they are'} opened.
-              </span>
-            </div>
-          )}
+          <MovedSentences {...done} />
 
           <Button
             block

@@ -149,7 +149,7 @@ async function install(words: string[] = [WORDS], values: Record<string, string>
   render(<LiveApp />);
   await vi.waitFor(() => expect(state().phase).toBe('force-app-password'), { timeout: 30_000 });
   await act(async () => {
-    expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+    expect((await state().setAppPassword(APP_PASSWORD)).ok).toBe(true);
     await state().finishForcedAppPassword();
   });
   expect(state().phase).toBe('ready');

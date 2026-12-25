@@ -94,7 +94,7 @@ function wallet(over: Partial<WalletSummary> & { id: string }): WalletSummary {
 }
 
 const realActions = {
-  completeForcedAppPassword: state().completeForcedAppPassword,
+  setAppPassword: state().setAppPassword,
   finishForcedAppPassword: state().finishForcedAppPassword,
   revealPasswordlessBackup: state().revealPasswordlessBackup,
 };
@@ -107,7 +107,7 @@ function seed(wallets: WalletSummary[], over: Partial<ReturnType<typeof state>> 
     appPasswordSet: false,
     appUnlocked: false,
     error: null,
-    completeForcedAppPassword: vi.fn(async () => ({
+    setAppPassword: vi.fn(async () => ({
       ok: true,
       migrated: wallets.filter((w) => w.passwordless).map((w) => w.id),
       kept: [] as string[],
@@ -202,7 +202,7 @@ describe('the blocking screen', () => {
     let done: () => void = () => {};
     single();
     useLiveStore.setState({
-      completeForcedAppPassword: vi.fn(
+      setAppPassword: vi.fn(
         () => new Promise<{ ok: boolean; migrated: string[]; kept: string[] }>((resolve) => {
           done = () => resolve({ ok: true, migrated: ['w-1'], kept: [] });
         }),
@@ -257,7 +257,7 @@ describe('there is no way around it', () => {
     fireEvent.change(screen.getByTestId('live-force-app-pw-new'), { target: { value: 'short' } });
     fireEvent.click(submit);
     await waitFor(() => expect(screen.getByTestId('live-force-app-pw-error').textContent).toMatch(/at least/i));
-    expect(state().completeForcedAppPassword).not.toHaveBeenCalled();
+    expect(state().setAppPassword).not.toHaveBeenCalled();
 
     fireEvent.change(screen.getByTestId('live-force-app-pw-new'), {
       target: { value: 'a long enough password' },
@@ -267,13 +267,13 @@ describe('there is no way around it', () => {
     });
     fireEvent.click(submit);
     await waitFor(() => expect(screen.getByTestId('live-force-app-pw-error').textContent).toMatch(/do not match/i));
-    expect(state().completeForcedAppPassword).not.toHaveBeenCalled();
+    expect(state().setAppPassword).not.toHaveBeenCalled();
   });
 
   it('stays put and says why when the store refuses', async () => {
     single();
     useLiveStore.setState({
-      completeForcedAppPassword: vi.fn(async () => ({
+      setAppPassword: vi.fn(async () => ({
         ok: false,
         error: 'Another window changed your wallets. Nothing was changed, please try again.',
         migrated: [],
@@ -448,7 +448,7 @@ describe('after the password is set', () => {
         wallet({ id: 'w-2', name: 'Stuck', passwordless: true }),
       ],
       {
-        completeForcedAppPassword: vi.fn(async () => ({
+        setAppPassword: vi.fn(async () => ({
           ok: true,
           migrated: ['w-1'],
           kept: ['w-2'],
@@ -690,7 +690,7 @@ describe('wallets are counted by their words or key, not by entry', () => {
 
   it('names the one entry of a wallet that could not be moved, and does not call that wallet protected', async () => {
     seed([...withCopy(1, 'Wallet 1', LETTER), ...withCopy(3, 'Wallet 2', ABANDON)], {
-      completeForcedAppPassword: vi.fn(async () => ({
+      setAppPassword: vi.fn(async () => ({
         ok: true,
         migrated: ['w-1', 'w-3', 'w-4'],
         kept: ['w-2'],
@@ -710,7 +710,7 @@ describe('wallets are counted by their words or key, not by entry', () => {
   /** The password is set, and the move could not take the entries `kept`. */
   const afterTheMove = async (wallets: WalletSummary[], kept: string[] = []) => {
     const migrated = wallets.filter((w) => w.passwordless && !kept.includes(w.id)).map((w) => w.id);
-    seed(wallets, { completeForcedAppPassword: vi.fn(async () => ({ ok: true, migrated, kept })) });
+    seed(wallets, { setAppPassword: vi.fn(async () => ({ ok: true, migrated, kept })) });
     render(<LiveForceAppPassword />);
     await setIt();
     await screen.findByTestId('live-force-app-password-done');
@@ -901,7 +901,7 @@ describe("with the phone's keyboard up", () => {
     fireEvent.change(first, { target: { value: 'a long enough password' } });
     fireEvent.change(second, { target: { value: 'a long enough password' } });
     fireEvent.submit(second.closest('form')!);
-    await waitFor(() => expect(state().completeForcedAppPassword).toHaveBeenCalledWith('a long enough password'));
+    await waitFor(() => expect(state().setAppPassword).toHaveBeenCalledWith('a long enough password'));
   });
 
   it('keeps the field being typed in, and the line under it, in view as the keys come up', () => {

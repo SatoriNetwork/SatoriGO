@@ -2232,10 +2232,11 @@ export class LiveWalletService implements WalletEngine {
    * Set the app password for the FIRST time. Refuses if one already exists
    * (that is changeAppPassword's job) or if the password is empty.
    *
-   * MIGRATES NOTHING. Per §5 this step is deliberately risk-free: it writes one
-   * record holding a salt, KDF params and a check blob, and every existing
-   * wallet is still exactly the v1 record it was a moment ago. Wallets move
-   * later, one at a time, as each is opened with its own password.
+   * MIGRATES NOTHING ITSELF. Per §5 this step is deliberately risk-free: it
+   * writes one record holding a salt, KDF params and a check blob, and every
+   * existing wallet is still exactly the v1 record it was a moment ago. The
+   * store then moves those with no password (migratePasswordlessWallets); one
+   * with its own password moves later, as it is opened with it.
    *
    * REFUSES WHEN ANY WALLET IS ALREADY v2, even with no app record present. A v2
    * vault's key is wrapped under the master key of the record that is missing;

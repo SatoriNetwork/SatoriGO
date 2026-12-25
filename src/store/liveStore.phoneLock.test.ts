@@ -233,13 +233,13 @@ describe('Android: the app password is an offer', () => {
     expect(await state().revealPasswordlessBackup('magic-1')).toBeNull();
     expect(hoisted.opened).toEqual([]);
     expect(await state().revealPasswordlessBackup('magic-1')).toEqual({ kind: 'seed', secret: 'phrase of magic-1' });
-    expect((await state().completeForcedAppPassword('one password for everything')).ok).toBe(true);
+    expect((await state().setAppPassword('one password for everything')).ok).toBe(true);
     expect(hoisted.asked).toBe(2);
   });
 
   it('setting the password from the offer passes the phone\'s lock first', async () => {
     hoisted.phone = ['cancelled'];
-    const refused = await state().completeForcedAppPassword('one password for everything');
+    const refused = await state().setAppPassword('one password for everything');
     expect(refused.ok).toBe(false);
     expect(refused.error).toMatch(/your phone's lock/i);
     expect(hoisted.appPassword).toBeNull();
@@ -323,7 +323,7 @@ describe('Android: a wallet with no password while one with a password of its ow
     expect(hoisted.opened).toEqual([]);
     expect(state().phase).toBe('locked');
     expect(hoisted.appPassword).toBeNull();
-    expect(result).toEqual({ ok: false, error: expect.stringContaining("asks your phone's lock first") });
+    expect(result).toEqual({ ok: false, error: expect.stringContaining("asks your phone's lock first"), migrated: [], kept: [] });
   });
 
   it("is not saved to a backup file without the phone's lock", async () => {

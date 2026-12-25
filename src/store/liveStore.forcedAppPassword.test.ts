@@ -261,7 +261,7 @@ describe('liveStore: when the forced setup appears', () => {
     // launch, and the screen still comes.
     await state().init();
     expect(state().phase).toBe('force-app-password');
-    await state().completeForcedAppPassword('one password for everything');
+    await state().setAppPassword('one password for everything');
     await state().finishForcedAppPassword();
     expect(state().phase).toBe('ready');
   });
@@ -303,7 +303,7 @@ describe('liveStore: there is no way around the forced setup', () => {
   });
 
   it('an empty or refused password leaves the screen exactly where it was', async () => {
-    const empty = await state().completeForcedAppPassword('');
+    const empty = await state().setAppPassword('');
     expect(empty.ok).toBe(false);
     expect(state().phase).toBe('force-app-password');
     expect(hoisted.appRecord).toBeNull();
@@ -366,7 +366,7 @@ describe('liveStore: completing the forced setup', () => {
     seedWallets([{ id: 'w-1', name: 'Open', passwordless: true }]);
     await state().init();
 
-    const result = await state().completeForcedAppPassword('one password for everything');
+    const result = await state().setAppPassword('one password for everything');
     expect(result).toMatchObject({ ok: true, migrated: ['w-1'], kept: [] });
     expect(state().appPasswordSet).toBe(true);
     expect(state().appUnlocked).toBe(true);
@@ -381,7 +381,7 @@ describe('liveStore: completing the forced setup', () => {
     seedWallets([{ id: 'w-1', name: 'Open', passwordless: true }]);
     await state().init();
     hoisted.moveFails = true;
-    const attempt = () => state().completeForcedAppPassword('one password for everything');
+    const attempt = () => state().setAppPassword('one password for everything');
 
     expect(await attempt()).toMatchObject({ ok: false, error: 'storage is full' });
     // The password was saved before the move, so the next try finds it there.
@@ -411,7 +411,7 @@ describe('liveStore: completing the forced setup', () => {
       'Open Two',
     ]);
 
-    const result = await state().completeForcedAppPassword('one password for everything');
+    const result = await state().setAppPassword('one password for everything');
     expect(result.ok).toBe(true);
     expect(result.migrated).toEqual(['w-1', 'w-3']);
     expect(result.kept).toEqual([]);
@@ -448,7 +448,7 @@ describe('liveStore: completing the forced setup', () => {
     await state().init();
     expect(state().phase).toBe('force-app-password');
 
-    const result = await state().completeForcedAppPassword('one password for everything');
+    const result = await state().setAppPassword('one password for everything');
     expect(result.migrated).toEqual(['w-2']);
     await state().finishForcedAppPassword();
     // Its own password, once: exactly what the summary said would happen.
@@ -464,7 +464,7 @@ describe('liveStore: completing the forced setup', () => {
       { id: 'w-2', name: 'Stuck', passwordless: true, unmovable: true },
     ]);
     await state().init();
-    const result = await state().completeForcedAppPassword('one password for everything');
+    const result = await state().setAppPassword('one password for everything');
     expect(result.ok).toBe(true);
     expect(result.migrated).toEqual(['w-1']);
     expect(result.kept).toEqual(['w-2']);

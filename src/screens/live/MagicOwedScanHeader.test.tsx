@@ -156,7 +156,7 @@ async function moveAndOpen(...phrases: string[]): Promise<void> {
   render(<LiveApp />);
   await vi.waitFor(() => expect(state().phase).toBe('force-app-password'), { timeout: 30_000 });
   watcher.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
-  expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+  expect((await state().setAppPassword(APP_PASSWORD)).ok).toBe(true);
   await state().finishForcedAppPassword();
   expect(state().phase).toBe('ready');
 }

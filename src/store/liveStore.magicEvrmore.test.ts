@@ -141,7 +141,7 @@ async function move(...phrases: string[]): Promise<void> {
 }
 
 async function setPassword(): Promise<void> {
-  expect((await state().completeForcedAppPassword(APP_PASSWORD)).ok).toBe(true);
+  expect((await state().setAppPassword(APP_PASSWORD)).ok).toBe(true);
   await state().finishForcedAppPassword();
   expect(state().phase).toBe('ready');
 }
