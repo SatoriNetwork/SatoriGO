@@ -31,8 +31,10 @@ import type {
 import { issueChainFor } from './assetIssue';
 import { addCoins } from './coinFigures';
 import { dominantMove } from './dominantMove';
-import { electrumListUnspent } from './electrumClient';
-import { addressToElectrumScripthash, p2pkScript, scriptToElectrumScripthash } from './keys';
+import { electrumGetRawTx, electrumListUnspent } from './electrumClient';
+import { addressToElectrumScripthash, p2pkScript, scriptToAddress, scriptToElectrumScripthash } from './keys';
+import { txid as txidOf } from './txBuilder';
+import { parseTx } from './verifyUtxo';
 // TYPE ONLY, and it must stay that way: the EVM engine sits behind the build
 // flag, so a VALUE import here would pull it into a package built without --evm
 // (vite.config.ts fails such a build). A type annotation is erased by tsc and
@@ -360,7 +362,12 @@ interface VerboseTx {
   time?: number;
   vin: VerboseTxVin[];
   vout: VerboseTxVout[];
+  /** Made from the bytes, which do not say when: the block's header does. */
+  untimed?: boolean;
 }
+
+/** What a server with no verbose transaction (electrs) answers for one. */
+const NO_VERBOSE_RE = /verbose transactions are currently unsupported/;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -960,10 +967,11 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       // Confirmed tx: immutable, so the memo is safe (and usually a hit on a
       // later tx's prevout lookup). Fetch-through the memo.
       tx = await this.fetchVerboseTx(txHash);
+      if (tx.untimed) tx = { ...tx, time: await this.blockTime(height) };
     } else {
       // Mempool tx (height<=0): its confirmation can still change, so always
       // fetch fresh and OVERWRITE any stale memo entry.
-      tx = await this.client.request<VerboseTx>(ELECTRUM_METHODS.txGet, [txHash, true]);
+      tx = await this.requestTx(txHash);
       this.cacheVerboseTx(tx);
     }
     return this.classifyLive(tx, address, height);
@@ -983,9 +991,38 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
   private async fetchVerboseTx(txid: string): Promise<VerboseTx> {
     const cached = this.verboseTxCache.get(txid);
     if (cached) return cached;
-    const tx = await this.client.request<VerboseTx>(ELECTRUM_METHODS.txGet, [txid, true]);
+    const tx = await this.requestTx(txid);
     this.cacheVerboseTx(tx);
     return tx;
+  }
+
+  /** One transaction in the verbose reply's shape. A server that gives no
+   *  verbose one is asked for the bytes, which every Electrum server has. */
+  private async requestTx(txid: string): Promise<VerboseTx> {
+    try {
+      return await this.client.request<VerboseTx>(ELECTRUM_METHODS.txGet, [txid, true]);
+    } catch (err) {
+      // An asset's amount is not read from the bytes here; no asset chain needs it.
+      if (this.hasAssets || !NO_VERBOSE_RE.test((err as Error).message)) throw err;
+      const tx = parseTx(await electrumGetRawTx(this.client, txid));
+      if (txidOf(tx.strippedHex) !== txid) throw new Error('the server gave another transaction');
+      return {
+        txid,
+        untimed: true,
+        vin: tx.inputs.map((i) => (/^0+$/.test(i.txid) ? {} : { txid: i.txid, vout: i.vout })),
+        vout: tx.outputs.map((o, n) => ({
+          n,
+          value: Number(o.nValue) / 10 ** this.net.decimals,
+          scriptPubKey: { address: scriptToAddress(o.scriptHex, this.net) },
+        })),
+      };
+    }
+  }
+
+  private async blockTime(height: number): Promise<number> {
+    const ms = parseHeaderTime(await this.client.request<string>(ELECTRUM_METHODS.blockHeader, [height]));
+    if (ms === null) throw new Error('the server gave no block time');
+    return ms / 1000;
   }
 
   /** Insert/refresh a verbose tx in the memo, evicting the oldest entry once the

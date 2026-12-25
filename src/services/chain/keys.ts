@@ -14,7 +14,7 @@ import { HDKey } from '@scure/bip32';
 import { base58check, bech32, bech32m } from '@scure/base';
 import { sha256 } from '@noble/hashes/sha256';
 import { ripemd160 } from '@noble/hashes/ripemd160';
-import { concatBytes } from '@noble/hashes/utils';
+import { concatBytes, hexToBytes } from '@noble/hashes/utils';
 import * as secp256k1 from '@noble/secp256k1';
 import { schnorr, secp256k1 as curve } from '@noble/curves/secp256k1';
 import type { EvrmoreNetwork } from './chainParams';
@@ -556,6 +556,17 @@ export function addressToScript(address: string): Uint8Array {
     );
   }
   return p2pkhScript(hash);
+}
+
+/** The address an output script pays, for the standard forms; undefined for any other. */
+export function scriptToAddress(scriptHex: string, net: EvrmoreNetwork): string | undefined {
+  const [, keyHash, scriptHash] = /^(?:76a914([0-9a-f]{40})88ac|a914([0-9a-f]{40})87)$/.exec(scriptHex) ?? [];
+  const hash = keyHash ?? scriptHash;
+  if (hash) return b58c.encode(concatBytes(Uint8Array.of(keyHash ? net.pubKeyHash : net.scriptHash), hexToBytes(hash)));
+  if (!net.bech32Hrp || !/^(00(14[0-9a-f]{40}|20[0-9a-f]{64})|5120[0-9a-f]{64})$/.test(scriptHex)) return undefined;
+  const version = scriptHex.startsWith('00') ? 0 : 1;
+  const coder = version ? bech32m : bech32;
+  return coder.encode(net.bech32Hrp, [version, ...coder.toWords(hexToBytes(scriptHex.slice(4)))]);
 }
 
 /**
