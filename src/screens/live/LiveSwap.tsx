@@ -18,7 +18,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { Button } from '../../components/Button';
 import { PasswordField, TextField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
-import { formatAmount, formatListAmount, readAmount } from '../../services/chain/amounts';
+import { formatAmount, formatListAmount, readAmount, typedAmount } from '../../services/chain/amounts';
 import { displaySymbol } from '../../services/displaySymbol';
 import { formatFiatValue } from '../../services/fiat';
 import { activeEvmChain, useLiveStore } from '../../store/liveStore';
@@ -30,6 +30,7 @@ import {
   swapNeedsImpactAck,
   type SwapToken,
 } from '../../store/evmSwap';
+import { evmNoFeeText } from '../../store/evmSend';
 import type { EvmFeeLevel } from '../../services/chain/evm/fees';
 import { LiveNav } from './LiveNav';
 import { useBackdropClose } from '../../components/useBackdropClose';
@@ -727,7 +728,8 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
               />
               {pill('in', tokenIn)}
             </div>
-            {amountError && (
+            {/* A lone point is .5 half typed: nothing to say yet. */}
+            {amountError && typedAmount(amountText) !== '.' && (
               <span role="alert" style={{ fontSize: 11.5, color: 'var(--danger)', display: 'block', marginBottom: 4 }} data-testid="live-swap-amount-error">
                 {amountError}
               </span>
@@ -881,7 +883,7 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
         {noGas && (
           <div className="banner danger" style={{ marginTop: 12 }} data-testid="live-swap-no-gas">
             <AlertTriangle size={14} />
-            {`This address has no ${ticker} on ${chain.displayName} to pay the network fee. Send it a little ${ticker} first.`}
+            {evmNoFeeText(chain)}
           </div>
         )}
 

@@ -67,6 +67,10 @@ export interface EvmSendPlan {
 /** The plan's refusal of the recipient, for a screen to draw at the address. */
 export const EVM_BAD_ADDRESS = 'Enter a valid EVM address: 0x followed by 40 hex characters (mixed case must carry a valid checksum).';
 
+/** An address with none of the chain's coin pays no fee: a plan's refusal, and a screen's words before one. */
+export const evmNoFeeText = (chain: EvmChainInfo) =>
+  `This address has no ${chain.nativeTicker} on ${chain.displayName} to pay the network fee. Send it a little ${chain.nativeTicker} first.`;
+
 export class EvmSendError extends Error {
   readonly code:
     | 'no-engine'

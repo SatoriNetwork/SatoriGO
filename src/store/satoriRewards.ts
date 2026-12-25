@@ -15,7 +15,7 @@ import { fetchBaseConfig, fetchMerkleProof } from '../services/satoriPool';
 import { SATORI_BASE_TOKEN } from '../services/assetNotes';
 import { appName } from '../platform/shell';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
-import { EvmSendError, readSatoriLock, refuseLockedSatori } from './evmSend';
+import { EvmSendError, evmNoFeeText, readSatoriLock, refuseLockedSatori } from './evmSend';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
 import type { SatoriClaimKind, SatoriLock } from '../services/chain/evm/satoriRewards';
 import type { LiveTransaction } from '../services/chain/electrumProvider';
@@ -313,7 +313,7 @@ export async function buildSatoriMovePlan(args: {
   if (!evm) throw new EvmSendError('no-engine', 'This build of Satori GO has no EVM engine.');
   const { provider, chain, from, to, nativeBalanceBase } = args;
   if (nativeBalanceBase === 0n) {
-    throw new EvmSendError('insufficient', `This address has no ${chain.nativeTicker} on ${chain.displayName} to pay the network fee. Send it a little ${chain.nativeTicker} first.`);
+    throw new EvmSendError('insufficient', evmNoFeeText(chain));
   }
   let amountBase: bigint;
   try {

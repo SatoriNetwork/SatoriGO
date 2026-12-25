@@ -19,7 +19,7 @@ import { formatAmount } from '../services/chain/amounts';
 import { SATORI_BASE_TOKEN } from '../services/assetNotes';
 import { planEvmCall, type EvmCallPlan } from './evmCall';
 import { decoded, ethCall, readTogether } from './evmReads';
-import { EvmSendError, refuseLockedSatori } from './evmSend';
+import { EvmSendError, evmNoFeeText, refuseLockedSatori } from './evmSend';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
 import type { EvmRpcCall, EvmRpcBatchResult } from '../services/chain/evm/rpc';
 import type { SwapFee, SwapHop, SwapPermit, UniswapV3Deployment } from '../services/chain/evm/uniswapV3';
@@ -551,7 +551,7 @@ function refuseForeignRoute(evm: EvmMods, deployment: UniswapV3Deployment, chain
 function noFee(chain: EvmChainInfo): EvmSendError {
   return new EvmSendError(
     'insufficient',
-    `This address has no ${chain.nativeTicker} on ${chain.displayName} to pay the network fee. Send it a little ${chain.nativeTicker} first.`,
+    evmNoFeeText(chain),
   );
 }
 

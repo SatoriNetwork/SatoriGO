@@ -390,6 +390,11 @@ describe('LiveSwap, what stands in the way of a swap', () => {
     refused('1,5', notDigits);
     type('');
     expect(why()).toBeNull();
+    // Someone typing .5 is told nothing at the first key.
+    type('.');
+    expect(why()).toBeNull();
+    type('.5');
+    expect(why()).toBeNull();
 
     pick('live-swap-token-in', USDC_KEY);
     refused('25.1234567', 'Too many decimal places: this coin has at most 6.');
