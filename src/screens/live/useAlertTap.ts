@@ -1,7 +1,8 @@
 // A tap on a notice opens the app at that wallet (platforms/android/.../alerts/), where the notice
-// says in it, behind its lock: the wallet is turned to only once the app is open.
+// says in it, behind its lock: the wallet is turned to once the app's own lock is passed, where the
+// lock that would stand is another wallet's, else once the wallet is open.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { nativeAlerts } from '#platform-native';
 import { useLiveStore } from '../../store/liveStore';
 import { backHeld } from '../../services/phoneGestures';
@@ -16,8 +17,11 @@ export function useAlertTap(goTo: (to: Tapped['to']) => void): void {
   const turn = useRef(() => {});
   turn.current = () => {
     const tap = tapped.current;
-    const { phase: now, wallets, switchWallet } = useLiveStore.getState();
-    if (tap === null || now !== 'ready') return;
+    if (tap === null) return;
+    const { phase: now, wallets, activeWalletId, switchWallet } = useLiveStore.getState();
+    // Another wallet's password is never asked for the tapped one's page: its lock is turned from, as "Change" does.
+    const anothersLock = now === 'locked' && activeWalletId !== null && activeWalletId !== tap.walletId;
+    if (now !== 'ready' && !anothersLock) return;
     tapped.current = null;
     // While Back is held (a payment is out) the tap changes nothing, then or later: a screen that leaves as the
     // answer lands loses the answer too.
@@ -51,6 +55,6 @@ export function useAlertTap(goTo: (to: Tapped['to']) => void): void {
     };
   }, []);
 
-  // The lock is passed.
-  useEffect(() => turn.current(), [phase]);
+  // A lock is passed, or another comes up: turned before it is painted.
+  useLayoutEffect(() => turn.current(), [phase]);
 }
