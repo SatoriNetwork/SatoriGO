@@ -40,6 +40,9 @@ export function LiveReceiveMonero({ onBack }: LiveReceiveMoneroProps) {
   const host = useLiveStore((s) => s.monero.host);
   const chain = useLiveStore((s) => s.monero.chain);
   const walletId = host?.walletId ?? null;
+  // The address Home shows, taken only when it is this host's wallet. It is there at once, while the host's
+  // own list waits for the scan's first pause; a host opens only if wallet2 derives the same one.
+  const homeAddress = useLiveStore((s) => (s.activeWalletId === s.monero.host?.walletId ? s.address : ''));
 
   // Subaddresses are not store state (§15: the `monero` slice carries only
   // chain/host/balance/sync/error) — they are read straight from the open
@@ -93,7 +96,7 @@ export function LiveReceiveMonero({ onBack }: LiveReceiveMoneroProps) {
 
   const primary = subaddresses.find((s) => s.minor === 0);
   const shown = subaddresses.find((s) => s.minor === selected) ?? primary;
-  const shownAddress = shown?.address ?? '';
+  const shownAddress = shown?.address ?? homeAddress;
 
   const handleNewAddress = async () => {
     if (!host || newBusy) return;
@@ -238,13 +241,15 @@ export function LiveReceiveMonero({ onBack }: LiveReceiveMoneroProps) {
         )}
 
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-          <div className="qr-card" data-testid="live-xmr-receive-qr">
-            {shownAddress && <QRCodeView value={shownAddress} size={180} />}
-          </div>
+          {shownAddress && (
+            <div className="qr-card" data-testid="live-xmr-receive-qr">
+              <QRCodeView value={shownAddress} size={180} />
+            </div>
+          )}
 
           <div className="addr-box" style={{ width: '100%' }} data-testid="live-xmr-receive-address">
             <span className="mono" style={{ fontSize: 11.5, wordBreak: 'break-all' }}>
-              {loading ? 'Loading…' : shownAddress}
+              {shownAddress || (loading ? 'Loading…' : '')}
             </span>
           </div>
 

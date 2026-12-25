@@ -6,6 +6,7 @@ import { useUiStore } from '../store/uiStore';
 import { useT } from '../i18n/useT';
 
 interface CopyButtonProps {
+  /** Empty: the button cannot be pressed, so a copy never takes away what the person had. */
   value: string;
   label: string;
   size?: number;
@@ -47,6 +48,7 @@ export function CopyButton({ value, label, size = 14, testId, secret, text }: Co
         style={{ width: '100%' }}
         aria-label={label}
         data-testid={testId}
+        disabled={!value}
         onClick={handleCopy}
       >
         {copied ? <Check size={size} className="text-success" /> : <Copy size={size} />}
@@ -63,6 +65,7 @@ export function CopyButton({ value, label, size = 14, testId, secret, text }: Co
       aria-label={label}
       title={label}
       data-testid={testId}
+      disabled={!value}
       onClick={handleCopy}
     >
       {copied ? <Check size={size} className="text-success" /> : <Copy size={size} />}
