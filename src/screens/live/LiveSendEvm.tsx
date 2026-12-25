@@ -346,6 +346,12 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
                     {formatAmount(plan.amountBase, plan.asset.decimals)} {amountUnit}
                   </span>
                 </div>
+                {plan.asset.kind === 'token' && plan.asset.sharedName && (
+                  <div className="sum-row" data-testid="live-review-contract">
+                    <span className="sum-key">Token contract</span>
+                    <span className="sum-val mono" style={{ fontSize: 11, wordBreak: 'break-all' }}>{plan.asset.address}</span>
+                  </div>
+                )}
                 <div className="sum-row">
                   <span className="sum-key">Network</span>
                   <span className="sum-val">{chain.displayName}</span>

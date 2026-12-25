@@ -6559,7 +6559,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         from,
         assets: get().assets,
         input,
-        extraTokens: [...tracked, ...discovered],
+        // The listed ones: a stranger's copy of a name must not count as a second of it.
+        extraTokens: [...tracked, ...discovered.filter((t) => t.trusted === true)],
       });
       if (run !== evmSendRun || !stillOpen()) throw new EvmSendError('gated', WALLET_CHANGED);
       set({ loadingEvmSend: false, evmSend: plan });

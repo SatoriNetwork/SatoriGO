@@ -29,7 +29,9 @@ import type { LiveAssetBalance } from '../services/chain/electrumProvider';
 /** What the user is sending: the chain's coin, or an ERC-20 by CONTRACT. */
 export type EvmSendAsset =
   | { kind: 'native'; ticker: string; decimals: number }
-  | { kind: 'token'; address: string; symbol: string; decimals: number };
+  /** `sharedName`: another listed token has this one's name, so no balance row (they carry the
+   *  name only) is read for it, and Review says the contract. */
+  | { kind: 'token'; address: string; symbol: string; decimals: number; sharedName?: true };
 
 export interface EvmSendInput {
   to: string;
@@ -132,7 +134,7 @@ export function resolveEvmSendAsset(
   assetId: string,
   assets: readonly LiveAssetBalance[],
   isAddress: (s: string) => boolean,
-  /** Tokens the account tracks or discovered, besides the chain's defaults. */
+  /** The tokens the account lists besides the chain's defaults: added, or found and vouched for. */
   extraTokens: ReadonlyArray<{ address: string; symbol?: string; decimals?: number }> = [],
 ): EvmSendAsset | null {
   if (assetId.toUpperCase() === chain.nativeTicker.toUpperCase()) {
@@ -140,18 +142,19 @@ export function resolveEvmSendAsset(
   }
   if (!isAddress(assetId)) return null;
   const lower = assetId.toLowerCase();
-  const known =
-    chain.defaultTokens.find((t) => t.address.toLowerCase() === lower) ??
-    extraTokens.find((t) => t.address.toLowerCase() === lower) ??
-    null;
+  const listed = [...chain.defaultTokens, ...extraTokens];
+  const known = listed.find((t) => t.address.toLowerCase() === lower) ?? null;
+  const upper = (s?: string) => s?.trim().toUpperCase();
+  const sharedName = !!known?.symbol && listed.some((t) => t.address.toLowerCase() !== lower && upper(t.symbol) === upper(known.symbol));
   // The balance row (if the token is tracked and was read) carries the chain's
   // own symbol/decimals; the registry hint is the fallback; without either the
-  // token cannot be scaled and is refused.
-  const row = assets.find((a) => !a.isNative && a.name === (known?.symbol ?? '__none__'));
+  // token cannot be scaled and is refused. A shared name's row may be the other
+  // token's (its decimals would send another amount), so only the hint is read.
+  const row = sharedName ? undefined : assets.find((a) => !a.isNative && a.name === (known?.symbol ?? '__none__'));
   const decimals = row?.decimals ?? known?.decimals;
   const symbol = row?.name ?? known?.symbol;
   if (decimals === undefined || symbol === undefined) return null;
-  return { kind: 'token', address: assetId, symbol, decimals };
+  return { kind: 'token', address: assetId, symbol, decimals, ...(sharedName && { sharedName: true as const }) };
 }
 
 /**
@@ -165,8 +168,8 @@ export async function buildEvmSendPlan(args: {
   from: string;
   assets: readonly LiveAssetBalance[];
   input: EvmSendInput;
-  /** Tokens the account tracks or discovered (contract-keyed), so an imported
-   *  or added token is sendable, not only the chain's defaults. */
+  /** The account's listed tokens besides the defaults (contract-keyed), so an
+   *  imported or added token is sendable, not only the chain's defaults. */
   extraTokens?: ReadonlyArray<{ address: string; symbol?: string; decimals?: number }>;
 }): Promise<EvmSendPlan> {
   const evm = await loadEvmModules();
@@ -292,7 +295,8 @@ function shortfallFor(
 }
 
 function tokenShortfall(asset: Extract<EvmSendAsset, { kind: 'token' }>, amountBase: bigint, assets: readonly LiveAssetBalance[]): string | null {
-  const tokenRow = assets.find((a) => !a.isNative && a.name === asset.symbol);
+  // A shared name's row may be the other token's: the node judges then.
+  const tokenRow = asset.sharedName ? undefined : assets.find((a) => !a.isNative && a.name === asset.symbol);
   if (!tokenRow || amountBase <= tokenRow.amountBase) return null;
   // The symbol is rendered into a sentence the wallet wrote, so it is drawn
   // safely; the lookup above still matches on the raw one.
