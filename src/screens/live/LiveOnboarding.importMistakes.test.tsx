@@ -87,11 +87,35 @@ describe('words copied with commas or as a numbered list', () => {
     expect(await opened()).toBe(evrmoreAddressOfWords(WORDS_B));
   });
 
-  // Two columns copied row by row give 1, 7, 2, 8: dropping the numbers would take the words in that order.
-  it('keep a number that is out of count, so the words are never taken in another order', () => {
-    const rows = [0, 6, 1, 7, 2, 8, 3, 9, 4, 10, 5, 11];
-    send(rows.map((i) => `${i + 1}. ${WORDS_A.split(' ')[i]}`).join(' '));
-    expect(line()).toBe('"7." is not a recovery word. Check its spelling.');
+  // A sheet that shows the words in columns is copied row by row: 1, 7, 2, 8. The numbers say where each goes.
+  it.each([
+    ['two columns', [1, 7, 2, 8, 3, 9, 4, 10, 5, 11, 6, 12]],
+    ['three columns', [1, 5, 9, 2, 6, 10, 3, 7, 11, 4, 8, 12]],
+  ])('are read in the order of their numbers, whatever order they were copied in: %s', async (_, copied) => {
+    send(copied.map((n) => `${n}. ${words[n - 1]}`).join('\n'));
+    expect(await opened()).toBe(evrmoreAddressOfWords(WORDS_B));
+  });
+
+  const each = (mark: (word: string, i: number) => string) => words.map(mark).join(' ');
+
+  it.each([
+    ['a number twice', each((w, i) => `${i === 3 ? 3 : i + 1}. ${w}`)],
+    ['a number missing', each((w, i) => `${i < 3 ? i + 1 : i + 2}. ${w}`)],
+    ['only some words numbered', each((w, i) => (i % 3 ? w : `${i + 1}. ${w}`))],
+    ['the first word with none', each((w, i) => (i ? `${i}. ${w}` : w))],
+    ['the last word with none', each((w, i) => (i < 11 ? `${i + 1}. ${w}` : w))],
+    ['numbers from 0', each((w, i) => `${i}. ${w}`)],
+    ['two words after one number', each((w, i) => (i % 2 ? w : `${i / 2 + 1}. ${w}`))],
+    ['each number after its word', each((w, i) => `${w} ${i + 1}`)],
+    ['each number in brackets', each((w, i) => `(${i + 1}) ${w}`)],
+    ['a number stuck to a word', each((w, i) => `${w}${i + 1}`)],
+    ['two columns run together', words.slice(0, 6).map((w, i) => `${i + 1}. ${w}${i + 7}.${words[i + 6]}`).join('\n')],
+  ])('are refused when the numbers cannot be read, and no number is called a misspelt word: %s', (_, typed) => {
+    send(typed);
+    expect(line()).toBe(
+      'The numbers here cannot be read as 1, 2, 3 and so on, one for each word. Type the words in order, without numbers.',
+    );
+    expect(invalid()).toBe('true');
     expect(liveService().isUnlocked()).toBe(false);
   });
 });
