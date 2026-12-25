@@ -223,7 +223,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('a shared wallet of phone
     const draft = B.state().draft(id)!;
 
     await Promise.all([one.down(), two.down()]);
-    expect(await B.sign(draft)).toMatchObject({ ok: true, id, note: expect.stringMatching(/could not be reached/) });
+    expect(await B.sign(draft)).toMatchObject({ ok: true, id, note: expect.stringMatching(/could not be sent to the others/) });
     expect(B.row(id)).toMatchObject({ shared: false });
     const onBsPhone = `groupPayments:${NET.chainId}:${b.hex}:${group.address}`;
     // The phone keeps the payments of the tests before too. Of this one it keeps one row, with B's signature on it.
