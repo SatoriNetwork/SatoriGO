@@ -321,11 +321,10 @@ async function downloadTransactionsCsv(txs: LiveTransaction[], chainName: string
 
 /** Wrapped and Taproot addresses and further accounts add nothing to this
  *  wallet's balance, so each line says where its coins show instead. */
-export function scanFinds({ found, upToLastUsed, watched, accountsAdded }: { found: number; upToLastUsed?: boolean; watched: number; accountsAdded: number }): string {
+export function scanFinds({ found, watched, accountsAdded }: { found: number; watched: number; accountsAdded: number }): string {
   const addresses = found === 1 ? 'address' : 'addresses';
   const lines = [
-    found > 0 &&
-      `${upToLastUsed ? `Added ${found} more ${addresses}, up to the last used one.` : `Found ${found} more used ${addresses}.`} Their balances are included now.`,
+    found > 0 && `Found ${found} more used ${addresses}. Their balances are included now.`,
     watched > 0 &&
       'Found used wrapped or Taproot addresses, which this wallet watches and cannot spend from. Home shows any coins on them.',
     accountsAdded > 0 &&

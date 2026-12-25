@@ -1450,10 +1450,10 @@ export interface AddressScanState {
   scanned: number;
   /** Result of the last finished scan, or null when none has run this session. */
   result: {
-    /** Further addresses the scan found used (0 = none). With upToLastUsed it
-     *  is every address added, used or not: the scan could not tell. */
+    /** Further addresses the scan found used (0 = none). Zcash's walk cannot
+     *  tell which were used: there it is every address added, and no screen
+     *  says it. */
     found: number;
-    upToLastUsed?: boolean;
     /** The wallet's address count after the scan. */
     addressCount: number;
     /** False when the answer is only a lower bound (see AddressScanResult). */
@@ -3782,7 +3782,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         scanned: res.scanned,
         result: {
           found: res.usedFurther ?? found,
-          ...(res.usedFurther === null ? { upToLastUsed: true } : {}),
           addressCount: res.addressCountAfter,
           complete: res.complete,
           failedReads: res.failedReads,
