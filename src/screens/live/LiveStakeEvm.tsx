@@ -21,7 +21,7 @@ import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { EmptyState } from '../../components/EmptyState';
 import { Skeleton } from '../../components/Skeleton';
 import { useLiveStore, activeEvmChain } from '../../store/liveStore';
-import { formatAmount, formatListAmount } from '../../services/chain/amounts';
+import { formatAmount, formatListAmount, typedAmount } from '../../services/chain/amounts';
 import { LiveNav } from './LiveNav';
 import { useSending } from './useSending';
 import { unreadAmount, withTicker } from './firstLoad';
@@ -413,7 +413,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
               {plan.action !== 'claim' && amountText.trim() !== '' && (
                 <div className="sum-row">
                   <span className="sum-key">Amount</span>
-                  <span className="sum-val">{amountText.trim()} {ticker}</span>
+                  <span className="sum-val">{typedAmount(amountText)} {ticker}</span>
                 </div>
               )}
               <div className="sum-row">
@@ -600,7 +600,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
         action: form.action,
         valoper: form.valoper,
         dstValoper: form.action === 'redelegate' ? form.dstValoper : undefined,
-        amountText: amountText.trim(),
+        amountText: typedAmount(amountText),
         moniker: form.moniker,
         dstMoniker: destinations.find((v) => v.valoper === form.dstValoper)?.moniker,
         level,

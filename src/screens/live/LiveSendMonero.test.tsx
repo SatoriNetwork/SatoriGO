@@ -9,6 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { phoneLanguage } from '../../test/phoneLanguage';
 import type { MoneroWalletHost } from '../../services/chain/monero/scanner';
 
 const hoisted = vi.hoisted(() => ({
@@ -158,6 +159,19 @@ describe('LiveSendMonero', () => {
     await waitFor(() => expect(screen.getByTestId('live-xmr-send-review')).toBeTruthy());
     expect(screen.getByTestId('live-xmr-send-fee').textContent).toContain('0.000004');
     expect(screen.getByTestId('live-xmr-send-total').textContent).toContain('1.000004');
+  });
+
+  it.each([
+    ['writes decimals with a comma', 'de-DE', '1.5'],
+    ['writes them with a point, where the comma is left to be refused', 'en-US', '1,5'],
+  ])('gives the store 1,5 as the phone that %s reads it', async (_, language, amount) => {
+    phoneLanguage(language);
+    moneroSendMock.build.mockResolvedValue(plan);
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-xmr-send-to'), { target: { value: ADDR } });
+    fireEvent.change(screen.getByTestId('live-xmr-send-amount'), { target: { value: '1,5' } });
+    fireEvent.click(screen.getByTestId('live-xmr-send-submit'));
+    await waitFor(() => expect(moneroSendMock.build).toHaveBeenCalledWith(expect.objectContaining({ amount })));
   });
 
   it('shows an inline field error when the plan build fails with invalid-address', async () => {

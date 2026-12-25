@@ -46,6 +46,7 @@ vi.mock('../../services/chain/liveWallet', () => {
 
 vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { LiveStakeEvm, formatUnbondingPeriod, sortValidators, unbondingNoteText } from './LiveStakeEvm';
 import { useLiveStore } from '../../store/liveStore';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
@@ -338,6 +339,21 @@ describe('3. forms: Delegate, and the unbonding warning on Unstake', () => {
     expect(state.planEvmStake).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'delegate', valoper: VALOPER, amountText: '0.1', level: 'normal' }),
     );
+  });
+
+  it('on a phone that writes decimals with a comma, gives the store 0,1 as 0.1 and reviews it with a point', async () => {
+    phoneLanguage('de-DE');
+    const planEvmStake = vi.fn(async () => {
+      useLiveStore.setState({ evmStaking: { snapshot: SNAPSHOT, loading: false, plan: makePlan(), planning: false } });
+      return null;
+    });
+    useLiveStore.setState({ ...baseState(), planEvmStake });
+    render(<LiveStakeEvm onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId(`live-stake-validator-${VALOPER}`).querySelector('[data-testid="live-stake-delegate"]')!);
+    fireEvent.change(screen.getByTestId('live-stake-amount'), { target: { value: '0,1' } });
+    fireEvent.click(screen.getByTestId('live-stake-review-submit'));
+    expect(await screen.findByTestId('live-stake-review')).toHaveTextContent('Amount0.1 EPIX');
+    expect(planEvmStake).toHaveBeenCalledWith(expect.objectContaining({ amountText: '0.1' }));
   });
 
   it('an empty amount is refused in the form and never reaches the store', async () => {

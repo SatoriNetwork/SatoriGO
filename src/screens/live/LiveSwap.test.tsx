@@ -9,6 +9,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { NavProvider } from './LiveNav';
 import type { SwapPlan, SwapQuote, SwapState, SwapToken } from '../../store/evmSwap';
@@ -290,6 +291,21 @@ describe('LiveSwap and a price that is old', () => {
     expect(screen.getByTestId('live-old-price')).toHaveTextContent('Prices here are up to 8 days old.');
   });
 
+  it('reads a comma by the phone\'s language: its dollars under the amount, and none under a refused one', () => {
+    setup();
+    act(() => void prices(0, 0));
+    payEth();
+    const type = () => fireEvent.change(screen.getByTestId('live-swap-amount'), { target: { value: '0,01' } });
+    phoneLanguage('de-DE');
+    type();
+    expect(screen.getByTestId('live-swap-pay-fiat')).toHaveTextContent('$14.49');
+    fireEvent.change(screen.getByTestId('live-swap-amount'), { target: { value: '' } });
+    phoneLanguage('en-US');
+    type();
+    expect(screen.queryByTestId('live-swap-pay-fiat')?.textContent ?? '').toBe('');
+    expect(button().textContent).toBe('Enter a valid amount');
+  });
+
   it('says nothing while it is fresh, or before any dollars are on the screen', () => {
     setup();
     act(() => void prices(8 * DAY, 0));
@@ -315,6 +331,13 @@ describe('LiveSwap', () => {
     fireEvent.change(screen.getByTestId('live-swap-amount'), { target: { value: '2' } });
     await waitFor(() => expect(spies.quoteSwap).toHaveBeenCalledTimes(1), { timeout: 8000 });
     expect(spies.quoteSwap).toHaveBeenCalledWith(USDC, SATORI, 2_000_000n);
+  }, 15_000);
+
+  it('asks for 1.5 of the token on a phone that writes decimals with a comma, for 1,5 typed', async () => {
+    phoneLanguage('de-DE');
+    setup();
+    fill('1,5');
+    await waitFor(() => expect(spies.quoteSwap).toHaveBeenCalledWith(USDC, SATORI, 1_500_000n), { timeout: 8000 });
   }, 15_000);
 
   it('refuses an amount above the balance before any review', () => {

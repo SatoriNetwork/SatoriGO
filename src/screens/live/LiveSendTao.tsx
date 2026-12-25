@@ -35,6 +35,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, walletsOnChain } from '../../store/liveStore';
 import type { TaoSendPlan } from '../../store/taoSend';
 import { TAO_TARGET, TAO_CHAIN, taoExplorerTxUrl } from '../../store/taoChain';
+import { typedAmount } from '../../services/chain/amounts';
 import { parseTao, formatTao, taoFeeWithMargin } from '../../services/chain/substrate/fees';
 import { TaoRuntimeChangedError } from '../../services/chain/substrate/reader';
 import { isValidTaoAddress } from '../../services/chain/substrate/ss58';
@@ -81,7 +82,7 @@ export function amountTouchesExistentialDeposit(amountText: string, spendableRao
   if (!amountText.trim()) return false;
   let rao: bigint;
   try {
-    rao = parseTao(amountText.trim());
+    rao = parseTao(typedAmount(amountText));
   } catch {
     return false;
   }
@@ -227,7 +228,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
     }
 
     try {
-      await buildTaoSend({ to: trimmedTo, amount, sweep });
+      await buildTaoSend({ to: trimmedTo, amount: typedAmount(amount), sweep });
       setStep('review');
     } catch (err) {
       // One code covers a bad address and a bad amount alike, but the plan reads

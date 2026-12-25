@@ -63,6 +63,7 @@ vi.mock('../../services/chain/liveWallet', () => {
 vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
 import { LiveSendEvm } from './LiveSendEvm';
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { useLiveStore } from '../../store/liveStore';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
@@ -692,5 +693,43 @@ describe('LiveSendEvm: what is wrong is said at its box, for this press only', (
     press(RECIPIENT, '');
     expect(screen.queryByTestId('live-send-error')).toBeNull();
     expect(under('live-send-amount')).toBe('Enter an amount.');
+  });
+});
+
+describe('LiveSendEvm on a phone that writes decimals with a comma', () => {
+  const type = (value: string) => fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value } });
+  const press = () => {
+    fireEvent.change(screen.getByTestId('live-send-to'), { target: { value: RECIPIENT } });
+    fireEvent.click(screen.getByRole('button', { name: /Review transaction/i }));
+  };
+  const priced = () =>
+    useLiveStore.setState({ prices: { ETH: 1000 }, priceTable: { ETH: { usd: 1000, asOf: Date.now() } } });
+  afterEach(() => useLiveStore.setState({ prices: {}, priceTable: {} }));
+
+  it('reads 1,5 as 1.5: its dollars, and what is quoted', async () => {
+    phoneLanguage('de-DE');
+    priced();
+    const quoteEvmSend = vi.fn(async () => null);
+    useLiveStore.setState({ quoteEvmSend });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    type('1,5');
+    expect(screen.getByTestId('live-send-fiat')).toHaveTextContent('$1,500.00');
+    press();
+    await waitFor(() => expect(quoteEvmSend).toHaveBeenCalledWith(expect.objectContaining({ amountText: '1.5' })));
+  });
+
+  it('on one that writes them with a point, refuses 1,5 and shows no dollars under it', () => {
+    phoneLanguage('en-US');
+    priced();
+    const quoteEvmSend = vi.fn(async () => null);
+    useLiveStore.setState({ quoteEvmSend });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    type('1,5');
+    expect(screen.queryByTestId('live-send-fiat')).toBeNull();
+    press();
+    expect(screen.getByTestId('live-send-amount').closest('.field')?.querySelector('.error')).toHaveTextContent(
+      'Enter a valid amount, digits and one decimal point only.',
+    );
+    expect(quoteEvmSend).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { phoneLanguage } from '../../test/phoneLanguage';
 import {
+  digitsAfterPoint,
+  readAmount,
+  typedAmount,
   parseAmount,
   formatAmount,
   formatListAmount,
@@ -186,5 +190,61 @@ describe('toBaseUnits (the website-proposed number path)', () => {
   it('scales its boundary with decimals', () => {
     expect(maxSafeAmount(18)).toBeLessThan(1);
     expect(() => toBaseUnits(1, 18)).toThrow(/too large/i);
+  });
+});
+
+// What a person types is read by the phone's own language; everything else is read with a point only.
+describe("what is typed in an amount's field", () => {
+  const REFUSED = 'Enter a valid amount, digits and one decimal point only.';
+
+  it.each([
+    ['1,5', 150_000_000n],
+    ['0,25', 25_000_000n],
+    [',5', 50_000_000n],
+    ['1,', 100_000_000n],
+    [' 1,5 ', 150_000_000n],
+    ['1,500', 150_000_000n],
+    ['1.5', 150_000_000n],
+  ])('reads %s where the language writes decimals with a comma', (typed, sats) => {
+    phoneLanguage('de-DE');
+    expect(readAmount(typed, 8)).toEqual({ sats });
+  });
+
+  it.each(['1,5', '1,500', ',5', '1,'])('refuses %s in words where the language writes decimals with a point', (typed) => {
+    phoneLanguage('en-US');
+    expect(readAmount(typed, 8)).toEqual({ problem: REFUSED });
+  });
+
+  it.each(['de-DE', 'en-US'])('refuses both marks in one amount, two commas, and a comma alone (%s)', (language) => {
+    phoneLanguage(language);
+    for (const typed of ['1.500,5', '1,500.5', '1,5.', '1,5,0', '1,,5', ',']) {
+      expect(readAmount(typed, 8), typed).toEqual({ problem: REFUSED });
+    }
+  });
+
+  it('holds the places after a comma to the same limit as after a point', () => {
+    phoneLanguage('de-DE');
+    expect(readAmount('0,123456789', 8)).toEqual({ problem: 'Too many decimal places: this coin has at most 8.' });
+  });
+
+  it('is written with a point where it is read, and left as typed where it is not', () => {
+    phoneLanguage('de-DE');
+    expect(typedAmount(' 1,5 ')).toBe('1.5');
+    expect(typedAmount('1.500,5')).toBe('1.500,5');
+    phoneLanguage('en-US');
+    expect(typedAmount('1,5')).toBe('1,5');
+  });
+
+  it('has its digits after the point counted by the same rule', () => {
+    phoneLanguage('de-DE');
+    expect(digitsAfterPoint('1,25')).toBe(2);
+    phoneLanguage('en-US');
+    expect(digitsAfterPoint('1,25')).toBe(0);
+  });
+
+  // A link, a QR, a file and the code's own strings.
+  it('leaves parseAmount reading a point only, in every language', () => {
+    phoneLanguage('de-DE');
+    expect(() => parseAmount('1,5', 8)).toThrow(REFUSED);
   });
 });

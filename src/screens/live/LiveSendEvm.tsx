@@ -26,7 +26,7 @@ import { TextField, PasswordField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
 import { useLiveStore, activeEvmChain, walletsOnChain } from '../../store/liveStore';
 import { assessRecipient } from '../../services/recipientRisk';
-import { formatAmount, parseAmount } from '../../services/chain/amounts';
+import { formatAmount, readAmount, typedAmount } from '../../services/chain/amounts';
 import { EVM_BAD_ADDRESS } from '../../store/evmSend';
 import { displaySymbol } from '../../services/displaySymbol';
 import { shortAccountAddress, filterAccountsForChain } from './walletGroups';
@@ -547,8 +547,6 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
     ? knownTokens.find((t) => t.symbol?.toUpperCase() === assetUpper) ?? null
     : null;
   const unknownAsset = !isNativeAsset && !token;
-  // What the typed amount is worth, when the feed prices this asset.
-  const amountFiat = typedAmountFiat(amountText, assetUnitFiat);
   const assetId: string | null = isNativeAsset ? chain.nativeTicker : token ? token.address : null;
   const assetSymbol = isNativeAsset ? chain.nativeTicker : (token?.symbol ?? assetUpper ?? '');
   // `assetSymbol` is the IDENTITY (it matches a balance row and keys the trust
@@ -560,6 +558,8 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
     : assets.find((a) => !a.isNative && a.name === assetSymbol);
   const availableBase = balanceRow?.amountBase ?? 0n;
   const availableDecimals = isNativeAsset ? chain.nativeDecimals : (balanceRow?.decimals ?? token?.decimals ?? 18);
+  // What the typed amount is worth, when the feed prices this asset.
+  const amountFiat = typedAmountFiat(amountText, assetUnitFiat, availableDecimals);
 
   // Only EVM accounts, scoped to THIS chain (one EVM account is "on" every EVM
   // chain (see walletsOnChain), never a UTXO wallet.
@@ -612,19 +612,19 @@ export function LiveSendEvm({ onBack, onDone, asset }: LiveSendEvmProps) {
       setFieldError('Enter an amount.');
       return;
     }
-    try {
-      if (parseAmount(amountText.trim(), availableDecimals) <= 0n) {
-        setFieldError('Enter an amount greater than zero.');
-        return;
-      }
-    } catch (err) {
-      setFieldError(err instanceof Error ? err.message : String(err));
+    const read = readAmount(amountText, availableDecimals);
+    if (read.problem !== undefined) {
+      setFieldError(read.problem);
+      return;
+    }
+    if (read.sats <= 0n) {
+      setFieldError('Enter an amount greater than zero.');
       return;
     }
     // Snapshot the warnings before leaving the form: the review repeats these,
     // it never re-derives them.
     setReviewRisk({ to: trimmedTo, firstTime: risk.firstTime, lookalikeOf: risk.lookalikeOf, isContract: recipientIsContract });
-    await quoteEvmSend({ to: trimmedTo, amountText: amountText.trim(), assetId, level });
+    await quoteEvmSend({ to: trimmedTo, amountText: typedAmount(amountText), assetId, level });
   };
 
   return (

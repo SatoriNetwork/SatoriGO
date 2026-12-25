@@ -14,6 +14,7 @@ vi.mock('../../services/prices', () => ({
   parseCoinexTicker: () => undefined,
 }));
 
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { ASSET_SATS, EVRMORE_ISSUE, ipfsBytes, issueKindOf, IssueProblemError } from '../../services/chain/assetIssue';
 import {
@@ -354,6 +355,20 @@ describe('the form of a change', () => {
     type('live-mint-amount', '10');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(reviewButton().disabled).toBe(false);
+  });
+
+  it('reads a comma as the decimal point on a phone that writes decimals with one', async () => {
+    phoneLanguage('de-DE');
+    await openReview(() => type('live-mint-amount', '12,5'));
+    expect(buildIssue).toHaveBeenCalledWith(expect.objectContaining({ amountSats: 1_250_000_000n }));
+  });
+
+  it('counts a nought typed with a comma as nothing more, whatever its places', async () => {
+    phoneLanguage('de-DE');
+    await openForm();
+    type('live-mint-amount', '0,000');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(reviewButton().disabled).toBe(true);
   });
 
   it('asks the plan for what was set', async () => {

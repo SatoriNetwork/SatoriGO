@@ -56,6 +56,7 @@ vi.mock('../../../services/chain/liveWallet', async () => {
   return { LiveWalletService, BroadcastGatedError };
 });
 
+import { phoneLanguage } from '../../../test/phoneLanguage';
 import { LiveSharedWallet } from './LiveSharedWallet';
 import { runCheck, type CheckState } from '../../../services/alerts/run';
 import type { Watch, WatchAccount } from '../../../services/alerts/watch';
@@ -777,6 +778,20 @@ describe('paying out of it', () => {
     await waitFor(() => expect(byId('live-safe-notice')).toHaveTextContent('Something changed since this was drawn.'));
     expect(signer.signedTyped).toBe(0);
   }
+
+  it('reads a comma as the decimal point on a phone that writes decimals with one', async () => {
+    phoneLanguage('de-DE');
+    await reviewed(1, '2,5');
+    expect(byId('live-safe-review')).toHaveTextContent('Send 2.5 USDC');
+  });
+
+  it('refuses it under the amount on one that writes them with a point', async () => {
+    phoneLanguage('en-US');
+    await reviewed(1, '2,5');
+    expect(byId('live-safe-amount').closest('.field')!.querySelector('.error')).toHaveTextContent(
+      'Enter a valid amount, digits and one decimal point only.',
+    );
+  });
 
   // Filled in as it was, it asks to be signed again: the words must not read as "try again".
   it('says above the form that the number was used, when it was used between Review and Sign', async () => {

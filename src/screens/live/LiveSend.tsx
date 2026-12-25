@@ -17,7 +17,8 @@ import { canPay, holdsAssets } from '../../services/chain/p2sh';
 import { canNeverPayOut, NEVER_PAY_INTO } from '../../store/groupList';
 import { assessRecipient, type RecipientRisk } from '../../services/recipientRisk';
 import {
-  parseAmount,
+  readAmount,
+  typedAmount,
   formatAmount,
   amountToNumber,
   floorToPrecision,
@@ -541,14 +542,12 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
     // the text is what gets sent onward, so whatever this accepts is exactly
     // what the store will convert. Its message names the real problem (too many
     // decimal places, say) instead of one generic line.
-    let amountBase: bigint;
-    try {
-      amountBase = parseAmount(amount, activeNet.decimals);
-    } catch (err) {
-      setFieldError(err instanceof Error ? err.message : 'Enter a valid amount.');
+    const read = readAmount(amount, activeNet.decimals);
+    if (read.problem !== undefined) {
+      setFieldError(read.problem);
       return;
     }
-    if (amountBase <= 0n) {
+    if (read.sats <= 0n) {
       setFieldError('Enter a valid amount greater than 0.');
       return;
     }
@@ -572,7 +571,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
         setToError(NOT_CHECKED);
         return;
       }
-      const result = await buildSend(amount, to.trim(), assetId, effectiveRate);
+      const result = await buildSend(typedAmount(amount), to.trim(), assetId, effectiveRate);
       if (result) {
         setPlan(result);
         // Snapshot alongside the plan: the review repeats these warnings, it
@@ -927,13 +926,13 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
                 shownAsset,
               )}
             </span>
-            {typedAmountFiat(amount, assetUnitFiat) && (
+            {typedAmountFiat(amount, assetUnitFiat, activeNet.decimals) && (
               <span className="text-dim" data-testid="live-send-fiat" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                {formatFiatValue(typedAmountFiat(amount, assetUnitFiat)!)}
+                {formatFiatValue(typedAmountFiat(amount, assetUnitFiat, activeNet.decimals)!)}
               </span>
             )}
           </div>
-          {typedAmountFiat(amount, assetUnitFiat) && <OldPriceNote asOfs={[priceAsOf]} />}
+          {typedAmountFiat(amount, assetUnitFiat, activeNet.decimals) && <OldPriceNote asOfs={[priceAsOf]} />}
 
           {/* Quick-amount chips (25 / 50 / 75 / Max), MetaMask-style. None fills while the
               amount is unread: what is read so far may be only a part of it. */}

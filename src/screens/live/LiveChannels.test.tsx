@@ -106,6 +106,7 @@ vi.mock('../../store/channels', async (importOriginal) => {
   };
 });
 
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { buildTransferAssetScriptFromHash160 } from '../../services/chain/assetScript';
 import { channelScript, timeoutOfDays } from '../../services/chain/channel';
 import { addressToHash160, p2pkhScript } from '../../services/chain/keys';
@@ -1135,6 +1136,17 @@ describe('opening a channel', () => {
       expect([typed, wrong()]).toEqual([typed, words]);
       expect((screen.getByTestId('live-channel-review-open') as HTMLButtonElement).disabled).toBe(words !== '');
     }
+  });
+
+  it('takes a comma under the amount as the decimal point, on a phone that writes decimals with one', async () => {
+    phoneLanguage('de-DE');
+    renderList();
+    await settled();
+    tap('live-channels-open');
+    type('live-channel-key', THEIR_KEY);
+    type('live-channel-amount', '1,5');
+    expect(screen.getByTestId('live-channel-amount').closest('.field')!.querySelector('.error')).toBeNull();
+    expect((screen.getByTestId('live-channel-review-open') as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('says under the key what is wrong with it as it is typed, in the words a new shared wallet has, and of my own', async () => {

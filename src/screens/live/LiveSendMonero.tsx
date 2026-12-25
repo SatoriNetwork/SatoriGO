@@ -26,6 +26,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, walletsOnChain } from '../../store/liveStore';
 import { buildMoneroSendPlan, broadcastMoneroPlan, MoneroSendError, type MoneroSendPlan } from '../../store/moneroSend';
 import { MONERO_TARGET, moneroExplorerTxUrl } from '../../store/moneroChains';
+import { typedAmount } from '../../services/chain/amounts';
 import type { MoneroPriority } from '../../services/chain/monero/fees';
 import { isValidMoneroAddress } from '../../services/chain/monero/address';
 import { LiveNav } from './LiveNav';
@@ -276,7 +277,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
 
     setBuilding(true);
     try {
-      const result = await buildMoneroSendPlan({ to: to.trim(), amount, priority, sweep });
+      const result = await buildMoneroSendPlan({ to: to.trim(), amount: typedAmount(amount), priority, sweep });
       setPlan(result);
       setStep('review');
     } catch (err) {

@@ -26,6 +26,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, walletsOnChain } from '../../store/liveStore';
 import type { NebSendPlan } from '../../store/nebSend';
 import { NEB_TARGET, NEB_CHAIN, nebExplorerTxUrl } from '../../store/nebChain';
+import { typedAmount } from '../../services/chain/amounts';
 import { parseNeb, formatNeb, isValidNebAddress } from '../../services/chain/neb';
 import { LiveNav } from './LiveNav';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
@@ -189,7 +190,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
       }
       let base: bigint;
       try {
-        base = parseNeb(amount.trim());
+        base = parseNeb(typedAmount(amount));
       } catch (err) {
         setFieldError(err instanceof Error && err.message ? err.message : 'Enter a valid amount.');
         return;
@@ -205,7 +206,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
     }
 
     try {
-      await buildNebSend({ to: trimmedTo, amount, sweep });
+      await buildNebSend({ to: trimmedTo, amount: typedAmount(amount), sweep });
       setStep('review');
     } catch (err) {
       const code = (err as { code?: string } | null)?.code;

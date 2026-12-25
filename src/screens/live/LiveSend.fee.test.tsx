@@ -114,6 +114,7 @@ import { bytesToHex, concatBytes } from '@noble/hashes/utils';
 import { base58check } from '@scure/base';
 import * as secp256k1 from '@noble/secp256k1';
 import { recordOfSixteen } from '../../test/fakeGroups';
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { EVRMORE_MAINNET, RAVENCOIN_MAINNET } from '../../services/chain/chainParams';
 import { groupRecord, makeGroup } from '../../services/chain/multisig';
 import { useLiveStore } from '../../store/liveStore';
@@ -913,6 +914,14 @@ describe('LiveSend: the amount stays in its box as typed, and is read as the oth
     expect(under()).toBe('Enter a valid amount, digits and one decimal point only.');
     expect(screen.queryByTestId('live-send-review')).toBeNull();
     expect(h.builds).toEqual([]);
+  });
+
+  it('reads a comma as the decimal point on a phone that writes decimals with one', async () => {
+    phoneLanguage('de-DE');
+    await open();
+    fillAndSubmit(EVR_RECIPIENT, '1,5');
+    expect(await screen.findByTestId('live-send-review')).toBeInTheDocument();
+    expect(h.builds.map((b) => b.amountSats)).toEqual([150_000_000n]);
   });
 
   it.each([

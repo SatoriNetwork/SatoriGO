@@ -7,6 +7,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { deriveFxRates, quoteInCurrency, type FiatCurrency, type FiatValue, type FxRates } from '../../services/fiat';
 import { isOldPrice } from '../../services/priceAge';
 import type { PriceQuote } from '../../services/prices';
+import { amountToNumber, readAmount } from '../../services/chain/amounts';
 
 export interface FiatContext {
   /** The currency the user chose (Settings, Appearance). */
@@ -66,11 +67,12 @@ export function useAssetFiat(
   };
 }
 
-/** What a typed amount is worth, or null when the text is not a positive number
- *  or the asset has no price. For the line under an amount field. */
-export function typedAmountFiat(text: string, unit: FiatValue | undefined): FiatValue | null {
+/** What a typed amount is worth, or null when the box does not read it as a positive
+ *  amount or the asset has no price. For the line under an amount field. */
+export function typedAmountFiat(text: string, unit: FiatValue | undefined, decimals: number): FiatValue | null {
   if (!unit) return null;
-  const n = Number(text.trim().replace(',', '.'));
+  const { sats } = readAmount(text, decimals);
+  const n = sats === undefined ? 0 : amountToNumber(sats, decimals);
   if (!Number.isFinite(n) || n <= 0) return null;
   return { value: n * unit.value, currency: unit.currency };
 }

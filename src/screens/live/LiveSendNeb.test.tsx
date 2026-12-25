@@ -56,6 +56,7 @@ vi.mock('../../services/chain/neb', () => ({
   },
 }));
 
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { LiveSendNeb, NEB_PENDING_NOTICE, NEB_BAD_ADDRESS, NEB_SWEEP_HINT } from './LiveSendNeb';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { NavProvider, type NavContextValue } from './LiveNav';
@@ -143,6 +144,23 @@ describe('LiveSendNeb', () => {
     fill('0xnotneb', '1');
     fireEvent.click(screen.getByTestId('live-neb-send-submit'));
     await waitFor(() => expect(screen.getByText(NEB_BAD_ADDRESS)).toBeTruthy());
+    expect(hoisted.state.buildNebSend).not.toHaveBeenCalled();
+  });
+
+  it('reads 1,5 as 1.5 on a phone that writes decimals with a comma', async () => {
+    phoneLanguage('de-DE');
+    renderScreen();
+    fill(TO, '1,5');
+    fireEvent.click(screen.getByTestId('live-neb-send-submit'));
+    await waitFor(() => expect(hoisted.state.buildNebSend).toHaveBeenCalledWith({ to: TO, amount: '1.5', sweep: false }));
+  });
+
+  it('refuses 1,5 in words on one that writes them with a point', async () => {
+    phoneLanguage('en-US');
+    renderScreen();
+    fill(TO, '1,5');
+    fireEvent.click(screen.getByTestId('live-neb-send-submit'));
+    await waitFor(() => expect(screen.getByText('Enter a valid amount (up to 8 decimals).')).toBeTruthy());
     expect(hoisted.state.buildNebSend).not.toHaveBeenCalled();
   });
 

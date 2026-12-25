@@ -19,6 +19,7 @@ vi.mock('../../services/prices', () => ({
   parseCoinexTicker: () => undefined,
 }));
 
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
 import { ASSET_SATS, IssueProblemError } from '../../services/chain/assetIssue';
 import { NotEnoughCoinError, type IssuePlan, type IssueRequest } from '../../services/chain/assetIssuePlan';
@@ -280,6 +281,29 @@ describe('an IPFS text', () => {
       'Network fee: 0.00412 EVR',
       'Arrives in: This wallet',
     ]);
+  });
+});
+
+describe('an amount typed with a comma', () => {
+  it('is read as with a point on a phone that writes decimals with one: the places asked for, and what is made', async () => {
+    phoneLanguage('de-DE');
+    openForm();
+    type('live-mint-name', 'NEWTHING');
+    type('live-mint-amount', '1000,5');
+    expect(screen.getByRole('alert').textContent).toBe('Enter a whole number, or add decimal places below.');
+    fireEvent.click(screen.getByTestId('live-mint-units-more'));
+    await screen.findByText('This name is free.');
+    fireEvent.click(reviewButton());
+    await screen.findByTestId('live-mint-review');
+    expect(buildIssue).toHaveBeenCalledWith(expect.objectContaining({ amountSats: 100_050_000_000n, units: 1 }));
+    expect(screen.getByTestId('live-mint-review-amount').textContent).toBe('How many1,000.5');
+  });
+
+  it('is refused on one that writes them with a point', () => {
+    phoneLanguage('en-US');
+    openForm();
+    type('live-mint-amount', '1000,5');
+    expect(screen.getByRole('alert').textContent).toBe('Enter a valid amount, digits and one decimal point only.');
   });
 });
 

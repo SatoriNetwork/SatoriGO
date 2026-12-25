@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Button } from '../../components/Button';
 import { TextField } from '../../components/TextField';
-import { digitsAfterPoint, figure, readAmount } from '../../services/chain/amounts';
+import { digitsAfterPoint, figure, readAmount, typedAmount } from '../../services/chain/amounts';
 import { EVRMORE_ISSUE, MAX_ASSET_SATS } from '../../services/chain/assetIssue';
 import { changesNothing, type AssetOnChain, type IssueRequest } from '../../services/chain/assetIssuePlan';
 import { assetStep } from '../../services/chain/channel';
@@ -22,7 +22,7 @@ const places = (units: number) => `${units} decimal place${units === 1 ? '' : 's
 
 /** How many more, in the chain's units (none typed is none); or what is wrong with it, in words. */
 function readMore(text: string, name: string, now: AssetOnChain, units: number): { sats: bigint } | { problem: string } {
-  const typed = text.trim();
+  const typed = typedAmount(text);
   if (typed === '' || /^(0+\.?0*|\.0+)$/.test(typed)) return { sats: 0n };
   // What is made now is counted in the places of today, not the ones asked for.
   if (digitsAfterPoint(typed) > now.units) {

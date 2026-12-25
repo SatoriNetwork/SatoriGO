@@ -73,6 +73,7 @@ vi.mock('#platform-native', async (importOriginal) => ({
   }),
 }));
 
+import { phoneLanguage } from '../../test/phoneLanguage';
 import { LiveSendTao, friendlyTaoSendError, TAO_NO_FEE_ROOM_HINT, taoMaxFill, amountTouchesExistentialDeposit } from './LiveSendTao';
 import { pressEveryBack, unanswered } from '../../test/pressBack';
 import { TaoSendError } from '../../store/taoSend';
@@ -179,6 +180,28 @@ describe('LiveSendTao', () => {
     await waitFor(() => expect(screen.getByTestId('live-tao-send-review')).toBeTruthy());
     expect(screen.getByTestId('live-tao-send-fee').textContent).toContain('0.000083124');
     expect(screen.getByTestId('live-tao-send-total').textContent).toContain('1.000083124');
+  });
+
+  it.each([
+    ['writes decimals with a comma', 'de-DE', '1.5'],
+    ['writes them with a point, where the comma is left to be refused', 'en-US', '1,5'],
+  ])('gives the store 1,5 as the phone that %s reads it', async (_, language, amount) => {
+    phoneLanguage(language);
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-tao-send-to'), { target: { value: TO } });
+    fireEvent.change(screen.getByTestId('live-tao-send-amount'), { target: { value: '1,5' } });
+    fireEvent.click(screen.getByTestId('live-tao-send-submit'));
+    await waitFor(() => expect(hoisted.state.buildTaoSend).toHaveBeenCalledWith({ to: TO, amount, sweep: false }));
+  });
+
+  it('says there is no room for the fee under an amount typed with a comma, only where the comma is the point', () => {
+    phoneLanguage('de-DE');
+    renderScreen();
+    fireEvent.change(screen.getByTestId('live-tao-send-amount'), { target: { value: '2,0' } });
+    expect(screen.getByTestId('live-tao-send-ed-hint').textContent).toBe(TAO_NO_FEE_ROOM_HINT);
+    phoneLanguage('en-US');
+    fireEvent.change(screen.getByTestId('live-tao-send-amount'), { target: { value: '2,5' } });
+    expect(screen.queryByTestId('live-tao-send-ed-hint')).toBeNull();
   });
 
   it('shows an inline field error when buildTaoSend rejects (any TaoSendError code)', async () => {

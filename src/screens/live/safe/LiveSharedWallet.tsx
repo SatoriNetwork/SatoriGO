@@ -12,7 +12,7 @@ import { QRCodeView } from '../../../components/QRCodeView';
 import { RecipientRiskBanners } from '../../../components/RecipientRiskBanners';
 import { TextField } from '../../../components/TextField';
 import { UntrustedTokenBadge } from '../../../components/UntrustedTokenBadge';
-import { formatAmount, parseAmount } from '../../../services/chain/amounts';
+import { formatAmount, readAmount } from '../../../services/chain/amounts';
 import { paysZeroAddress, safeSignable } from '../../../services/chain/safeSignable';
 import { displaySymbol } from '../../../services/displaySymbol';
 import { assessRecipient } from '../../../services/recipientRisk';
@@ -926,12 +926,8 @@ function PayForm({ banner, typed, go }: { banner: ReactNode; typed?: Typed; go(v
     if (!EVM_ADDRESS_RE.test(trimmed)) return setToError(ADDRESS_SHAPE);
     if (ZERO_RE.test(trimmed)) return setToError('That is the zero address. Money sent there is lost.');
     if (sameAddress(trimmed, safe.address)) return setToError('That is this shared wallet itself.');
-    let base: bigint;
-    try {
-      base = parseAmount(amount, decimals);
-    } catch (err) {
-      return setAmountError((err as Error).message);
-    }
+    const { sats: base, problem } = readAmount(amount, decimals);
+    if (problem !== undefined) return setAmountError(problem);
     if (base <= 0n) return setAmountError('Enter an amount.');
     if (base > picked.amount) return setAmountError('The shared wallet does not hold that much.');
     const tx = payment(picked.token?.address ?? null, trimmed, base);

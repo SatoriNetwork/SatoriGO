@@ -29,6 +29,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore, walletsOnChain } from '../../store/liveStore';
 import { buildZcashSendPlan, ZcashSendError, type ZcashSendPlan } from '../../store/zcashSend';
 import { ZCASH_TARGET, ZCASH_CHAIN, zcashExplorerTxUrl } from '../../store/zcashChain';
+import { typedAmount } from '../../services/chain/amounts';
 import { isValidZcashRecipient } from '../../services/chain/zcash/address';
 import { zcashSweepInfo } from '../../services/chain/zcash/builder';
 import { formatZec, ZCASH_MAX_FEE_ZAT } from '../../services/chain/zcash/fees';
@@ -214,7 +215,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
 
     setBuilding(true);
     try {
-      const result = await buildZcashSendPlan({ to: to.trim(), amount, sweep });
+      const result = await buildZcashSendPlan({ to: to.trim(), amount: typedAmount(amount), sweep });
       setPlan(result);
       setStep('review');
     } catch (err) {

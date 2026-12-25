@@ -18,7 +18,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { Button } from '../../components/Button';
 import { PasswordField, TextField } from '../../components/TextField';
 import { SendFinalNotice } from '../../components/SendFinalNotice';
-import { formatAmount, formatListAmount, parseAmount } from '../../services/chain/amounts';
+import { formatAmount, formatListAmount, readAmount } from '../../services/chain/amounts';
 import { displaySymbol } from '../../services/displaySymbol';
 import { formatFiatValue } from '../../services/fiat';
 import { activeEvmChain, useLiveStore } from '../../store/liveStore';
@@ -146,11 +146,9 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
   let amountIn: bigint | null = null;
   let amountError = '';
   if (tokenIn && amountText.trim() !== '') {
-    try {
-      amountIn = parseAmount(amountText, tokenIn.decimals);
-    } catch (err) {
-      amountError = err instanceof Error ? err.message : 'Enter a valid amount.';
-    }
+    const read = readAmount(amountText, tokenIn.decimals);
+    if (read.problem !== undefined) amountError = read.problem;
+    else amountIn = read.sats;
   }
   // Balance rows are keyed by SYMBOL, and a symbol is whatever a contract says
   // it is. So a balance is shown only for a token that has a row of its own,
@@ -649,8 +647,8 @@ export function LiveSwap({ onBack, onDone }: LiveSwapProps) {
       : swapNeedsImpactAck(quote.impactBps)
         ? ' danger'
         : ' warn';
-  const payFiat = typedAmountFiat(amountText, fiatIn);
-  const receiveFiat = quote ? typedAmountFiat(formatAmount(quote.amountOut, quote.tokenOut.decimals), fiatOut) : null;
+  const payFiat = tokenIn ? typedAmountFiat(amountText, fiatIn, tokenIn.decimals) : null;
+  const receiveFiat = quote ? typedAmountFiat(formatAmount(quote.amountOut, quote.tokenOut.decimals), fiatOut, quote.tokenOut.decimals) : null;
 
   const pill = (side: 'in' | 'out', t: SwapToken | null) => (
     <button

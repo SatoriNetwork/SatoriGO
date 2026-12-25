@@ -63,15 +63,30 @@ export function parseAmount(input: string, decimals: number): bigint {
   return BigInt(whole + fraction.padEnd(decimals, '0'));
 }
 
+/** Whether the phone's language writes decimals with a comma. */
+const commaIsDecimal = (): boolean =>
+  new Intl.NumberFormat().formatToParts(1.5).some((part) => part.type === 'decimal' && part.value === ',');
+
+/**
+ * What a person TYPED as an amount, written with a point as the app writes one. Where the phone's language writes
+ * decimals with a comma, a comma standing alone is the decimal point: its keypad may offer no point. Anything else is
+ * left as typed, for parseAmount to refuse in its words. Only for an amount's field: an amount from a link, a QR, a
+ * file or the code's own strings goes to parseAmount as it stands.
+ */
+export function typedAmount(text: string): string {
+  const typed = text.trim();
+  return /^\d*,\d*$/.test(typed) && commaIsDecimal() ? typed.replace(',', '.') : typed;
+}
+
 /** How many digits stand after the point in what is typed; 0 for what is not digits with a point among them. */
-export const digitsAfterPoint = (text: string): number => /^\d*\.(\d+)$/.exec(text.trim())?.[1].length ?? 0;
+export const digitsAfterPoint = (text: string): number => /^\d*\.(\d+)$/.exec(typedAmount(text))?.[1].length ?? 0;
 
 /** What is typed in an amount's field: its base units, or what is wrong with it, in parseAmount's words. */
 export type ReadAmount = { sats: bigint; problem?: undefined } | { sats?: undefined; problem: string };
 
 export function readAmount(input: string, decimals: number): ReadAmount {
   try {
-    return { sats: parseAmount(input, decimals) };
+    return { sats: parseAmount(typedAmount(input), decimals) };
   } catch (err) {
     return { problem: (err as Error).message };
   }
@@ -173,7 +188,7 @@ export function maxSafeAmount(decimals: number): number {
 /**
  * Number -> base units, for the ONE caller that genuinely receives a number:
  * a transaction proposed by a website, whose JSON already parsed it as one.
- * Everything the user types goes through parseAmount instead.
+ * Everything the user types goes through readAmount instead.
  *
  * Refuses what it cannot convert exactly rather than returning a wrong figure.
  */
