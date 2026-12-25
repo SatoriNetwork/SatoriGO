@@ -8,6 +8,7 @@ import { nativeSatoriPage } from '#platform-native';
 import { Button } from '../../components/Button';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import { useSettingsStore } from '../../store/settingsStore';
+import { useShownFor } from '../dapp/useFirstSecond';
 import { useNav } from '../live/LiveNav';
 import { useStandsInFront } from './tabFront';
 
@@ -15,6 +16,10 @@ import { useStandsInFront } from './tabFront';
 export const SATORI_SITE_IN_TAB = true;
 
 export const satoriSiteTab: NativeSatoriPage | null = SATORI_SITE_IN_TAB ? nativeSatoriPage : null;
+
+/** How long a page is waited for before trying again is offered: past ten seconds a person no longer
+ *  keeps their mind on a wait (Nielsen's limit). */
+const SLOW_MS = 10_000;
 
 /** Where the page goes, in CSS px: below the status bar's room, above the bottom bar (and above the
  *  strip that rides on it, when there is one). */
@@ -36,6 +41,9 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
   const theme = useSettingsStore((s) => s.settings.theme);
   const [load, setLoad] = useState<SatoriPageLoad>('loading');
   const behind = useRef<HTMLDivElement>(null);
+  // The shell tells only a change, so a page asked for while still loading is counted by the asking.
+  const [asked, setAsked] = useState(0);
+  const slow = useShownFor(load === 'loading' ? `load ${asked}` : null, SLOW_MS);
 
   useStandsInFront();
 
@@ -62,6 +70,7 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
 
   // The page is asked for anew, then put: one that stopped has no view until it is.
   const again = () => {
+    setAsked((n) => n + 1);
     page.reload();
     put();
   };
@@ -77,6 +86,12 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
     return () => window.removeEventListener('satori-back', back);
   }, [openTab]);
 
+  const tryAgain = (
+    <Button variant="secondary" onClick={again}>
+      Try again
+    </Button>
+  );
+
   // Behind the page's view, which covers this once it has something to show.
   return (
     <div ref={behind} className="result-screen" data-testid="satori-site">
@@ -85,14 +100,13 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
           <div className="banner danger">
             {load === 'stopped' ? 'The Satori page stopped last time.' : 'Satori could not be reached. If your connection is fine, try again in a moment.'}
           </div>
-          <Button variant="secondary" onClick={again}>
-            Try again
-          </Button>
+          {tryAgain}
         </>
       ) : (
         <>
           <span className="spinner lg" style={{ color: 'var(--accent)' }} />
           <p className="text-dim">Opening Satori…</p>
+          {slow && tryAgain}
         </>
       )}
     </div>

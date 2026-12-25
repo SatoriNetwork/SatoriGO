@@ -364,3 +364,105 @@ describe('The Gradle an Android build downloads', () => {
     expect(wrapper).toMatch(/^distributionSha256Sum=21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607$/m);
   });
 });
+
+// A page asked for again while still on its way: the web view cancels the first load and tells of its end
+// as of an arrival (onPageFinished, never onReceivedError), with whatever document was up still there.
+describe('A Satori page asked for again while still on its way, on Android', () => {
+  const source = (name: string) =>
+    readFileSync(new URL(`../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/${name}.kt`, import.meta.url), 'utf8');
+  /** A script of the rules, as the web view would be given it. */
+  const script = (name: string) => {
+    const written = source('SatoriPageRules').match(new RegExp(`const val ${name} =((?:\\s*\\+?\\s*"[^"]*")+)`))![1];
+    return [...written.matchAll(/"([^"]*)"/g)].map((piece) => piece[1]).join('');
+  };
+  /** What reload() runs on the document that is up before it asks for the page. */
+  const ranBeforeAsking = () =>
+    [...source('SatoriPageView').split('fun reload()')[1].split('loadUrl')[0].matchAll(/evaluateJavascript\(SatoriPageRules\.(\w+), null\)/g)].map(
+      (call) => script(call[1]),
+    );
+
+  /** The view as far as this goes: the document that is up, and how the page stands. */
+  const view = () => {
+    let document = {};
+    let protocol = 'about:'; // the view's own empty document, up until one comes
+    let status: number | undefined;
+    let load: 'loading' | 'shown' | 'failed' = 'loading';
+    const run = (code: string) =>
+      new Function('document', 'location', 'performance', `return ${code}`)(
+        document,
+        { protocol },
+        { getEntriesByType: () => (status === undefined ? [] : [{ responseStatus: status }]) },
+      );
+    const comes = (from: string, responseStatus?: number) => {
+      document = {};
+      protocol = from;
+      status = responseStatus;
+    };
+    return {
+      load: () => load,
+      comes,
+      /** The load fails: the web view's error page comes up (onReceivedError). */
+      fails: () => {
+        comes('chrome-error:');
+        load = 'failed';
+      },
+      tryAgain: () => {
+        load = 'loading';
+        ranBeforeAsking().forEach(run);
+      },
+      /** The web view tells of an end (onPageFinished), and arrived() asks the document. */
+      ends: () => {
+        if (load !== 'loading') return;
+        const answer = JSON.stringify(run(script('IS_ERROR')));
+        if (answer !== 'null') load = answer === 'true' ? 'failed' : 'shown';
+      },
+    };
+  };
+
+  it('failed, tried again, slow, tried again: still loading, and the page that then comes is shown', () => {
+    const page = view();
+    page.fails();
+    page.tryAgain();
+    page.tryAgain(); // slow: this cancels the load on its way
+    page.ends(); // the cancelled load's end, the error page still up
+    expect(page.load()).toBe('loading');
+    page.comes('https:', 200);
+    page.ends();
+    expect(page.load()).toBe('shown');
+  });
+
+  it('reads neither the empty first document nor the page from before as arrived', () => {
+    const first = view();
+    first.tryAgain();
+    first.ends();
+    expect(first.load()).toBe('loading');
+
+    const anew = view();
+    anew.comes('https:', 200);
+    anew.ends();
+    anew.tryAgain(); // the site loads itself anew, slowly
+    anew.ends();
+    expect(anew.load()).toBe('loading');
+  });
+
+  it('judges a page that did come since the last ask, an error one too', () => {
+    for (const [from, status, stands] of [
+      ['https:', 200, 'shown'],
+      ['https:', undefined, 'shown'],
+      ['https:', 503, 'failed'],
+      ['chrome-error:', undefined, 'failed'],
+    ] as const) {
+      const page = view();
+      page.tryAgain();
+      page.comes(from, status);
+      page.ends();
+      expect(page.load(), `${from} ${status}`).toBe(stands);
+    }
+  });
+
+  it('takes no answer from arrived() for a marked document', () => {
+    expect(source('SatoriPageView')).toMatch(
+      /evaluateJavascript\(SatoriPageRules\.IS_ERROR\) \{ error ->\s*if \(error != "null"\) happened\(if \(error == "true"\) Event\.FAILED else Event\.ARRIVED\)/,
+    );
+  });
+});

@@ -161,3 +161,79 @@ describe('the Satori tab as the site', () => {
     expect(satoriSiteTab).toBe(shellView);
   });
 });
+
+// A slow network: the web view says nothing for as long as the site does not answer.
+describe('a page that is long in coming', () => {
+  let visibility: DocumentVisibilityState;
+  const appIs = (state: DocumentVisibilityState) => {
+    visibility = state;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  };
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  const tryAgain = () => screen.queryByRole('button', { name: 'Try again' });
+  const says = () => screen.getByTestId('satori-site').textContent;
+
+  beforeEach(() => {
+    visibility = 'visible';
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  it('offers to try again after ten seconds; a press asks for the page again and the wait starts over', () => {
+    draw();
+    wait(9_999);
+    expect(tryAgain()).toBeNull();
+    wait(1);
+    expect(tryAgain()).not.toBeNull();
+    expect(says()).toContain('Opening Satori');
+    expect(page.reload).not.toHaveBeenCalled();
+
+    fireEvent.click(tryAgain()!);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    // The shell tells the state only when it changes: asked again while it loads, it says nothing.
+    expect(tryAgain()).toBeNull();
+    wait(9_999);
+    expect(tryAgain()).toBeNull();
+    wait(1);
+    fireEvent.click(tryAgain()!);
+    expect(page.reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('takes the button away when the page arrives late, and asks for nothing', () => {
+    draw();
+    wait(10_000);
+    expect(tryAgain()).not.toBeNull();
+    act(() => tell('shown'));
+    expect(tryAgain()).toBeNull();
+    wait(60_000);
+    expect(tryAgain()).toBeNull();
+    expect(page.reload).not.toHaveBeenCalled();
+    // The site loads itself anew: that wait is counted from its start.
+    act(() => tell('loading'));
+    wait(9_999);
+    expect(tryAgain()).toBeNull();
+    wait(1);
+    expect(tryAgain()).not.toBeNull();
+  });
+
+  it('counts nothing while the app or the tab is left', () => {
+    const view = draw();
+    wait(6_000);
+    appIs('hidden');
+    expect(vi.getTimerCount()).toBe(0);
+    wait(60_000);
+    appIs('visible');
+    wait(9_999);
+    expect(tryAgain()).toBeNull();
+    wait(1);
+    expect(tryAgain()).not.toBeNull();
+
+    fireEvent.click(tryAgain()!);
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

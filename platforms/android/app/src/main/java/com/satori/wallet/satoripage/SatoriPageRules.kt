@@ -81,10 +81,18 @@ object SatoriPageRules {
 
     /**
      * Asked of a page as it arrives: whether it is an error. The site's service worker hands on the
-     * server's 4xx and 5xx as they are, and of those the web view says nothing.
+     * server's 4xx and 5xx as they are, and of those the web view says nothing. Null: the document up
+     * was there when the page was last asked for, and says nothing of it.
      */
-    const val IS_ERROR = "location.protocol === 'chrome-error:' || " +
+    const val IS_ERROR = "document.satoriAskedOver ? null : location.protocol === 'chrome-error:' || " +
         "performance.getEntriesByType('navigation')[0]?.responseStatus >= 400"
+
+    /**
+     * Marks the document that is up, before the page is asked for again. A load still on its way is
+     * cancelled then, and the web view tells of its end as of an arrival with that document still up:
+     * an error page, the site's page from before, or the view's own empty one.
+     */
+    const val MARK_ASKED_OVER = "document.satoriAskedOver = true"
 
     /**
      * Whether the page is on the screen and whether it goes on. [tab]: the app is on its tab;

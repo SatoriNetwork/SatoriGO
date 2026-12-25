@@ -158,6 +158,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     fun reload() {
         if (!able) return
         happened(Event.ASKED)
+        view.evaluateJavascript(SatoriPageRules.MARK_ASKED_OVER, null)
         view.loadUrl(SatoriPageRules.START)
     }
 
@@ -222,7 +223,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         private fun arrived() {
             if (sight.load != Load.LOADING) return
             view.evaluateJavascript(SatoriPageRules.IS_ERROR) { error ->
-                happened(if (error == "true") Event.FAILED else Event.ARRIVED)
+                if (error != "null") happened(if (error == "true") Event.FAILED else Event.ARRIVED)
             }
         }
 
