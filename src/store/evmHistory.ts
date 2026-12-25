@@ -251,10 +251,9 @@ async function labelStakingRows(
  * The transfer rows name only the sender, and every channel mints from the zero
  * address, so the transaction's `to` is what tells them apart. Same bounds as the
  * staking labels: asked once ever per transaction (the answer stays on the row in
- * the cache), only for SATORI received on a chain listing the contract, capped per
- * refresh, and a failure labels nothing and is asked again next refresh. A token
- * merely calling itself SATORI elsewhere never gets a claim label: its transaction
- * would have to be sent to the reward contract.
+ * the cache), only for rows of SATORI's own contract received on a chain listing
+ * it, capped per refresh, and a failure labels nothing and is asked again next
+ * refresh.
  */
 async function labelSatoriClaims(evm: EvmMods, chain: EvmChainInfo, rows: LiveTransaction[]): Promise<LiveTransaction[]> {
   const contract = SATORI_BASE_TOKEN.toLowerCase();
@@ -262,7 +261,7 @@ async function labelSatoriClaims(evm: EvmMods, chain: EvmChainInfo, rows: LiveTr
   const wanted = enrichCandidates(
     rows,
     STAKING_ENRICH_MAX_PER_REFRESH,
-    (row) => row.asset === 'SATORI' && row.direction === 'in' && row.status === 'confirmed' && !row.satoriSource,
+    (row) => row.contractAddress === contract && row.direction === 'in' && row.status === 'confirmed' && !row.satoriSource,
   );
   if (wanted.length === 0) return rows;
   const provider = await evmProviderFor(chain.key);
@@ -270,7 +269,7 @@ async function labelSatoriClaims(evm: EvmMods, chain: EvmChainInfo, rows: LiveTr
   const answers = await askNodeByHash(provider, 'eth_getTransactionByHash', wanted);
   if (answers.size === 0) return rows;
   return rows.map((row) => {
-    if (row.asset !== 'SATORI' || row.direction !== 'in' || row.satoriSource) return row;
+    if (row.contractAddress !== contract || row.direction !== 'in' || row.satoriSource) return row;
     const answer = answers.get(row.txid);
     if (!answer) return row;
     return { ...row, satoriSource: evm.satoriClaimKindOfContract(answer.to) ?? 'transfer' };

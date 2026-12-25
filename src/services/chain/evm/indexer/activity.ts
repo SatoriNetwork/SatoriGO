@@ -253,7 +253,8 @@ export function localPendingEvmTx(args: {
    *  it yet (and, on Epix, would report it without its calldata anyway). */
   staking?: StakingCallInfo;
 }): LiveTransaction {
-  const isNative = args.asset === args.nativeTicker;
+  // A contract makes it a token, whatever it calls itself.
+  const isNative = !args.contractAddress && args.asset === args.nativeTicker;
   const amount = amountToNumber(args.amountBase, args.decimals);
   const feeEvr = amountToNumber(args.feeBase, args.nativeDecimals);
 

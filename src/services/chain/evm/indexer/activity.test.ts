@@ -585,4 +585,23 @@ describe('a token row carries its contract', () => {
     expect(pending(toChecksumAddress(USDC_CONTRACT)).contractAddress).toBe(USDC_CONTRACT.toLowerCase());
     expect(pending(null)).not.toHaveProperty('contractAddress');
   });
+
+  it('a pending send of a token named as the coin costs the coin its fee alone', () => {
+    const row = localPendingEvmTx({
+      txid: HASH_USDC_OUT,
+      from: US,
+      to: RECIPIENT,
+      asset: 'ETH',
+      contractAddress: COPY_CONTRACT,
+      decimals: 18,
+      amountBase: 3n * ETH,
+      feeBase: 50_000_000_000_000n, // 0.00005 ETH
+      nativeDecimals: 18,
+      nativeTicker: 'ETH',
+      timestamp: 1,
+    });
+    expect(row.amount).toBe(3);
+    expect(row.spentNative).toBeCloseTo(0.00005, 12);
+    expect(row.totalOutNative).toBe(0);
+  });
 });

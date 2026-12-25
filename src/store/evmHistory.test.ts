@@ -840,7 +840,8 @@ describe('refreshEvmHistory: where received SATORI came from', () => {
     [HASH(4)]: SATORI.toLowerCase(), // a plain transfer
   };
 
-  function fakeBaseWithClaims() {
+  /** `more`: token rows besides the four of SATORI's own contract. */
+  function fakeBaseWithClaims(more: { n: number; contractAddress: string }[] = []) {
     const asked: string[] = [];
     let nodeUp = true;
     const answer = (req: { id: number; method: string; params: unknown[] }) => {
@@ -874,8 +875,9 @@ describe('refreshEvmHistory: where received SATORI came from', () => {
         gasPrice: '1',
         confirmations: '5',
       });
+      const others = more.map(({ n, contractAddress }) => ({ ...row(n, ZERO), contractAddress }));
       return new Response(
-        JSON.stringify({ status: '1', message: 'OK', result: [row(1, ZERO), row(2, ZERO), row(3, ZERO), row(4, OTHER)] }),
+        JSON.stringify({ status: '1', message: 'OK', result: [row(1, ZERO), row(2, ZERO), row(3, ZERO), row(4, OTHER), ...others] }),
         { status: 200 },
       );
     };
@@ -916,6 +918,19 @@ describe('refreshEvmHistory: where received SATORI came from', () => {
     fake.setNodeUp(true);
     const again = await refreshEvmHistory(WITH_SATORI, ME);
     expect(sources(again!.txs!)[HASH(1)]).toBe('rewards');
+  });
+
+  it('a token of another contract named SATORI is not asked about and gets no label', async () => {
+    const COPY = '0x5555555555555555555555555555555555555555';
+    // One in a transaction of its own, one in the same transaction as a real claim.
+    const fake = fakeBaseWithClaims([{ n: 5, contractAddress: COPY }, { n: 1, contractAddress: COPY }]);
+    vi.stubGlobal('fetch', fake.fetchImpl);
+    const r = await refreshEvmHistory(WITH_SATORI, ME);
+    const copies = r!.txs!.filter((row) => row.contractAddress === COPY);
+    expect(copies.map((row) => row.asset)).toEqual(['SATORI', 'SATORI']);
+    expect(copies.map((row) => row.satoriSource)).toEqual([undefined, undefined]);
+    expect(fake.asked).not.toContain(HASH(5));
+    expect(fake.asked).toHaveLength(4);
   });
 
   it('asks nothing on a chain that does not list the SATORI contract', async () => {
