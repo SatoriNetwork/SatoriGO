@@ -52,7 +52,7 @@ vi.mock('./services/prices', async (original) => (await import('./test/scriptedS
 import { App } from './App';
 import { pressPhoneBack } from './test/pressBack';
 import { LiveWalletService, type LiveWalletsStore } from './services/chain/liveWallet';
-import { planMagicImport, runMagicImport } from './services/magicImport';
+import { magicTold, planMagicImport, runMagicImport } from './services/magicImport';
 import { MemoryStorageAdapter, setStorageForTests } from './services/storage';
 import { forgetPhoneLock, passPhoneLock, phoneLockPassed } from './services/phoneLock';
 import { liveService, useLiveStore } from './store/liveStore';
@@ -665,7 +665,7 @@ describe('the way back past a forgotten app password, from the locked screen', (
     },
   ];
   for (const { end, says, arrange } of ends) {
-    it(`says what happened where the end is ${end}, and writes no note and no marker`, async () => {
+    it(`says what happened where the end is ${end}, and leaves the note as it was, with no marker`, async () => {
       await boot();
       over = false;
       await toPage();
@@ -689,6 +689,64 @@ describe('the way back past a forgotten app password, from the locked screen', (
       else await passwordOpensAll();
     }, 180_000);
   }
+
+  describe('killed before the page after the write is drawn', () => {
+    /** "Bring them in" on a phone with `answer` for its old keys, and the app opened again on the disk as it was
+     *  when the move's note was written: what a kill there leaves. With no note written, as it was at the page. */
+    async function killed(kept: Kept, answer: MagicKeysAnswer): Promise<Kept> {
+      hoisted.read.mockImplementation(async (again) => (again || !over ? answer : { status: 'done' }));
+      await boot(kept);
+      await toPage();
+      let disk: Kept | undefined;
+      const set = phone.set.bind(phone);
+      vi.spyOn(phone, 'set').mockImplementation(async (key, value) => {
+        await set(key, value);
+        if (key === 'magicImport') disk ??= await snapshot(phone);
+      });
+      await bring();
+      disk ??= await snapshot(phone);
+      await reopened(disk);
+      return disk;
+    }
+
+    async function reopened(disk?: Kept): Promise<void> {
+      cleanup();
+      forgetPhoneLock();
+      useLiveStore.setState(useLiveStore.getInitialState(), true);
+      useOldVersionAgain.setState(useOldVersionAgain.getInitialState(), true);
+      if (disk) {
+        phone = new Phone();
+        for (const [key, value] of disk) await phone.set(key, value);
+        setStorageForTests(phone);
+      }
+      render(<App />);
+    }
+
+    it('with a list unreadable: the next open shows the page with the warning, brings nothing in twice, and the open after Continue does not', async () => {
+      // The note of a move that told of that list, and went on: the next open had nothing new to it.
+      const told = magicTold(planMagicImport(VALUES).items, { 'words-0': 'moved', 'words-1': 'moved' }, ['wifs']);
+      over = false;
+      const disk = await killed(
+        since.map(([key, value]) => [key, key === 'magicImport' ? { in: ['words-0', 'words-1'], told } : value]),
+        { status: 'found', values: VALUES, unreadable: ['wifs'] },
+      );
+      await until(() => expect(screen.getByTestId('live-magic-import-summary')).toBeInTheDocument());
+      expect(screen.getByTestId('live-magic-import-warning')).toHaveTextContent('could not be read, so a wallet may be missing here');
+      const written = disk.find(([key]) => key === 'liveWallets')![1] as LiveWalletsStore;
+      expect((await phone.record()).wallets).toEqual(written.wallets);
+      await press('Continue');
+      await until(async () => expect(await note()).toEqual({ in: ['words-0', 'words-1'], told, owed: [] }));
+      await reopened();
+      await until(() => expect(state().phase).toBe('force-app-password'));
+      expect(screen.queryByTestId('live-magic-import-found')).toBeNull();
+    }, 180_000);
+
+    it('with every key read and the move over: the next open says nothing', async () => {
+      await killed(since, found);
+      await until(() => expect(state().phase).toBe('force-app-password'));
+      expect(screen.queryByTestId('live-magic-import-found')).toBeNull();
+    }, 180_000);
+  });
 
   for (const status of ['lost', 'failed'] as const) {
     it(`goes back with the phone's lock to be passed again where the keys are ${status}`, async () => {

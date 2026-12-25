@@ -7,14 +7,15 @@
 // of them is read back from the phone and opened. One that does not open: a second write puts all back, and
 // the copies and lines are taken off again.
 //
-// The screen's part (LiveMagicImport): asking the phone's lock, reading the keys, and the move's note.
+// The screen's part (LiveMagicImport): asking the phone's lock, reading the keys, and the move's note. Here the
+// note's `told` alone is emptied after the write, for a run killed before its page is drawn.
 
 import { forgetSavedPasswords } from './biometricUnlock';
 import { genWalletId, LiveWalletService, type LiveWalletsStore, type WalletEntry, type WalletSummary } from './chain/liveWallet';
 import { onChain, withAddressesOf } from './chain/sameWallet';
 import { seedIdOfHeld } from './chain/seedId';
 import { isVaultRecordV2 } from './chain/vault';
-import { isIn, magicHeld, magicMakes, runMagicImport, type MagicItem, type MagicResult } from './magicImport';
+import { isIn, magicHeld, magicMakes, readMagicNote, runMagicImport, writeMagicNote, type MagicItem, type MagicResult } from './magicImport';
 import { addMagicUsed, keepMagicUsedOf } from './magicUsed';
 import { forgetDeclinedOffer } from './phoneLock';
 import { MemoryStorageAdapter, type KeyValueStorage } from './storage';
@@ -177,6 +178,11 @@ async function bringBack(
     return { end: 'failed', results };
   }
 
+  // The move's note now says that nothing was told: killed from here on, before the screen has drawn what this run
+  // made, the next open shows it. Killed in the instant between the write and this one, that open says nothing.
+  const note = await readMagicNote();
+  if (note) await writeMagicNote({ ...note, told: '' });
+
   // What is kept by wallet id (tokens added by hand, hidden assets, the pool history) is kept for the new
   // wallet too, the old key left as it is. By the keys the phone has: a list of their names would go stale.
   // One that cannot be copied is that one lost, and no more. Copied before the new wallets are opened, which
@@ -211,6 +217,8 @@ async function bringBack(
     // The copies and lines go with the wallets they were made for. One that cannot be removed holds nothing up.
     if (undone) for (const key of copies) await phone.storage.remove(key).catch(() => undefined);
     if (undone) await keepMagicUsedOf(new Set(before.order)).catch(() => undefined);
+    // The screen says either end itself. Left emptied, the next open would call a wallet that does not open "Checked".
+    if (note) await writeMagicNote(note);
     return { end: undone ? 'undone' : 'stuck', results };
   }
 

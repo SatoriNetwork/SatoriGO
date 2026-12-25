@@ -488,15 +488,20 @@ describe('the way back past a forgotten app password', () => {
     });
 
     it('where a wallet it counted as in was taken off before the write', async () => {
+      await phone.set('magicImport', { in: ['words-0'], told: 'told before' });
+      let noted = 0;
       let after = '';
+      let taken = false;
       phone.hook = async (op, key) => {
-        if (op !== 'remove' || key !== 'appPasswordOfferDeclined') return;
-        phone.hook = () => undefined;
+        if (op === 'set' && key === 'magicImport') noted++;
+        if (taken || op !== 'remove' || key !== 'appPasswordOfferDeclined') return;
+        taken = true;
         await service().removeWallet(ids.Open);
         after = JSON.stringify(await phone.record());
       };
       expect((await run()).end).toBe('failed');
       expect(JSON.stringify(await phone.record())).toBe(after);
+      expect(noted).toBe(0);
     }, 120_000);
   });
 
