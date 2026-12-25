@@ -19,14 +19,22 @@ const signedBy = (signers: string[]) =>
 const signed = (signers: string[], mine?: string[]) => reviewRows(signedBy(signers), mine).find((r) => r.id === 'signed')?.value;
 
 describe('who has signed, on a payment that exists', () => {
-  it('says how many of how many, and whether one of them is me', () => {
-    expect(signed([], ['a'])).toBe('0 of 3');
-    expect(signed(['a'], ['a'])).toBe('1 of 3: you');
-    expect(signed(['a', 'b'], ['a'])).toBe('2 of 3: you and 1 other');
-    expect(signed(['a', 'b', 'c'], ['a'])).toBe('3 of 3: you and 2 others');
-    expect(signed(['b'], ['a'])).toBe('1 of 3: not you');
+  it('says how many are needed and are there, and whether one of them is me', () => {
+    expect(signed([], ['a'])).toBe('Needs 3 signatures, has 0');
+    expect(signed(['a'], ['a'])).toBe('Needs 3 signatures, has 1: you');
+    expect(signed(['a', 'b'], ['a'])).toBe('Needs 3 signatures, has 2: you and 1 other');
+    expect(signed(['a', 'b', 'c'], ['a'])).toBe('Needs 3 signatures, has 3: you and 2 others');
+    expect(signed(['b'], ['a'])).toBe('Needs 3 signatures, has 1: not you');
     // Two keys of one wallet, both among the members.
-    expect(signed(['a', 'b'], ['a', 'b'])).toBe('2 of 3: you');
+    expect(signed(['a', 'b'], ['a', 'b'])).toBe('Needs 3 signatures, has 2: you');
+  });
+
+  it('says one signature where one is needed', () => {
+    const one = { ...signedBy(['b']), group: { threshold: 1, pubkeys: ['a', 'b'] } } as unknown as Review;
+    expect(reviewRows(one, ['a']).find((r) => r.id === 'signed')?.value).toBe('Needs 1 signature, has 1: not you');
+    expect(standsWords({ state: 'waiting', waits: false, review: { ...one, enough: true } } as unknown as GroupPayment)).toBe(
+      'Needs 1 signature, has 1 · can be sent',
+    );
   });
 
   it('is not said of a new one', () => {
@@ -110,7 +118,7 @@ describe('the lines of one that makes an asset', () => {
     expect(reviewRows(review).find((r) => r.name === 'IPFS')?.code).toBe(true);
     // Of a new one the chain only says whether the name is free.
     expect(reviewRows(review, undefined, { onChain: null, whyNot: null })).toEqual(reviewRows(review));
-    expect(lines(reviewRows(review, [trio.pubkeys[0]], null)).at(-1)).toBe('Signed: 0 of 2');
+    expect(lines(reviewRows(review, [trio.pubkeys[0]], null)).at(-1)).toBe('Signed: Needs 2 signatures, has 0');
   });
 
   it('one under another: the token that is spent and comes back is not named', () => {
@@ -256,13 +264,13 @@ describe('the title, and where it stands', () => {
     [false, true],
     [false, false],
   ])('one that cannot be done now says so (enough %s, waits %s)', (enough, waits) => {
-    expect(stands(enough, waits, NOT_SAID)).toBe('1 of 2 signed · cannot be done now');
+    expect(stands(enough, waits, NOT_SAID)).toBe('Needs 2 signatures, has 1 · cannot be done now');
   });
 
   it('one that can is said as a payment is', () => {
-    expect(stands(true, false, today())).toBe('1 of 2 signed · can be sent');
-    expect(stands(false, true, today())).toBe('1 of 2 signed · waits for you');
-    expect(stands(false, false, null)).toBe('1 of 2 signed');
+    expect(stands(true, false, today())).toBe('Needs 2 signatures, has 1 · can be sent');
+    expect(stands(false, true, today())).toBe('Needs 2 signatures, has 1 · waits for you');
+    expect(stands(false, false, null)).toBe('Needs 2 signatures, has 1');
   });
 });
 
@@ -275,7 +283,7 @@ describe('an ordinary payment, to the letter', () => {
       `Back to the shared wallet: ${amountWords(699n * EVR - evr.feeSats)}`,
       `Network fee: ${amountWords(evr.feeSats)}`,
       'Must sign: 2 of 3 members',
-      'Signed: 0 of 2',
+      'Signed: Needs 2 signatures, has 0',
     ]);
     const abc = paying(4n * ASSET_SATS, 'ABC');
     expect(lines(reviewRows(abc, undefined, null))).toEqual([

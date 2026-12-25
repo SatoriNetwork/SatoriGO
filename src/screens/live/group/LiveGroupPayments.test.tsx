@@ -170,14 +170,14 @@ describe('the payments', () => {
     await show();
     const row = within(t('live-grouppay-waiting')).getByTestId('live-grouppay-row');
     expect(row.textContent).toContain(`1 EVR to ${ends(payee)}`);
-    expect(row.textContent).toContain('1 of 2 signed · waits for you');
+    expect(row.textContent).toContain('Needs 2 signatures, has 1 · waits for you');
     expect(said()).not.toContain('No payment is waiting');
   });
 
   it('one I signed does not wait for me', async () => {
     await onRelay([A[0]]);
     await show();
-    expect(rows()[0].textContent).toContain('1 of 2 signed');
+    expect(rows()[0].textContent).toContain('Needs 2 signatures, has 1');
     expect(rows()[0].textContent).not.toContain('waits for you');
   });
 
@@ -185,14 +185,14 @@ describe('the payments', () => {
     const p = await proposal([B[0]]);
     relay.post({ ...p.record, rejectorPubkeys: [A[0].hex] });
     await show();
-    expect(rows()[0].textContent).toContain('1 of 2 signed');
+    expect(rows()[0].textContent).toContain('Needs 2 signatures, has 1');
     expect(rows()[0].textContent).not.toContain('waits for you');
   });
 
   it('one with enough signatures can be sent and does not wait for me', async () => {
     await onRelay([B[0], C[0]]);
     await show();
-    expect(rows()[0].textContent).toContain('2 of 2 signed · can be sent');
+    expect(rows()[0].textContent).toContain('Needs 2 signatures, has 2 · can be sent');
     expect(rows()[0].textContent).not.toContain('waits for you');
   });
 
@@ -263,7 +263,7 @@ describe('the payments', () => {
       `0.12345678 EVR to ${ends(payee)}`,
       `1,234 GOLD to ${ends(another)}`,
     ]);
-    expect(rows()[0].textContent).toContain('3 of 7 signed');
+    expect(rows()[0].textContent).toContain('Needs 7 signatures, has 3');
     expect(rows()[0].textContent).not.toContain('99');
   });
 });
@@ -500,7 +500,7 @@ describe('what was read here is not told again (the alerts)', () => {
     // The relays answer and the chain does not: the signature is heard, and the row stays as it last was.
     chain.down = true;
     await refreshed();
-    expect(rows()[0].textContent).toContain('1 of 2 signed');
+    expect(rows()[0].textContent).toContain('Needs 2 signatures, has 1');
     expect(await check()).toEqual([SIGNED]);
   });
 

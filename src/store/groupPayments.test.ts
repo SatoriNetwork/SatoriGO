@@ -561,7 +561,7 @@ describe('sending (rule 4)', () => {
     relay.post(p.record);
     await state().open(ref);
     arm();
-    expect(await state().send(p.record.id)).toMatchObject({ ok: false, message: expect.stringMatching(/^1 of 2 members/) });
+    expect(await state().send(p.record.id)).toMatchObject({ ok: false, message: expect.stringMatching(/^Needs 2 signatures, has 1\. /) });
     expect(broadcasts()).toEqual([]);
     expect(liveService().allowBroadcast).toBe(false);
   });

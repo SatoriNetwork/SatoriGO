@@ -215,9 +215,24 @@ describe('the page', () => {
     await show();
     const row = t('live-grouppay-open');
     expect(row.tagName).toBe('BUTTON');
-    expect(row.textContent).toContain('1 of 2 signed · waits for you');
+    expect(row.textContent).toContain('Needs 2 signatures, has 1 · waits for you');
     fireEvent.click(row);
-    expect(t('live-grouppay-one-stands').textContent).toBe('1 of 2 signed · waits for you');
+    expect(t('live-grouppay-one-stands').textContent).toBe('Needs 2 signatures, has 1 · waits for you');
+  });
+
+  it.each([
+    ['nobody has signed', [], 'Needs 1 signature, has 0 · waits for you', 'Needs 1 signature, has 0'],
+    ['the other member has', [B[0]], 'Needs 1 signature, has 1 · can be sent', 'Needs 1 signature, has 1: not you'],
+  ])('where one of two members must sign and %s, says so on the row and on the page', async (_, signers, stands, value) => {
+    const one = makeGroup(1, [A[0].hex, B[0].hex], NET);
+    chain.pay(one.script, 5n * EVR);
+    relay.post((await proposal(signers, {}, one)).record);
+    render(screenOf(one));
+    await loaded();
+    expect(t('live-grouppay-open').textContent).toContain(stands);
+    openRow();
+    expect(t('live-grouppay-one-stands').textContent).toBe(stands);
+    expect(rows().slice(-2)).toEqual(['Must sign1 of 2 members', `Signed${value}`]);
   });
 
   it('shows every line of the payment, and who has signed', async () => {
@@ -228,7 +243,7 @@ describe('the page', () => {
       expect.stringMatching(/^Back to the shared wallet[\d.]+ EVR$/),
       expect.stringMatching(/^Network fee0\.\d+ EVR$/),
       'Must sign2 of 3 members',
-      'Signed1 of 2: not you',
+      'SignedNeeds 2 signatures, has 1: not you',
     ]);
     expect(rows()[3]).toContain(`${Number(p.feeSats) / 1e8}`);
   });
@@ -302,7 +317,7 @@ describe('MONEY: what is shown is what is signed', () => {
       expect.stringMatching(/^Back to the shared wallet[\d.]+ EVR$/),
       expect.stringMatching(/^Network fee0\.\d+ EVR$/),
       'Must sign2 of 3 members',
-      'Signed2 of 2: not you',
+      'SignedNeeds 2 signatures, has 2: not you',
     ]);
     expect(t('live-channel-review').textContent).not.toContain(another);
   });
@@ -718,7 +733,7 @@ describe('what came of it', () => {
     expect(t('live-grouppay-signed-next').textContent).toBe('It can now be sent, on this shared wallet\'s page.');
     fireEvent.click(t('live-channel-done'));
     expect(q('live-grouppay-one')).toBeNull();
-    expect(t('live-grouppay-waiting').textContent).toContain('2 of 2 signed · can be sent');
+    expect(t('live-grouppay-waiting').textContent).toContain('Needs 2 signatures, has 2 · can be sent');
   });
 
   it('while it signs it says it is signing', async () => {
@@ -749,7 +764,7 @@ describe('what came of it', () => {
 
   // "A no does not stop it." is true of one that still waits, and of no other.
   it.each([
-    ['one that waits', 'Said no: you. A no does not stop it.', '1 of 2 signed', () => {}],
+    ['one that waits', 'Said no: you. A no does not stop it.', 'Needs 2 signatures, has 1', () => {}],
     ['one that was sent', 'Said no: you.', 'Sent', (p: Review) => void chain.accept(finalTransaction(signProposal(p, p.record, C[0].privateKey)).rawHex)],
     [
       'one that can no longer happen',
@@ -897,14 +912,14 @@ describe('one that makes or changes an asset', () => {
     'Arrives inThe shared wallet',
     expect.stringMatching(/^Back to the shared wallet[\d.]+ EVR$/),
     'Must sign2 of 3 members',
-    'Signed1 of 2: not you',
+    'SignedNeeds 2 signatures, has 1: not you',
   ];
 
   it('is titled by it on its row, its page and the page\'s name for a screen reader, and says nothing of whom it pays', async () => {
     await openAsked(NEW);
     expect(title()).toBe('Makes NEWCOIN');
     expect(screen.getByRole('dialog').getAttribute('aria-label')).toBe('Makes NEWCOIN');
-    expect(t('live-grouppay-open').textContent).toBe('Makes NEWCOIN1 of 2 signed · waits for you');
+    expect(t('live-grouppay-open').textContent).toBe('Makes NEWCOINNeeds 2 signatures, has 1 · waits for you');
   });
 
   it('one that only pays is as it was: titled "Payment", with no warning', async () => {
@@ -925,8 +940,8 @@ describe('one that makes or changes an asset', () => {
   });
 
   it.each([
-    ['sign', [B[0]], 'Once you sign, your signature cannot be taken back.', '1 of 2: not you'],
-    ['send', [B[0], C[0]], 'What is sent cannot be taken back.', '2 of 2: not you'],
+    ['sign', [B[0]], 'Once you sign, your signature cannot be taken back.', 'Needs 2 signatures, has 1: not you'],
+    ['send', [B[0], C[0]], 'What is sent cannot be taken back.', 'Needs 2 signatures, has 2: not you'],
   ] as const)('MONEY: the review to %s has those lines and that tick, and what the chain says now', async (which, signers, final, signed) => {
     await openAsked(MORE, [...signers]);
     const of = (now: string, after: string) => [...ofMore(now, after).slice(0, -1), `Signed${signed}`];
@@ -967,7 +982,7 @@ describe('one that makes or changes an asset', () => {
   ] as const)('MONEY: one that cannot be done now says why over its lines, has no Sign and no Send, and is asked about again (%i signed)', async (signed, signers, after) => {
     take();
     await openAsked(NEW, [...signers]);
-    expect(t('live-grouppay-one-stands').textContent).toBe(`${signed} of 2 signed · cannot be done now`);
+    expect(t('live-grouppay-one-stands').textContent).toBe(`Needs 2 signatures, has ${signed} · cannot be done now`);
     expect(t('live-grouppay-one-why').textContent).toBe(`${TAKEN}Check again`);
     expect(t('live-grouppay-one-why').compareDocumentPosition(t('live-grouppay-one-rows')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(buttons()).toEqual([]);

@@ -374,7 +374,7 @@ describe('the signature', () => {
     fireEvent.click(t('live-channel-done'));
     expect(screen.queryByRole('dialog')).toBeNull();
     const rows = within(t('live-grouppay-waiting')).getAllByTestId('live-grouppay-row');
-    expect(rows.map((row) => row.textContent)).toEqual([`${named}1 of 2 signed`]);
+    expect(rows.map((row) => row.textContent)).toEqual([`${named}Needs 2 signatures, has 1`]);
   });
 
   const lines = () => [...t('live-channel-review').querySelectorAll('.summary-table .sum-row')].map((e) => e.textContent);

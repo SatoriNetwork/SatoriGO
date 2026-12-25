@@ -622,7 +622,7 @@ describe('after it is signed', () => {
     expect(signedSaid()).not.toMatch(/was sent|paid|on its way/i);
     fireEvent.click(t('live-channel-done'));
     expect(q('live-grouppay-signed')).toBeNull();
-    expect(t('live-grouppay-waiting').textContent).toContain('1 of 2 signed');
+    expect(t('live-grouppay-waiting').textContent).toContain('Needs 2 signatures, has 1');
   });
 
   it('two more, where three must sign', async () => {

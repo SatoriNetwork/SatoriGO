@@ -7,6 +7,7 @@ import { figure } from '../../../services/chain/amounts';
 import { ipfsText } from '../../../services/chain/assetIssue';
 import type { Review } from '../../../services/chain/multisig';
 import type { ReadIssue } from '../../../services/chain/multisigIssue';
+import { signedWords } from '../../../services/signedWords';
 import type { GroupAsset, GroupPayment } from '../../../store/groupPayments';
 import { assetName, assetRows, lockSentence } from '../assetRows';
 import type { ReviewRow } from '../channelParts';
@@ -31,7 +32,7 @@ export function standsWords({ state, review, waits, asset }: GroupPayment): stri
   if (!review) return null;
   // Why it cannot is said on its page (GroupAsset `whyNot`).
   const next = asset?.whyNot ? ' · cannot be done now' : review.enough ? ' · can be sent' : waits ? ' · waits for you' : '';
-  return `${review.signers.length} of ${review.group.threshold} signed${next}`;
+  return `${signedWords(review.group.threshold, review.signers.length)}${next}`;
 }
 
 const coinIds = (review: Review) => review.inputs.map((c) => `${c.txid}:${c.vout}`);
@@ -48,8 +49,8 @@ export function rivalWords({ id, state, review }: GroupPayment, payments: readon
 /** What leaves the shared wallet. */
 const paidBy = (review: Review) => review.outputs.filter((o) => !o.change);
 
-function signedWords({ signers, group }: Review, mine: readonly string[]): string {
-  const count = `${signers.length} of ${group.threshold}`;
+function whoSigned({ signers, group }: Review, mine: readonly string[]): string {
+  const count = signedWords(group.threshold, signers.length);
   if (!signers.length) return count;
   const others = signers.filter((key) => !mine.includes(key)).length;
   if (others === signers.length) return `${count}: not you`;
@@ -98,7 +99,7 @@ export function reviewRows(review: Review, mine?: readonly string[], asset?: Gro
   return [
     ...(issue ? issueRows(review, issue, asset) : paymentRows(review)),
     { id: 'must-sign', name: 'Must sign', value: `${group.threshold} of ${group.pubkeys.length} members` },
-    ...(mine ? [{ id: 'signed', name: 'Signed', value: signedWords(review, mine) }] : []),
+    ...(mine ? [{ id: 'signed', name: 'Signed', value: whoSigned(review, mine) }] : []),
   ];
 }
 

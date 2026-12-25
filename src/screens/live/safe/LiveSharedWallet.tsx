@@ -16,6 +16,7 @@ import { formatAmount, parseAmount } from '../../../services/chain/amounts';
 import { paysZeroAddress, safeSignable } from '../../../services/chain/safeSignable';
 import { displaySymbol } from '../../../services/displaySymbol';
 import { assessRecipient } from '../../../services/recipientRisk';
+import { signedWords } from '../../../services/signedWords';
 import { useLiveStore, walletsOnChain } from '../../../store/liveStore';
 import {
   isSafeOwner,
@@ -199,9 +200,6 @@ function sentWords(sent: SafeSent, what: string): { tone: 'info' | 'warning' | '
       return { tone: 'warning', text: 'It was confirmed, but the shared wallet did not say what happened. Check what it holds before paying again.' };
   }
 }
-
-/** Never "1 of 1 signed": over a list of owners a total reads as how many of them there are. */
-const signedWords = (needs: number, has: number) => `Needs ${needs} signature${needs > 1 ? 's' : ''}, has ${has}`;
 
 /** What Sign does to a payment and what is still to come. */
 const signingWords = (needs: number) =>

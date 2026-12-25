@@ -60,6 +60,7 @@ import { eachAtOnce } from '../services/eachAtOnce';
 import { readMagicRecords } from '../services/magicRecords';
 import { NostrError } from '../services/nostr/errors';
 import { fits, proposalsFor, publishProposal } from '../services/nostr/groupRelay';
+import { signedWords } from '../services/signedWords';
 import { NEVER_PAY_INTO, NO_WALLET, publicKeysOf, useGroupList, walletAccess, type GroupAccess, type GroupBalance } from './groupList';
 import { liveService } from './liveStore';
 import { CHANGED, changeStoredRows, FOLLOW_EVERY_MS, FOLLOW_FOR_MS, messageOf, UNREAD, writeQueue } from './writeAndFollow';
@@ -1010,7 +1011,7 @@ export const useGroupPayments = create<GroupPaymentsState>((set, get) => {
         if (!sameWallet(now)) return refused(CHANGED, true);
         const { review } = row;
         if (!review.enough) {
-          return refused(`${review.signers.length} of ${review.group.threshold} members have signed. More have to sign before it can be sent.`);
+          return refused(`${signedWords(review.group.threshold, review.signers.length)}. More have to sign before it can be sent.`);
         }
         const { rawHex, txid } = finalTransaction(review);
         let sent: Sent;
