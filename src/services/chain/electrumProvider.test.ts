@@ -1000,7 +1000,7 @@ describe('ElectrumWalletDataProvider', () => {
       expect(balances[0].amountBase).toBe(150000000n);
     });
 
-    it('setNetwork retargets a shared provider from EVR to RVN', async () => {
+    it('a provider made for Ravencoin names the coin RVN, one made for no chain EVR', async () => {
       const utxos = [{ tx_hash: 'a', tx_pos: 0, height: 100, asset: null, value: 100000000 }];
       const handler: RequestHandler = (method) => {
         if (method === ELECTRUM_METHODS.listUnspent) return utxos;
@@ -1008,12 +1008,11 @@ describe('ElectrumWalletDataProvider', () => {
       };
       const client = makeFakeClient(handler);
       await client.connect();
-      const provider = new ElectrumWalletDataProvider(client); // defaults to Evrmore
-      const evr = await provider.getAllAssetBalances(OUR_ADDRESS);
+      const evr = await new ElectrumWalletDataProvider(client).getAllAssetBalances(OUR_ADDRESS); // defaults to Evrmore
       expect(evr[0].name).toBe('EVR');
 
-      provider.setNetwork(RAVENCOIN_MAINNET);
-      const rvn = await provider.getAllAssetBalances(OUR_ADDRESS);
+      const ravencoin = new ElectrumWalletDataProvider(client, { network: RAVENCOIN_MAINNET });
+      const rvn = await ravencoin.getAllAssetBalances(OUR_ADDRESS);
       expect(rvn[0].name).toBe('RVN');
     });
   });
@@ -1193,24 +1192,17 @@ describe('ElectrumWalletDataProvider', () => {
       expect(calls.some((c) => c.method.startsWith('blockchain.asset.'))).toBe(false);
     });
 
-    it('setNetwork onto a plain chain drops the asset dialect, and back onto Evrmore restores it', async () => {
+    it('a plain chain\'s provider has no asset dialect, Evrmore\'s has', async () => {
       const { client, calls } = makeRecordingClient((method) => {
         if (method === ELECTRUM_METHODS.listUnspent) return [];
         throw new Error(`unexpected method: ${method}`);
       });
       await client.connect();
-      const provider = new ElectrumWalletDataProvider(client); // defaults to Evrmore
-
-      await provider.getAllAssetBalances(OUR_ADDRESS);
+      await new ElectrumWalletDataProvider(client, { network: EVRMORE_MAINNET }).getAllAssetBalances(OUR_ADDRESS);
       expect(calls[0].params[1]).toBe(true); // asset dialect
 
-      provider.setNetwork(BITCOINGOLD_MAINNET);
-      await provider.getAllAssetBalances(BTGS_ADDRESS);
+      await new ElectrumWalletDataProvider(client, { network: BITCOINGOLD_MAINNET }).getAllAssetBalances(BTGS_ADDRESS);
       expect(calls[1].params).toHaveLength(1); // plain form
-
-      provider.setNetwork(EVRMORE_MAINNET);
-      await provider.getAllAssetBalances(OUR_ADDRESS);
-      expect(calls[2].params[1]).toBe(true); // asset dialect again
     });
   });
 

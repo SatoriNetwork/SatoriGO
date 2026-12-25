@@ -415,9 +415,8 @@ export interface ElectrumProviderOptions {
 export class ElectrumWalletDataProvider implements WalletDataProvider {
   private readonly client: ElectrumClient;
   private readonly networkId: NetworkId;
-  /** Active chain params. Mutable via setNetwork() so a single shared provider
-   *  follows the active wallet's chain (the live service retargets it on switch). */
-  private net: EvrmoreNetwork;
+  /** The chain's params. One chain for the provider's life: what it has read is that chain's. */
+  private readonly net: EvrmoreNetwork;
 
   private readonly prices: Partial<Record<AssetId, { priceUsd: number; change24hPct: number }>>;
 
@@ -492,11 +491,6 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       normalized === 'RVN' ||
       normalized === this.nativeName.toUpperCase()
     );
-  }
-
-  /** Retarget the active chain (Evrmore vs Ravencoin) for a shared provider. */
-  setNetwork(net: EvrmoreNetwork): void {
-    this.net = net;
   }
 
   // Cache the server version string from the handshake (if available).

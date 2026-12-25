@@ -114,6 +114,7 @@ import {
   electrumListUnspent,
 } from './electrumClient';
 import { ElectrumWalletDataProvider, hasHistory } from './electrumProvider';
+import { clientWhile } from './clientWhile';
 import { walkGap, type GapWalkResult } from './gapWalk';
 import { walkWatched, type WatchedAddresses, type WordsChains } from './watchedAddresses';
 import { phoneLockPassed } from '../phoneLock';
@@ -1336,11 +1337,18 @@ export class LiveWalletService implements WalletEngine {
     private readonly options?: { broadcastPollDelaysMs?: number[]; storage?: KeyValueStorage },
   ) {
     this.client = client;
-    this.provider = new ElectrumWalletDataProvider(client, {
-      networkId: 'mainnet',
-      network: EVRMORE_MAINNET,
-    });
+    this.provider = this.newProvider();
     this.broadcastPollDelaysMs = options?.broadcastPollDelaysMs ?? DEFAULT_BROADCAST_POLL_DELAYS_MS;
+  }
+
+  /** The watch-only provider of the chain the wallet is on, and of no other: what it has read stays with it, and
+   *  once it is replaced it asks nothing. */
+  private newProvider(): ElectrumWalletDataProvider {
+    const made: ElectrumWalletDataProvider = new ElectrumWalletDataProvider(
+      clientWhile(this.client, () => this.provider === made),
+      { networkId: 'mainnet', network: this.net },
+    );
+    return made;
   }
 
   // --- multi-wallet store -------------------------------------------------
@@ -1788,18 +1796,18 @@ export class LiveWalletService implements WalletEngine {
    *  LiveNetworkId that network() reports). Every place that activates a wallet
    *  routes through here so the active chain follows the wallet.
    *
-   *  Also retargets the shared Electrum client's server pool and the watch-only
-   *  provider's native ticker/name at the active chain. When the chain actually
-   *  CHANGES we drop the current connection so the next request reconnects against
+   *  Also retargets the shared Electrum client's server pool. When the chain
+   *  actually CHANGES the watch-only provider is replaced by the new chain's, and
+   *  we drop the current connection so the next request reconnects against
    *  the new chain's pool (Evrmore and Ravencoin are different hosts with the same
    *  asset dialect; a stale socket must never serve the other chain's reads). */
   private setActiveNetwork(network: LiveNetworkId): void {
     const changed = this.activeNetworkId !== network;
     this.activeNetworkId = network;
     this.net = this.netFor(network);
-    this.provider.setNetwork(this.net);
     this.client.setPoolChain?.(network);
     if (changed) {
+      this.provider = this.newProvider();
       try {
         this.client.close();
       } catch {

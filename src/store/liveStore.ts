@@ -3020,12 +3020,13 @@ const SILENT_REFRESH_STALE_MS = 60_000;
 // for the cleanup: after lock -> unlock of the SAME wallet, a late-finishing old
 // run must not clear the marker owned by the newer run, or a third concurrent
 // sync could start against the same address.
-let txSyncRun: { address: string } | null = null;
+let txSyncRun: { address: string; reader: TransactionCacheProvider } | null = null;
 
-// Which address flipped `syncing` to 'initial'. A late-finishing refresh for a
-// PREVIOUS wallet must never clear (or leave stuck) the banner of the wallet
-// that is now active, so clearing is guarded by this module-level marker.
-let initialSyncAddress: string | null = null;
+// Which wallet on which chain (its provider) flipped `syncing` to 'initial'. A
+// late-finishing refresh for a PREVIOUS wallet or chain must never clear (or
+// leave stuck) the banner of the one now active, so clearing is guarded by this
+// module-level marker. The address alone cannot say: two chains can share it.
+let initialSync: { address: string; reader: TransactionCacheProvider } | null = null;
 
 /** The EVM chain the ACTIVE EVM account is showing, from state (pure), or null
  *  for a UTXO wallet / a build without the engine. */
@@ -5577,6 +5578,13 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // The cache is keyed per chain, so read it once here rather than at each use:
     // a chain switch mid-refresh must not mix one chain's key with another's.
     const chainId = activeChainId();
+    // A sync belongs to the chain it began on. Its provider is that chain's alone, taken here before the first
+    // wait, and once the chain has changed nothing of it is drawn.
+    const provider = dynProvider();
+    const reader = cacheProvider();
+    // Beside stillCurrent: a chain left and come back to reads the same by name, but its provider is new and a run
+    // begun before the move can ask nothing. Only this Electrum path reads a provider; an EVM account's does not.
+    const stillThis = () => get().address === address && cacheProvider() === reader;
 
     // Fast path: when we have no transactions on screen yet (first load, or right
     // after a wallet switch/unlock), show the persisted caches INSTANTLY so the
@@ -5588,7 +5596,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           addrs.map((a) => getCachedTransactions(chainId, a)),
         );
         cached = mergeTransactions(cachedLists, nativeTickerFor(chainId));
-        if (cached.length > 0 && get().address === address) {
+        if (cached.length > 0 && stillThis()) {
           // A just-sent tx the network has not reported yet must survive the
           // cache render, or a send would blink out of Activity on the next tick.
           // The badge counts SERVER activity only: your own send is not news.
@@ -5605,7 +5613,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // can take a while for wallets with history. Surface a non-blocking
       // 'initial' sync banner until this refresh completes.
       if (!silent && cached.length === 0 && get().phase === 'ready' && get().syncing === 'idle') {
-        initialSyncAddress = address;
+        initialSync = { address, reader };
         set({ syncing: 'initial' });
       }
     }
@@ -5614,13 +5622,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // late-finishing refresh of a previous wallet must not clear (or race) the
     // banner of the wallet that is active now.
     const clearInitial = () => {
-      if (get().syncing === 'initial' && initialSyncAddress === address) {
-        initialSyncAddress = null;
+      if (get().syncing === 'initial' && initialSync?.address === address && initialSync.reader === reader) {
+        initialSync = null;
         set({ syncing: 'idle' });
       }
     };
-
-    const provider = dynProvider();
 
     // BALANCE-FIRST: await ONLY the cheap network status + per-address balances
     // (one listunspent each), then commit them immediately so the balance shows
@@ -5634,9 +5640,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         Promise.all(addrs.map((a) => provider.getAllAssetBalances(a))).then(mergeAssetBalances),
       ]);
 
-      // A wallet switch (address change) mid-flight must not clobber the new
-      // wallet's state with the previous wallet's stale results.
-      if (get().address !== address) {
+      // A wallet or chain switch mid-flight must not clobber the new one's state
+      // with the previous one's stale results.
+      if (!stillThis()) {
         clearInitial();
         return;
       }
@@ -5670,15 +5676,15 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // per wallet at a time: an overlapping tick (auto-refresh or manual) for the
     // SAME wallet is skipped — the already-running sync will finish and update
     // txs + clear the banner. A different wallet (switch) is allowed to start.
-    if (txSyncRun?.address === address) return;
-    const run = { address };
+    if (txSyncRun?.address === address && txSyncRun.reader === reader) return;
+    const run = { address, reader };
     txSyncRun = run;
     set({ historyLoading: true });
 
     // Per-address classification progress, summed for a single overall bar.
     const progressByAddr = new Map<string, { done: number; total: number }>();
     const reportProgress = () => {
-      if (get().address !== address) return;
+      if (!stillThis()) return;
       let done = 0;
       let total = 0;
       for (const p of progressByAddr.values()) {
@@ -5709,7 +5715,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
             refreshTransactionCache(
               chainId,
               a,
-              cacheProvider(),
+              reader,
               (done, total) => {
                 progressByAddr.set(a, { done, total });
                 reportProgress();
@@ -5718,8 +5724,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
             ),
           ),
         );
-        // Discard stale results if the active wallet changed while we classified.
-        if (get().address !== address) return;
+        // Discard stale results if the wallet or chain changed while we classified.
+        if (!stillThis()) return;
         const nextTxs = mergeTransactions(lists, nativeTickerFor(chainId));
         // Rows may be missing. A wallet that is offline says so already; an
         // online one is told that Activity is incomplete.
@@ -5746,16 +5752,14 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           // while offline proves nothing, so the existing warning stands.
           ...(issue ? { historyIssue: issue } : failure ? {} : { historyIssue: null }),
         });
-        clearInitial();
       } catch {
         // A tx-sync failure must NOT flip the wallet offline or wipe cached txs:
         // keep whatever is on screen and retry on the next tick. Just clear the
-        // transient progress + first-sync banner so the UI doesn't hang on them.
-        if (get().address === address) {
-          set({ syncProgress: null });
-          clearInitial();
-        }
+        // transient progress so the UI doesn't hang on it.
+        if (get().address === address) set({ syncProgress: null });
       } finally {
+        // However it ended, and whether or not it drew: the banner this wallet on this chain raised comes down.
+        clearInitial();
         // Only clear the marker if it still points at THIS run (a wallet switch
         // or lock/unlock cycle may have started a newer sync that now owns it).
         if (txSyncRun === run) {
