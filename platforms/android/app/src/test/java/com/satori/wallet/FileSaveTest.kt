@@ -183,7 +183,7 @@ class FileSaveTest {
     @Test
     fun theTypeFollowsTheName() {
         assertEquals("application/json", FileSave.mimeType("satori-backup.JSON"))
-        assertEquals("text/csv", FileSave.mimeType("transactions.csv"))
+        assertEquals("text/comma-separated-values", FileSave.mimeType("transactions.csv"))
         assertEquals("text/plain", FileSave.mimeType("notes"))
     }
 }

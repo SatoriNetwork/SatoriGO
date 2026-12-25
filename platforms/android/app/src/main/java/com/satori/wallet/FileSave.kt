@@ -58,7 +58,9 @@ object FileSave {
 
     fun mimeType(fileName: String): String = when (fileName.substringAfterLast('.', "").lowercase()) {
         "json" -> "application/json"
-        "csv" -> "text/csv"
+        // Android's own name for it, not "text/csv": asked that, the save dialog greys out the .csv
+        // files already there, and none can be picked to replace.
+        "csv" -> "text/comma-separated-values"
         else -> "text/plain"
     }
 }
