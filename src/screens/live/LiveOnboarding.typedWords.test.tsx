@@ -152,6 +152,17 @@ describe('a list pasted into the 25-word Monero box', () => {
     expect(sent).not.toHaveBeenCalled();
   });
 
+  // A label pasted with the phrase, a slip in a part of it: the word is the mistake to name, whatever the count.
+  it.each([
+    ['a label pasted with the 25', ['mnemonic:', ...words], 'mnemonic:'],
+    ['a misspelt word in a short paste', ['abvey', ...words.slice(0, 12)], 'abvey'],
+  ])('names a word that is none of Monero\'s before it counts the words: %s', (_, typed, wrong) => {
+    const { sent, hint } = sendMonero(typed.join(' '));
+    expect(hint).toBe(`${typed.length} of 25 words.`);
+    expect(byId('live-xmr-import-words-error').textContent).toBe(`"${wrong}" is not a recovery word. Check its spelling.`);
+    expect(sent).not.toHaveBeenCalled();
+  });
+
   // A comma list is read as on the phrase box, numbered or not.
   it('with commas and no numbers is read as the words it holds', async () => {
     const { sent, hint } = sendMonero(words.join(','));

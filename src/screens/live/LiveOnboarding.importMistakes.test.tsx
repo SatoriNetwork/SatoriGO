@@ -90,6 +90,8 @@ describe('words copied with commas or as a numbered list', () => {
   it.each([
     ['commas', words.join(',')],
     ['commas and spaces', words.join(', ')],
+    ['semicolons', words.join('; ')],
+    ['"1." with a comma after each word', words.map((w, i) => `${i + 1}. ${w}`).join(', ')],
     ['"1." on each line', words.map((w, i) => `${i + 1}. ${w}`).join('\n')],
     ['"1)" with no space after', words.map((w, i) => `${i + 1})${w}`).join(' ')],
     ['bare numbers', words.map((w, i) => `${i + 1} ${w}`).join('\n')],
@@ -116,6 +118,7 @@ describe('words copied with commas or as a numbered list', () => {
     ['"[1]"', each((w, i) => `[${i + 1}] ${w}`)],
     ['"1 -"', each((w, i) => `${i + 1} - ${w}`)],
     ['"1-"', each((w, i) => `${i + 1}- ${w}`)],
+    ['"(1)" with no space after', each((w, i) => `(${i + 1})${w}`)],
     ['"(1)" in two columns', [1, 7, 2, 8, 3, 9, 4, 10, 5, 11, 6, 12].map((n) => `(${n}) ${words[n - 1]}`).join('\n')],
   ])('are read whatever stands around each number: %s', async (_, typed) => {
     send(typed);
