@@ -12,6 +12,21 @@ const tag = (chain: string) => ` (${chain})`;
 /** The words' wallet on another chain is named after them: "<name> (<chain>)". */
 export const siblingName = (name: string, chain: string) => name + tag(chain);
 
+/** What siblingName is given on each family but the coins', whose chains go by their own names. */
+const FAMILY_CHAINS: Record<Exclude<WalletFamily, 'utxo'>, string> = {
+  evm: 'EVM', // one for every EVM chain
+  monero: 'Monero',
+  zcash: 'Zcash',
+  substrate: 'Bittensor',
+  neb: 'NEB',
+};
+
+/** What siblingName is given for a wallet on `w`'s network. */
+export function siblingChain(w: { network: string; family?: WalletFamily }): string {
+  const family = walletFamily(w);
+  return family === 'utxo' ? networkFor(w.network as ChainId).displayName : FAMILY_CHAINS[family];
+}
+
 /** `name` with that tag off again, for the first of `chains` it ends in (any
  *  case). A name that is nothing but the tag keeps it. */
 export function withoutChainTag(name: string, chains: readonly string[]): string {
@@ -27,11 +42,7 @@ export function withoutChainTag(name: string, chains: readonly string[]): string
 /** Every chain a sibling is named after. */
 const SIBLING_CHAINS = [
   ...(Object.keys(CHAIN_FEE_POLICIES) as ChainId[]).map((id) => networkFor(id).displayName),
-  'EVM',
-  'Monero',
-  'Zcash',
-  'Bittensor',
-  'NEB',
+  ...Object.values(FAMILY_CHAINS),
 ];
 
 /** The name of a wallet the person gave none: `named(n)` for the number `n` its count gives, or for the
@@ -120,4 +131,16 @@ export function sameSecretByAddress(a: Addressed, b: Addressed): boolean | null 
   if (a.kind !== b.kind) return false;
   const [one, other] = [secretOf(a), secretOf(b)];
   return one && other && one.at === other.at ? one.key === other.key : null;
+}
+
+/** Whether `a` and `b` are of the same words, or of the same single key. Never by their names: two
+ *  sets of words can be called alike. Their marks decide where both have one (WalletSummary.seedId);
+ *  else their addresses where those can tell (sameSecretByAddress); else one seed group, which is an
+ *  address of the words (a sibling and its source, the accounts of one seed). */
+export function sameSeed(
+  a: Addressed & { seedId?: string; seedGroup?: string },
+  b: Addressed & { seedId?: string; seedGroup?: string },
+): boolean {
+  if (a.seedId && b.seedId) return a.seedId === b.seedId;
+  return sameSecretByAddress(a, b) ?? (!!a.seedGroup && a.seedGroup === b.seedGroup);
 }

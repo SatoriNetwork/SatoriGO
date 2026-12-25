@@ -57,7 +57,7 @@ import {
 import { signMessageWithKey } from './message';
 import { StoreWriteFailedError, isStoreWriteFailed } from './storeWrite';
 import { evrmoreAddressesOfWords, type SatoriEvrKeys } from './satoriEvrKeys';
-import { defaultName, siblingName } from './siblings';
+import { defaultName, sameSeed, siblingChain, siblingName } from './siblings';
 import { verifyInputAmounts, parseTx } from './verifyUtxo';
 import { assetOnChain, planIssue, type AssetOnChain, type IssuePlan, type IssueRequest } from './assetIssuePlan';
 import {
@@ -3729,13 +3729,21 @@ export class LiveWalletService implements WalletEngine {
     this.activeKind = switched.entry.kind ?? 'seed';
   }
 
-  /** Rename a wallet (empty/whitespace names are ignored, keeping the old name). */
+  /** Rename a wallet (empty/whitespace names are ignored, keeping the old name).
+   *  A wallet of the same words or key on another network that is named from the
+   *  old name (siblingName) is renamed with it, in the same write. */
   async renameWallet(id: string, name: string): Promise<void> {
     await this.updateStore((store) => {
       const entry = store.wallets.find((w) => w.id === id);
       if (!entry) throw new Error('unknown-wallet');
       const next = name.trim();
-      if (next) entry.name = next;
+      if (!next) return;
+      const of = this.summaryOf(entry);
+      for (const w of store.wallets) {
+        const chain = siblingChain(w);
+        if (w.name === siblingName(entry.name, chain) && sameSeed(of, this.summaryOf(w))) w.name = siblingName(next, chain);
+      }
+      entry.name = next;
     });
   }
 

@@ -38,7 +38,7 @@ import {
   type NotificationItem,
 } from '../services/notifications';
 import { isValidAddress } from '../services/chain/keys';
-import { sameSecretByAddress, siblingName, withoutChainTag } from '../services/chain/siblings';
+import { sameSecretByAddress, sameSeed, siblingName, withoutChainTag } from '../services/chain/siblings';
 import {
   feePolicyFor,
   isNewChain,
@@ -751,14 +751,7 @@ export function contactsForChain<T extends { address: string }>(
   return addressBook.filter((c) => isValidContactAddress(c.address, chainId, moneroValid));
 }
 
-/** Whether `a` and `b` are of the same words, or of the same single key. Never by their names: two
- *  sets of words can be called alike. Their marks decide where both have one (WalletSummary.seedId);
- *  else their addresses where those can tell (sameSecretByAddress); else one seed group, which is an
- *  address of the words (a sibling and its source, the accounts of one seed). */
-export function sameSeed(a: WalletSummary, b: WalletSummary): boolean {
-  if (a.seedId && b.seedId) return a.seedId === b.seedId;
-  return sameSecretByAddress(a, b) ?? (!!a.seedGroup && a.seedGroup === b.seedGroup);
-}
+export { sameSeed };
 
 /** `of`'s own among `candidates`, or undefined: the first of the same words or key (sameSeed). A single
  *  key's other form has its mark and is not its own: it pays to another address. */
