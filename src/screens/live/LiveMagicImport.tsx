@@ -90,16 +90,25 @@ const NO_RAVENCOIN = `Its ${RAVENCOIN_MAINNET.displayName} wallet could not be m
 /** Of a wallet the move cannot open, so never "Checked". */
 const OWN_PASSWORD = 'Already here, under the password you gave it.';
 
+/** The name of the row of words whose first key this single key is, once that row is in. The move makes such
+ *  a key no wallet of its own beside the words', so its row is where a person learns which wallet has it. */
+function heldIn(item: MagicItem, items: MagicItem[], results: Record<string, MagicResult>): string | undefined {
+  if (item.kind !== 'wif') return undefined;
+  return items.find((w) => w.kind === 'words' && w.address === item.address && isIn(results[w.key]))?.name;
+}
+
 /** What a row says of its wallet. */
-function rowText(result: MagicResult | undefined): string {
+function rowText(result: MagicResult | undefined, inside?: string): string {
+  const where = inside === undefined ? '' : ` Its key is in “${inside}”.`;
   switch (result) {
     case undefined:
       return 'Checking…';
     case 'moved':
-    case 'already':
       return 'Checked';
+    case 'already':
+      return where ? `Checked.${where}` : 'Checked';
     case 'half':
-      return `Checked. ${NO_RAVENCOIN}`;
+      return `Checked.${where} ${NO_RAVENCOIN}`;
     case 'own':
       return OWN_PASSWORD;
     case 'own-half':
@@ -170,10 +179,10 @@ function working(items: MagicItem[], results: Record<string, MagicResult>): stri
 }
 
 /** A key of the old version: its name and address, and what became of it where something is to be said. */
-function Row({ item, result, bare = false }: { item: MagicItem; result?: MagicResult; bare?: boolean }) {
+function Row({ item, result, inside, bare = false }: { item: MagicItem; result?: MagicResult; inside?: string; bare?: boolean }) {
   return (
-    <div className="card" data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0 }}>
-      <strong style={{ overflowWrap: 'anywhere' }}>{item.name}</strong>
+    <div className="card" data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0, overflowWrap: 'anywhere' }}>
+      <strong>{item.name}</strong>
       {item.address && (
         <div className="mono text-dim" style={{ wordBreak: 'break-all' }}>
           {item.address}
@@ -181,10 +190,10 @@ function Row({ item, result, bare = false }: { item: MagicItem; result?: MagicRe
       )}
       {bare ? null : result === 'not-moved' || isHalf(result) ? (
         <div className="banner warning" style={{ marginTop: 6 }}>
-          {rowText(result)}
+          {rowText(result, inside)}
         </div>
       ) : (
-        <div className="text-dim">{rowText(result)}</div>
+        <div className="text-dim">{rowText(result, inside)}</div>
       )}
     </div>
   );
@@ -482,7 +491,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                   </div>
                 )}
                 {view.items.map((item) => (
-                  <Row key={item.key} item={item} result={view.results[item.key]} />
+                  <Row key={item.key} item={item} result={view.results[item.key]} inside={heldIn(item, view.items, view.results)} />
                 ))}
                 {view.finished && (
                   <>

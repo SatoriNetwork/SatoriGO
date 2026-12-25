@@ -554,6 +554,44 @@ describe('a Ravencoin wallet that could not be made is made at a later open', ()
     expect((await open(keys, service)).seen).toBe('found');
     expect(wallets.map((w) => w.address)).toEqual([ADDRESSES[LETTER], await onRavencoin(LETTER)]);
   });
+
+  describe("a single key that is the first key of a wallet of words says which wallet it is in", () => {
+    const firstKeyOf = async (words: string) => deriveAddress(await mnemonicToSeed(words), EVRMORE_MAINNET, 0, 0, 0).wif;
+
+    it('at the first look and at a later one, naming that wallet; a key at an address of its own says "Checked" and no more', async () => {
+      const values = {
+        mnemonics: JSON.stringify([LEGAL, LETTER]),
+        wifs: JSON.stringify([await firstKeyOf(LETTER), WIF_KEY]),
+        walletNames: JSON.stringify({ [LETTER]: 'Savings' }),
+      };
+      // Something unreadable at first, so the next open has news and shows its rows.
+      const keys = keysAnswering(found([], { values, unreadable: ['channels'] }), found([], { values }));
+      const rows = ['Checked', 'Checked', 'Checked. Its key is in “Savings”.', 'Checked'];
+      expect((await openReal(keys)).rows).toEqual(rows);
+      expect((await openReal(keys)).rows).toEqual(rows);
+    }, 180_000);
+
+    it('also while its Ravencoin wallet is owed, and once that is made', async () => {
+      const disk = new Filling();
+      setStorageForTests(disk);
+      const keys = keysAnswering(found([], { values: { mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([await firstKeyOf(LETTER)]) } }));
+      disk.noRavencoin = true;
+      expect((await openReal(keys)).rows).toEqual([`Checked. ${NO_RAVENCOIN}`, `Checked. Its key is in “Wallet 1”. ${NO_RAVENCOIN}`]);
+      disk.noRavencoin = false;
+      expect((await openReal(keys)).rows).toEqual(['Checked', 'Checked. Its key is in “Wallet 1”.']);
+    }, 180_000);
+
+    it('but not while that wallet is not in', async () => {
+      const disk = new Filling();
+      setStorageForTests(disk);
+      const key = await firstKeyOf(LETTER);
+      // Typed in by hand on both chains, then no room for the words.
+      for (const network of ['mainnet', 'ravencoin-mainnet'] as const) await new LiveWalletService(offline()).importPrivateKey(key, '', network);
+      disk.room = 2;
+      const keys = keysAnswering(found([], { values: { mnemonics: JSON.stringify([LETTER]), wifs: JSON.stringify([key]) } }));
+      expect((await openReal(keys)).rows).toEqual(['Not moved. It is still on your phone.', 'Checked']);
+    }, 180_000);
+  });
 });
 
 describe('a wallet the person typed in themselves, under a password of its own', () => {
