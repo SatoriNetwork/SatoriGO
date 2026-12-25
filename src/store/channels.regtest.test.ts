@@ -300,11 +300,11 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     expect((await B.channel(address)).paid).toEqual(money(EVR));
 
     await Promise.all([net.one.down(), net.two.down()]);
-    expect(await A.pay(address, money(2n * EVR))).toEqual({ ok: true, published: false, note: expect.stringMatching(/kept on this phone, but the relays did not answer/) });
+    expect(await A.pay(address, money(2n * EVR))).toEqual({ ok: true, published: false, note: expect.stringMatching(/kept on this phone, but sending it got no answer/) });
     const waits = await signedOn(payer, A);
     A = await start(payer);
     expect(await A.channel(address)).toMatchObject({ paid: money(3n * EVR), unpublished: true });
-    expect((await B.look()).relayNote).toMatch(/relays did not answer/);
+    expect((await B.look()).relayNote).toMatch(/could not check for new payments/);
     expect((await B.channel(address)).paid).toEqual(money(EVR));
 
     await Promise.all([net.one.up(), net.two.up()]);
@@ -511,7 +511,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
 
     const drawn = () => timed(() => B.store.quoteClaim(address));
     const [alone, aloneIn] = await drawn();
-    expect(alone).toMatchObject({ ok: true, draft: { paid: money(EVR), note: expect.stringMatching(/^Not every relay answered, so a larger payment to you may not show here/) } });
+    expect(alone).toMatchObject({ ok: true, draft: { paid: money(EVR), note: expect.stringMatching(/^Not everything could be checked, so a larger payment to you may not show here/) } });
     await net.two.up();
     expect([await heldBy(RELAYS[0], B), await heldBy(RELAYS[1], B)]).toEqual([[smaller], [larger]]);
     const [both, bothIn] = await drawn();
@@ -663,7 +663,7 @@ describe.skipIf(CLI.length === 0 || RELAYS.length < 2)('payment channels of phon
     const phone = await withRecordOf(payer, A, receiver.words);
     await Promise.all([net.one.down(), net.two.down()]);
     const again = await start(phone);
-    expect(await again.look()).toMatchObject({ unread: [], phoneNote: null, chainNote: null, relayNote: expect.stringMatching(/relays did not answer/) });
+    expect(await again.look()).toMatchObject({ unread: [], phoneNote: null, chainNote: null, relayNote: expect.stringMatching(/could not check for new payments/) });
     expect(await again.channel(address)).toMatchObject({ role: 'receiver', holds: money(10n * EVR), paid: money(4n * EVR), canClaim: true });
     const { draft, done } = await again.claim(address);
     expect(draft.paid).toEqual(money(4n * EVR));
