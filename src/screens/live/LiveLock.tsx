@@ -103,7 +103,7 @@ export function LiveLock(_props: LiveLockProps) {
   const activeWallet = wallets.find((w) => w.id === activeWalletId) ?? null;
   // A restore brought this wallet with a password of its own, which is not the file's, typed a moment before.
   const restored = useLiveStore((s) => s.restoredWallets);
-  const fromFile = !!activeWallet && !activeWallet.passwordless && !activeWallet.appProtected && restored.includes(activeWallet.id);
+  const fromFile = !!activeWallet && !activeWallet.appProtected && restored.includes(activeWallet.id);
   // Same grouped shape as the Home switcher (the EVM accounts design notes):
   // accounts of one seed sit under one heading. DISPLAY ONLY here — adding or
   // scanning accounts needs the seed unlocked, which is exactly what this screen
