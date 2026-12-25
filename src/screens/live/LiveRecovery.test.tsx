@@ -630,28 +630,45 @@ describe('recovery settings: restoring', () => {
     cleanup();
 
     await openPreview(preview({ losing: wallet, deviceEmpty: false }));
-    expect(losingLine()).toContain('this device: Vector, Account 2, Spending. ');
+    expect(losingLine()).toContain('this device: Vector, 2 accounts. ');
   });
 
   it('tells two wallets of one name apart by the first entry of it, also where one keeps that name on several chains', async () => {
-    const several = [vector('mainnet'), second('bitcoin-mainnet'), second('litecoin-mainnet')];
-    const other = [entry('o-1', { name: 'Second', seedId: 'two' }), second('mainnet', { seedId: 'two' })];
+    const several = [second('bitcoin-mainnet'), second('litecoin-mainnet')];
+    const other = [second('mainnet', { seedId: 'two' })];
     await openPreview(preview({ wallets: [...several, ...other], deviceEmpty: false }));
     expect(rows()).toEqual([
-      ['Vector, 2 accounts', 'Evrmore, Bitcoin, Litecoin'],
-      ['Second, 2 accounts', 'Evrmore'],
+      ['Account 2 (bc1qku…\u2060jmfz)', 'Bitcoin, Litecoin'],
+      ['Account 2 (EQhtko…\u2060LMvd)', 'Evrmore'],
     ]);
     cleanup();
 
     await openPreview(preview({ losing: [...several, ...other], deviceEmpty: false }));
-    expect(losingLine()).toContain('this device: Vector, Account 2 (bc1qku…\u2060jmfz), Second, Account 2 (EQhtko…\u2060LMvd). ');
+    expect(losingLine()).toContain('this device: Account 2 (bc1qku…\u2060jmfz); Account 2 (EQhtko…\u2060LMvd). ');
     cleanup();
 
     // The same where one of the two is in the file and the other goes.
     await openPreview(preview({ wallets: several, losing: other, deviceEmpty: false }));
-    // A name the file's line does not write out needs no address to tell it from it.
-    expect(rows()).toEqual([['Vector, 2 accounts', 'Evrmore, Bitcoin, Litecoin']]);
-    expect(losingLine()).toContain('this device: Second, Account 2. ');
+    expect(rows()).toEqual([['Account 2 (bc1qku…\u2060jmfz)', 'Bitcoin, Litecoin']]);
+    expect(losingLine()).toContain('this device: Account 2 (EQhtko…\u2060LMvd). ');
+  });
+
+  it('gives each of two wallets of one name its address where their accounts are counted', async () => {
+    const counted = (seedId: string, network: 'mainnet' | 'bitcoin-mainnet') => [
+      entry(`${seedId}-0`, { name: 'Vector', seedId, network, address: SECOND[network] }),
+      entry(`${seedId}-1`, { name: 'Account 2', seedId, network, account: 1 }),
+    ];
+    await openPreview(preview({ wallets: counted('one', 'mainnet'), losing: counted('two', 'bitcoin-mainnet'), deviceEmpty: false }));
+    expect(rows()).toEqual([['Vector (EQhtko…\u2060LMvd), 2 accounts', 'Evrmore']]);
+    expect(losingLine()).toContain('this device: Vector (bc1qku…\u2060jmfz), 2 accounts. ');
+  });
+
+  it('says a wallet a Replace removes as it says one of the file, so 21 accounts go as one wallet', async () => {
+    const accounts = Array.from({ length: 21 }, (_, i) =>
+      entry(`a-${i}`, { name: i ? `Account ${i + 1}` : 'Wallet 1', network: 'evm', family: 'evm', seedId: 'one', hdIndex: i }),
+    );
+    await openPreview(preview({ deviceEmpty: false, losing: [...accounts, entry('k-1', { name: 'Key wallet', kind: 'pk' })] }));
+    expect(losingLine()).toContain('Replacing removes these wallets from this device: Wallet 1, 21 accounts; Key wallet. ');
   });
 
   // Before the first unlock an older version's entry has no mark to say whose it is.
@@ -790,7 +807,7 @@ describe('recovery settings: restoring', () => {
     cleanup();
 
     await openPreview(preview({ deviceEmpty: false, losing: [...withCopy('w-1', 'Wallet 1', PHRASE), ...withCopy('w-3', 'Wallet 2', OTHER)] }));
-    expect(warning()).toContain('Replacing removes these wallets from this device: Wallet 1, Wallet 2. ');
+    expect(warning()).toContain('Replacing removes these wallets from this device: Wallet 1; Wallet 2. ');
     cleanup();
 
     // Only the Ravencoin entry goes: Wallet 1 itself stays, so it is not the one named.

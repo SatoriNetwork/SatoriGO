@@ -7999,7 +7999,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         appPasswordSet,
         recoveryCodeSet: appPasswordSet && (await svc.hasRecoveryCode()),
         appUnlocked: svc.appUnlocked(),
-        restoredWallets: ((mode === 'replace' ? preview?.wallets : preview?.gaining) ?? []).map((w) => w.id),
+        // An Add keeps what an earlier restore brought and that was not opened since.
+        restoredWallets: [
+          ...(mode === 'replace' ? [] : get().restoredWallets),
+          ...((mode === 'replace' ? preview?.wallets : preview?.gaining) ?? []).map((w) => w.id),
+        ],
       });
       await get().loadWallets();
       // The service locked (a replace ends the session it was made from), so

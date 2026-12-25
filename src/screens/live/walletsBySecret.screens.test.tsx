@@ -95,7 +95,7 @@ describe('the backup file', () => {
     fireEvent.click(screen.getByTestId('live-rec-restore-read'));
     const losing = await screen.findByTestId('live-rec-restore-losing', undefined, { timeout: 60_000 });
     expect(losing.textContent).toContain('these wallets');
-    expect(losing.querySelector('strong')!.textContent).toBe(`Savings (${shown[0]}), Savings (${shown[1]})`);
+    expect(losing.querySelector('strong')!.textContent).toBe(`Savings (${shown[0]}); Savings (${shown[1]})`);
   }, 120_000);
 
   it('Replace names what goes as two wallets when two go', async () => {
@@ -236,5 +236,21 @@ describe('the wallets a restore brought', () => {
     expect((await s().readBackupFile(file, 'file password')).ok).toBe(true);
     expect((await s().applyRestore('merge')).ok).toBe(true);
     expect(useLiveStore.getState().restoredWallets).toEqual([b]);
+  }, 120_000);
+
+  it('are still those of an earlier Replace after an Add', async () => {
+    const s = await fresh();
+    const { useLiveStore } = await import('../../store/liveStore');
+    await add(s, WORDS_C, 'Kept');
+    const kept = s().activeWalletId;
+    const first = await fileOf(s);
+    const b = await add(s, WORDS_B, 'Extra');
+    const second = await fileOf(s);
+    expect((await s().readBackupFile(first, 'file password')).ok).toBe(true);
+    expect((await s().applyRestore('replace')).ok).toBe(true);
+    await s().loadWallets();
+    expect((await s().readBackupFile(second, 'file password')).ok).toBe(true);
+    expect((await s().applyRestore('merge')).ok).toBe(true);
+    expect(useLiveStore.getState().restoredWallets).toEqual([kept, b]);
   }, 120_000);
 });

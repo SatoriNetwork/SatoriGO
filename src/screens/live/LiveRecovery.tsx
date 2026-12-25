@@ -95,6 +95,12 @@ function onItsLine(entries: WalletSummary[]): WalletSummary[] {
   return [entries.reduce((first, w) => (accountNumberOf(w) < accountNumberOf(first) ? w : first))];
 }
 
+/** One wallet as the preview says it, among the file's and among those a Replace removes. */
+function walletLine(entries: WalletSummary[], shown: WalletSummary[]): string {
+  const accounts = accountsIn(entries);
+  return namesOf(onItsLine(entries), shown) + (accounts > 1 ? `, ${accounts} accounts` : '');
+}
+
 type Panel = 'none' | 'code' | 'backup' | 'restore';
 
 export function RecoverySettings() {
@@ -674,7 +680,7 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
     const held = walletsBySecret(preview.wallets);
     const lost = walletsBySecret(preview.losing);
     // Both lists are on the screen at once: a wallet of the file and one that goes can share a name.
-    const shown = [...held.flatMap(onItsLine), ...lost.flatMap(namedBy)];
+    const shown = [...held, ...lost].flatMap(onItsLine);
     const ownKept = preview.wallets.some(hasOwnPassword);
     const allUnderApp = preview.wallets.every((w) => w.appProtected);
     // Missing: a wallet of the file with nothing of its words or key on this phone.
@@ -695,7 +701,7 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
           {held.map((entries, i) => (
             <div key={entries[0].id} style={{ marginTop: i ? 6 : 0 }}>
               <div style={{ fontSize: 12, lineHeight: 1.7, overflowWrap: 'anywhere' }} data-testid="live-rec-restore-wallet">
-                {namesOf(onItsLine(entries), shown) + (accountsIn(entries) > 1 ? `, ${accountsIn(entries)} accounts` : '')}
+                {walletLine(entries, shown)}
                 <span className="text-faint" style={{ marginLeft: 6, fontSize: 11 }} data-testid={`live-rec-restore-net-${entries[0].id}`}>
                   {[...new Set(entries.map((w) => backupNetworkLabel(w.network)))].join(', ')}
                 </span>
@@ -752,7 +758,7 @@ export function RestorePanel({ onDone, cancel = true, onWriting }: {
             <AlertTriangle size={13} style={{ flexShrink: 0, marginTop: 2 }} />
             <span>
               Replacing removes {lost.length === 1 ? 'this wallet' : 'these wallets'} from
-              this device: <strong>{lost.map((entries) => namesOf(entries, shown)).join(', ')}</strong>. Save a
+              this device: <strong>{lost.map((entries) => walletLine(entries, shown)).join('; ')}</strong>. Save a
               backup first if you cannot re-import {lost.length === 1 ? 'it' : 'them'}{' '}
               from {lost.length === 1 ? `its ${backupNoun(preview.losing)}` : `their ${restoredFrom(preview.losing)}`}.
             </span>
