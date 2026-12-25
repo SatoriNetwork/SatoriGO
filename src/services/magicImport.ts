@@ -71,7 +71,8 @@ function hash160Address(publicKey: Uint8Array): string {
   return b58c.encode(payload);
 }
 
-/** EIP-55 of the 20 bytes behind a secp256k1 public key. */
+/** EIP-55 of the 20 bytes behind a secp256k1 public key.
+ *  A second copy of toChecksumAddress on purpose: chain/evm/ may not be imported here (vite.config.ts evmGuard). */
 function evmAddress(publicKey65: Uint8Array): string {
   const lower = bytesToHex(keccak_256(publicKey65.slice(1)).slice(12));
   const check = bytesToHex(keccak_256(new TextEncoder().encode(lower)));
