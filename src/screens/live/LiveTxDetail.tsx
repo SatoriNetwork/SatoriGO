@@ -18,6 +18,7 @@ import { satoriClaimRowTitle } from '../../store/satoriRewards';
 import { displaySymbol } from '../../services/displaySymbol';
 import { markWord, notAPayment, rowMark, useFoldRule } from './foldedActivity';
 import { notNothing } from './rowFigure';
+import { addCoins } from '../../services/chain/coinFigures';
 
 interface LiveTxDetailProps {
   txid: string;
@@ -121,6 +122,13 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
   }
 
   const incoming = tx.direction === 'in';
+  // On the Bitcoin kind and on Zcash a sent row of the coin is what left the wallet, the fee inside it, as
+  // the top and Activity say. "Amount" is what went to the other side: nought when it was this wallet, and
+  // then there is no such row. The other families keep the fee apart already.
+  const holdsFee =
+    !incoming && isNativeAssetId(tx.asset) && (activeFamily() === 'utxo' || activeFamily() === 'zcash');
+  const amount = holdsFee ? addCoins(tx.amount, -tx.feeEvr) : tx.amount;
+  const onlyFee = holdsFee && tx.feeEvr > 0 && amount === 0;
   // Somebody else's token log (foldedActivity.tsx): never "Sent" or "Received",
   // and no address offered to copy.
   const notOurs = notAPayment(tx, fold);
@@ -210,11 +218,11 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
             </div>
             {/* A claim carries no amount: the chain pays whatever accrued, so
                 the row is absent rather than showing a 0 that is not true. */}
-            {(!staking || staking.amountText !== '') && (
+            {(!staking || staking.amountText !== '') && !onlyFee && (
               <div className="sum-row">
                 <span className="sum-key">Amount</span>
                 <span className="sum-val tnum">
-                  {staking ? staking.amountText : `${fmtAmount(tx.amount, maxDecimals)} ${shownAsset}`}
+                  {staking ? staking.amountText : `${fmtAmount(amount, maxDecimals)} ${shownAsset}`}
                 </span>
               </div>
             )}

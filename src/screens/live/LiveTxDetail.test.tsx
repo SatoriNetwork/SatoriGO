@@ -13,7 +13,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 import type { LiveTransaction } from '../../services/chain/electrumProvider';
 
 const hoisted = vi.hoisted(() => ({
-  family: 'monero' as 'monero' | 'utxo' | 'evm' | 'zcash' | 'substrate',
+  family: 'monero' as 'monero' | 'utxo' | 'evm' | 'zcash' | 'substrate' | 'neb',
   evmChain: null as null | { key: string; explorerTxUrl: string; nativeTicker: string; nativeDecimals: number },
   ticker: 'XMR',
   decimals: 12,
@@ -195,6 +195,87 @@ describe('LiveTxDetail', () => {
       hoisted.state.txs = [tx({ txid: HASH, asset: 'WJK' })];
       renderDetail(HASH);
       expect(screen.queryByTestId('live-tx-explorer')).toBeNull();
+    });
+  });
+
+  // On the Bitcoin kind and on Zcash a sent row of the coin is what left the wallet, the fee inside it; on the
+  // others the row's amount is already what was sent.
+  describe('Amount and Network fee on a sent payment', () => {
+    /** The page's figures for one row of a `family` wallet whose coin is `ticker`: the one at the top, and the two rows. */
+    function figures(family: typeof hoisted.family, ticker: string, over: Partial<LiveTransaction>) {
+      hoisted.family = family;
+      hoisted.ticker = ticker;
+      hoisted.decimals = 8;
+      hoisted.state.txs = [tx({ asset: ticker, direction: 'out', amount: 5.002486, feeEvr: 0.002486, ...over })];
+      renderDetail();
+      const rows = Object.fromEntries(
+        [...document.querySelectorAll('.sum-row')].map((row) => [row.children[0].textContent, row.children[1].textContent]),
+      );
+      return { top: screen.getByTestId('live-tx-amount').textContent, amount: rows['Amount'], fee: rows['Network fee'] };
+    }
+
+    it.each([
+      ['Evrmore', 'EVR', 'pending'],
+      ['Evrmore', 'EVR', 'confirmed'],
+      ['Ravencoin', 'RVN', 'confirmed'],
+      ['the Bitcoin kind', 'BTC', 'confirmed'],
+    ] as const)('on %s (%s, %s) Amount is what went to the receiver, the top what left the wallet', (_chain, coin, status) => {
+      expect(figures('utxo', coin, { status })).toEqual({
+        top: `−5.002486 ${coin}`,
+        amount: `5 ${coin}`,
+        fee: `0.002486 ${coin}`,
+      });
+    });
+
+    it.each(['pending', 'confirmed'] as const)('on Zcash (%s) Amount is what went to the receiver', (status) => {
+      expect(figures('zcash', 'ZEC', { status, amount: 1.0001, feeEvr: 0.0001 })).toEqual({
+        top: '−1.0001 ZEC',
+        amount: '1 ZEC',
+        fee: '0.0001 ZEC',
+      });
+    });
+
+    it('a payment to oneself has no Amount: only the fee left the wallet', () => {
+      expect(figures('utxo', 'EVR', { amount: 0.002486 })).toEqual({
+        top: '−0.002486 EVR',
+        amount: undefined,
+        fee: '0.002486 EVR',
+      });
+    });
+
+    // A row from one address's read, or one the phone kept from before, can carry a float's leftovers past
+    // the coin's 8 places.
+    it('a payment to oneself has no Amount where its row carries the leftovers of a float', () => {
+      expect(figures('utxo', 'EVR', { amount: 0.0024860000000000004 })).toEqual({
+        top: '−0.002486 EVR',
+        amount: undefined,
+        fee: '0.002486 EVR',
+      });
+    });
+
+    it('an asset sent keeps its Amount: the fee is in the coin', () => {
+      expect(figures('utxo', 'EVR', { asset: 'SATORIEVR', amount: 12 })).toEqual({
+        top: '−12 SATORIEVR',
+        amount: '12 SATORIEVR',
+        fee: '0.002486 EVR',
+      });
+    });
+
+    it('a row whose fee is not known says its Amount as before', () => {
+      expect(figures('zcash', 'ZEC', { feeEvr: 0 })).toEqual({ top: '−5.002486 ZEC', amount: '5.002486 ZEC', fee: undefined });
+    });
+
+    it('a payment received has nothing taken off its Amount', () => {
+      expect(figures('utxo', 'EVR', { direction: 'in' })).toEqual({ top: '+5.002486 EVR', amount: '5.002486 EVR', fee: undefined });
+    });
+
+    it.each([
+      ['evm', 'ETH'],
+      ['monero', 'XMR'],
+      ['substrate', 'TAO'],
+      ['neb', 'NEB'],
+    ] as const)('on %s (%s) the fee is not inside the amount, which stays as it is', (family, coin) => {
+      expect(figures(family, coin, { amount: 5 })).toEqual({ top: `−5 ${coin}`, amount: `5 ${coin}`, fee: `0.002486 ${coin}` });
     });
   });
 
