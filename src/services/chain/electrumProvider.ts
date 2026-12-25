@@ -213,6 +213,10 @@ export interface LiveTransaction {
   /** Total native output value of the WHOLE transaction, in whole coins. Equal
    *  on every entry for the same txid, so a merge can take it from any of them. */
   totalOutNative?: number;
+  /** On an ASSET row only: the coin this address received, in whole coins. With spentNative it says what the
+   *  address's coin did, which the row's amount (the asset's) does not. A row saved before it was kept has none,
+   *  and the cache reads that one again (readAgain). */
+  receivedNative?: number;
   /** Coin this transaction destroyed to make an asset or more of one (paid to the chain's burn addresses,
    *  assetIssue.ts), in whole coins, where this wallet's coin went in. Equal on every entry for the txid. On a
    *  row of the wallet (mergeTransactions) it is there only when what was made came to it, and the row then
@@ -965,6 +969,11 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
     return this.classifyLive(tx, address, height);
   }
 
+  /** A saved row that lacks what the wallet's sums need of it, so its transaction is classified again. */
+  readAgain(row: LiveTransaction): boolean {
+    return row.asset !== this.nativeName && row.receivedNative === undefined;
+  }
+
   // -------------------------------------------------------------------------
   // Private: bounded verbose-tx memo (see verboseTxCache above).
 
@@ -1205,6 +1214,7 @@ export class ElectrumWalletDataProvider implements WalletDataProvider {
       feeEvr,
       spentNative: spentEvr,
       totalOutNative: totalEvrOut,
+      ...(asset !== this.nativeName ? { receivedNative: receivedEvr } : {}),
       ...(destroyedEvr > 0 && spentEvr > 0 ? { destroyedNative: destroyedEvr } : {}),
       ...(made ? { made } : {}),
       status,

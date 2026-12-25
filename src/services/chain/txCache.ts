@@ -48,6 +48,8 @@ export interface TransactionCacheProvider {
     txHash: string,
     height: number,
   ): Promise<LiveTransaction | null>;
+  /** A saved row to classify again though its height has not changed. The list keeps it meanwhile. */
+  readAgain?(row: LiveTransaction): boolean;
 }
 
 // v2 added spentNative/totalOutNative to each classified tx (wallet-level
@@ -428,7 +430,8 @@ export async function refreshTransactionCache(
     historyTxids.add(item.tx_hash);
     const seenHeight = knownHeights[item.tx_hash];
     const heightChanged = seenHeight !== undefined && seenHeight !== item.height;
-    if (seenHeight === undefined || heightChanged) {
+    const saved = byTxid.get(item.tx_hash);
+    if (seenHeight === undefined || heightChanged || (saved && provider.readAgain?.(saved))) {
       toClassify.push(item);
     }
   }

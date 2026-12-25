@@ -222,9 +222,37 @@ describe('a row names the asset that moved, whichever address paid its fee', () 
       [coin(THEIRS, 1), coin(A, 98.99)],
       { activity: 'out 1.01 EVR', fee: 0.01, amount: 1 },
     ],
+    [
+      'a token moved between own addresses, the fee paid from another: only the fee left',
+      [token(A, 10), coin(B, 500)],
+      [token(C, 1), token(A, 9), coin(A, 499.99)],
+      { activity: 'out 0.01 EVR', fee: 0.01, amount: 0 },
+    ],
+    [
+      'a token moved between own addresses, the second address holding less than the fee',
+      [token(A, 10), coin(A, 1), coin(B, 0.005)],
+      [token(C, 1), token(A, 9), coin(A, 0.995)],
+      { activity: 'out 0.01 EVR', fee: 0.01, amount: 0 },
+    ],
+    [
+      'a token moved between own addresses, the fee from the first',
+      [token(A, 10), coin(A, 1)],
+      [token(C, 1), token(A, 9), coin(A, 0.99)],
+      { activity: 'out 0.01 EVR', fee: 0.01, amount: 0 },
+    ],
   ])('%s', async (_case, spent, paid, reads) => {
     const row = await walletRow(spent, paid);
     expect(row.amount).toBeGreaterThanOrEqual(0);
     expect(row).toEqual(reads);
+  });
+
+  it('claims no coin figure from rows saved before the coin an asset row received was kept', () => {
+    const token = { asset: 'TOKEN', amount: 1, feeEvr: 0.005, totalOutNative: 0.995 };
+    const [row] = mergeTransactions([
+      [view({ ...token, direction: 'out', spentNative: 1 })],
+      [view({ direction: 'out', amount: 0.005, spentNative: 0.005, totalOutNative: 0.995 })],
+      [view({ ...token, direction: 'in', feeEvr: 0, spentNative: 0 })],
+    ]);
+    expect([row.asset, row.amount, shownAmount(row, 'utxo', 'EVR')]).toEqual(['TOKEN', 0, 0]);
   });
 });

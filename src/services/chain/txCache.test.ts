@@ -15,7 +15,7 @@ import {
 // The REAL error class the live provider throws. Imported on purpose: the cache
 // recognises it structurally (by name + flag) to stay decoupled, and this import
 // is what stops the two drifting apart silently.
-import { AddressHistoryRefusedError } from './electrumProvider';
+import { AddressHistoryRefusedError, ElectrumWalletDataProvider } from './electrumProvider';
 
 // The cache is keyed per chain; these tests all exercise one chain.
 const TEST_CHAIN = 'evrmore-mainnet';
@@ -462,5 +462,39 @@ describe('clearTransactionCaches', () => {
 
   it('is a no-op (0) when there is nothing to remove', async () => {
     expect(await clearTransactionCaches({ chainIds: [TEST_CHAIN], addresses: [ADDR] })).toBe(0);
+  });
+});
+
+// A row saved by an earlier build lacks a figure the wallet's sums now need of an asset row.
+describe('a saved row that lacks what the sums need', () => {
+  beforeEach(() => setStorageForTests(new MemoryStorageAdapter()));
+
+  it('is read again, an asset row and no other, the list never emptied', async () => {
+    const row = (txid: string, asset: string): LiveTransaction => ({
+      txid, asset, direction: 'out', amount: 1, feeEvr: 0.01, status: 'confirmed', blockHeight: 5, timestamp: 1, counterparty: '',
+    });
+    const history = async () => [{ tx_hash: 'coin', height: 5 }, { tx_hash: 'asset', height: 5 }];
+    const saved = (txid: string) => row(txid, txid === 'coin' ? 'EVR' : 'TOKEN');
+    await refreshTransactionCache('evrmore-mainnet', 'Eaddress', {
+      getAddressHistory: history,
+      classifyTxHash: async (_address, txid) => saved(txid),
+    });
+
+    const real = new ElectrumWalletDataProvider({} as never);
+    const read: string[] = [];
+    const now: TransactionCacheProvider = {
+      getAddressHistory: history,
+      classifyTxHash: async (_address, txid) => {
+        read.push(txid);
+        expect((await getCachedTransactions('evrmore-mainnet', 'Eaddress')).length).toBe(2);
+        return { ...saved(txid), receivedNative: 3 };
+      },
+      readAgain: (tx) => real.readAgain(tx),
+    };
+    const rows = await refreshTransactionCache('evrmore-mainnet', 'Eaddress', now);
+    expect(read).toEqual(['asset']);
+    expect(rows.map((t) => [t.txid, t.receivedNative]).sort()).toEqual([['asset', 3], ['coin', undefined]]);
+    await refreshTransactionCache('evrmore-mainnet', 'Eaddress', now);
+    expect(read).toEqual(['asset']);
   });
 });

@@ -1958,15 +1958,21 @@ export function mergeTransactions(lists: LiveTransaction[][], coin = nativeTicke
       continue;
     }
 
-    // Signed net per asset across every one of our addresses in this tx.
+    // Signed net per asset, and the coin's, across every one of our addresses in this tx. A coin row's amount is
+    // its address's coin; an asset row says it in the raw fields. One saved before receivedNative was kept does
+    // not, and then no coin figure is claimed until the cache has read it again.
     const netByAsset = new Map<string, number>();
+    let coinNet: number | undefined = 0;
     for (const e of entries) {
       const signed = e.direction === 'in' ? e.amount : -e.amount;
-      netByAsset.set(e.asset, addCoins(netByAsset.get(e.asset) ?? 0, signed));
+      let moved: number | undefined = signed;
+      if (e.asset !== coin) {
+        netByAsset.set(e.asset, addCoins(netByAsset.get(e.asset) ?? 0, signed));
+        moved = e.receivedNative === undefined ? undefined : addCoins(e.receivedNative, -(e.spentNative ?? 0));
+      }
+      coinNet = coinNet === undefined || moved === undefined ? undefined : addCoins(coinNet, moved);
     }
     // The reader's own rule (dominantMove.ts): an asset that moved is the row, the coin only where none did.
-    const coinNet = netByAsset.get(coin);
-    netByAsset.delete(coin);
     const [asset, net] = dominantMove(netByAsset, coinNet ? [coin, coinNet] : [entries[0].asset, 0]);
 
     // Fee is a property of the whole transaction: our total inputs minus its
