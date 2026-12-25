@@ -49,6 +49,9 @@ vi.mock('#platform-native', async (original) => ({
       return { values: h.old, unreadable: [] };
     },
   },
+  nativeScanQr: async () => {
+    throw new Error('The scanner could not start.');
+  },
 }));
 
 vi.mock('../../services/chain/liveWallet', () => {
@@ -864,6 +867,34 @@ describe('LiveSend: what is wrong is said at its box, for this press only', () =
       expect(under('live-send-to')).toBe(said);
       expect(box('live-send-to')).toHaveAttribute('aria-invalid', 'true');
       expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it('an address this chain cannot pay is under the address too', async () => {
+    await open();
+    fillAndSubmit(BTC_RECIPIENT);
+    expect(under('live-send-to')).toBe('Enter an Evrmore address. Addresses of other networks are rejected.');
+    expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('the last press\'s address error is gone at the next one', async () => {
+    await open();
+    fillAndSubmit('');
+    expect(under('live-send-to')).toBe('Recipient address is required.');
+    fillAndSubmit(EVR_RECIPIENT, '0');
+    expect(under('live-send-amount')).toBe('Enter a valid amount greater than 0.');
+    expect(under('live-send-to')).toBe('');
+  });
+
+  it('a scanner that will not start is told under the address, where its button is', async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    try {
+      await open();
+      fireEvent.click(box('live-send-scan'));
+      await waitFor(() => expect(under('live-send-to')).toBe('The scanner could not start.'));
+      expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

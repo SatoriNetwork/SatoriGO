@@ -62,6 +62,13 @@ vi.mock('../../services/chain/liveWallet', () => {
 // Bottom nav needs NavProvider context this screen doesn't set up; irrelevant here.
 vi.mock('./LiveNav', () => ({ LiveNav: () => null }));
 
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  nativeScanQr: async () => {
+    throw new Error('The scanner could not start.');
+  },
+}));
+
 import { LiveSendEvm } from './LiveSendEvm';
 import { phoneLanguage } from '../../test/phoneLanguage';
 import { useLiveStore } from '../../store/liveStore';
@@ -662,6 +669,27 @@ describe('LiveSendEvm: what is wrong is said at its box, for this press only', (
       expect(under('live-send-to')).toBe(said);
       expect(box('live-send-to')).toHaveAttribute('aria-invalid', 'true');
       expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it('the last press\'s address error is gone at the next one', () => {
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    press('', '1');
+    expect(under('live-send-to')).toBe('Recipient address is required.');
+    press(RECIPIENT, '');
+    expect(under('live-send-amount')).toBe('Enter an amount.');
+    expect(under('live-send-to')).toBe('');
+  });
+
+  it('a scanner that will not start is told under the address, where its button is', async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    try {
+      render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+      fireEvent.click(box('live-send-scan'));
+      await waitFor(() => expect(under('live-send-to')).toBe('The scanner could not start.'));
+      expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

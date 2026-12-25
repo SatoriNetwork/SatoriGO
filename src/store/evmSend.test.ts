@@ -288,6 +288,17 @@ describe('buildEvmSendPlan: the node will not run a send there is not enough mon
     });
   });
 
+  it('the balances alone say the coin is short when the node\'s words do not', async () => {
+    await expect(refused('gas required exceeds allowance (0)', '1', 'ETH')).rejects.toMatchObject({ code: 'insufficient', message: SHORT_ETH });
+  });
+
+  it('the balances alone say a token has no coin for its fee when the node\'s words do not', async () => {
+    await expect(refused('gas required exceeds allowance (0)', '1', USDC, NO_ETH)).rejects.toMatchObject({
+      code: 'insufficient',
+      message: 'Not enough ETH to cover the network fee for this asset transfer.',
+    });
+  });
+
   it('any other refusal of a send that can be paid for reads as the node gave it', async () => {
     await expect(refused('execution reverted: transfers are paused', '0.001', 'ETH')).rejects.toMatchObject({
       code: 'quote-failed',
