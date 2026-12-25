@@ -97,8 +97,13 @@ function heldIn(item: MagicItem, items: MagicItem[], results: Record<string, Mag
   return items.find((w) => w.kind === 'words' && w.address === item.address && isIn(results[w.key]))?.name;
 }
 
+/** How to ask for them once more, from where Continue leads: the button is on the first screen while the app
+ *  has no wallet, else on the page "Add wallet" opens. Nothing until the wallets are read. */
+const askAgain = (purpose: string, hasWallet: boolean | undefined) =>
+  hasWallet === undefined ? '' : `${purpose}, tap ${hasWallet ? '“Add wallet”, then ' : ''}“${BRING_AGAIN}”.`;
+
 /** What a row says of its wallet. */
-function rowText(result: MagicResult | undefined, inside?: string): string {
+function rowText(result: MagicResult | undefined, inside?: string, hasWallet?: boolean): string {
   const where = inside === undefined ? '' : ` Its key is in “${inside}”.`;
   switch (result) {
     case undefined:
@@ -114,10 +119,7 @@ function rowText(result: MagicResult | undefined, inside?: string): string {
     case 'own-half':
       return `${OWN_PASSWORD} ${NO_RAVENCOIN}`;
     case 'removed':
-      return (
-        'The wallet at this address was removed, or a backup file took its place. The app does not add it back by itself. ' +
-        `To bring it back, add a wallet, then tap “${BRING_AGAIN}”.`
-      );
+      return `The wallet at this address was removed, or a backup file took its place. The app does not add it back by itself. ${askAgain('To bring it back', hasWallet)}`;
     case 'not-moved':
       return 'Not moved. It is still on your phone.';
   }
@@ -179,7 +181,7 @@ function working(items: MagicItem[], results: Record<string, MagicResult>): stri
 }
 
 /** A key of the old version: its name and address, and what became of it where something is to be said. */
-function Row({ item, result, inside, bare = false }: { item: MagicItem; result?: MagicResult; inside?: string; bare?: boolean }) {
+function Row({ item, result, inside, hasWallet, bare = false }: { item: MagicItem; result?: MagicResult; inside?: string; hasWallet?: boolean; bare?: boolean }) {
   return (
     <div className="card" data-testid={`live-magic-wallet-${item.key}`} style={{ marginBottom: 8, textAlign: 'left', flexShrink: 0, overflowWrap: 'anywhere' }}>
       <strong>{item.name}</strong>
@@ -193,7 +195,7 @@ function Row({ item, result, inside, bare = false }: { item: MagicItem; result?:
           {rowText(result, inside)}
         </div>
       ) : (
-        <div className="text-dim">{rowText(result, inside)}</div>
+        <div className="text-dim">{rowText(result, inside, hasWallet)}</div>
       )}
     </div>
   );
@@ -397,6 +399,15 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unpressed]);
 
+  /** Whether the app has a wallet, read as a page that has ended is shown: it says what to tap to ask again. */
+  const [hasWallet, setHasWallet] = useState<boolean>();
+  const ended = view.kind === 'lost' || (view.kind === 'found' && view.finished);
+  useEffect(() => {
+    if (ended) void target().listWallets().then((all) => setHasWallet(all.length > 0));
+    // `target` is new at each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ended]);
+
   // Any page drawn here lets the launch animation leave. Not the spinner, which at most starts passes straight
   // on to the wallet.
   useEffect(() => {
@@ -439,7 +450,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
   /** Every name on the page before the press, for the wallets that share one. */
   const names = view.kind === 'ask' ? [...view.items, ...view.left, ...view.again.map((a) => a.wallet)].map((w) => w.name) : [];
   const listed = view.kind === 'ask' ? readable.length : hasList ? view.items.length : 0;
-  const retry = `To try again, add a wallet, then tap “${BRING_AGAIN}”.`;
+  const retry = askAgain('To try again', hasWallet);
   /** Under "Try again", as the row that leads here says it. */
   const refused = refusal && (
     <p role="alert" style={{ color: 'var(--warning)', fontSize: 11.5, margin: '6px 2px 0', lineHeight: 1.5 }}>
@@ -491,7 +502,7 @@ export function LiveMagicImport({ keys, onDone, service, again: askedAgain = fal
                   </div>
                 )}
                 {view.items.map((item) => (
-                  <Row key={item.key} item={item} result={view.results[item.key]} inside={heldIn(item, view.items, view.results)} />
+                  <Row key={item.key} item={item} result={view.results[item.key]} inside={heldIn(item, view.items, view.results)} hasWallet={hasWallet} />
                 ))}
                 {view.finished && (
                   <>

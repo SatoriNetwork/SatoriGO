@@ -383,7 +383,7 @@ describe('over only when everything Magic held is in', () => {
 describe('a wallet that got in and is here no more: removed, or replaced by a backup file', () => {
   const REMOVED =
     'The wallet at this address was removed, or a backup file took its place. The app does not add it back by itself. ' +
-    "To bring it back, add a wallet, then tap “Bring in the old version's wallets again”.";
+    "To bring it back, tap “Add wallet”, then “Bring in the old version's wallets again”.";
   const row = (i: number) => screen.getByTestId(`live-magic-wallet-words-${i}`).textContent;
   const summary = () => screen.getByTestId('live-magic-import-summary').textContent;
 
@@ -413,6 +413,17 @@ describe('a wallet that got in and is here no more: removed, or replaced by a ba
     expect((await open(keys, service)).seen).toBe('nothing');
     expect(keys.finish).toHaveBeenCalledTimes(1);
     expect(wallets).toEqual([]);
+  });
+
+  it('with no wallet left in the app, names the button alone to bring it back', async () => {
+    // News of another kind brings the screen: something is now unreadable.
+    const keys = keysAnswering(found([LETTER]), found([LETTER], { unreadable: ['wifs'] }));
+    const { service, wallets } = walletService();
+    keys.finish.mockRejectedValue(new Error('disk full')); // so the next open looks again
+    await (await open(keys, service)).leave('Continue');
+    wallets.length = 0;
+    await open(keys, service);
+    expect(row(0)).toContain("To bring it back, tap “Bring in the old version's wallets again”.");
   });
 
   it.each([
@@ -1107,8 +1118,25 @@ describe('asked for again (the button where a wallet is added)', () => {
   it('with a wallet not moved, says to press the button again, not that the app tries by itself', async () => {
     const { service } = walletService([LEGAL]);
     await visit(phone(found([LETTER, LEGAL])), true, service);
-    expect(text()).toContain("To try again, add a wallet, then tap “Bring in the old version's wallets again”.");
+    // The app had no wallet when the screen came: the run made one.
+    expect(text()).toContain("To try again, tap “Add wallet”, then “Bring in the old version's wallets again”.");
     expect(text()).not.toContain('each time it opens');
+  });
+
+  it('with no wallet moved and none in the app, names the button alone', async () => {
+    const { service } = walletService([LETTER]);
+    await visit(phone(found([LETTER])), true, service);
+    expect(text()).toContain("To try again, tap “Bring in the old version's wallets again”.");
+  });
+
+  it.each([
+    [0, "To try again, tap “Bring in the old version's wallets again”."],
+    [1, "To try again, tap “Add wallet”, then “Bring in the old version's wallets again”."],
+  ])('where the keys cannot be opened (wallets in the app: %i), says what to tap', async (count, sentence) => {
+    const { service, wallets } = walletService();
+    if (count) wallets.push({ id: 'w0', address: ADDRESSES[ZOO] } as WalletSummary);
+    await visit(phone({ status: 'lost' }), true, service);
+    expect(text()).toContain(sentence);
   });
 
   it('says so where the old version kept no wallet', async () => {
