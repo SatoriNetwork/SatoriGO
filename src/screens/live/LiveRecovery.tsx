@@ -110,7 +110,8 @@ export function RecoverySettings() {
   const [panel, setPanel] = useState<Panel>('none');
   const oldVersionKept = useOldVersionKept({ sure: true });
 
-  // Not while a restore is being written: that would take the form away, and its hold with it.
+  // Not while a panel holds the screen (a restore being written, a code made or removed): another panel would
+  // take it away, and its hold with it.
   const open = (next: Panel) => {
     if (!backHeld(document)) setPanel((p) => (p === next ? 'none' : next));
   };
@@ -303,7 +304,8 @@ function RecoveryCodePanel({ onDone }: { onDone: () => void }) {
 
   // THE CODE IS ON SCREEN. This is the only moment it exists outside the wrap
   // it opens, so the panel stops being a form and becomes one instruction.
-  if (code && !secure) return null;
+  // Saved and not yet drawn, while the window is made secure: held still.
+  if (code && !secure) return <div data-back-held="true" />;
   if (code) {
     return (
       <div style={{ marginTop: 11 }} data-testid="live-rec-code-shown">
@@ -374,7 +376,8 @@ function RecoveryCodePanel({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div style={{ marginTop: 11 }} data-testid="live-rec-code-form">
+    // Held while the code is made or removed: left then, a new code is saved that was never shown.
+    <div style={{ marginTop: 11 }} data-testid="live-rec-code-form" data-back-held={busy}>
       {recoveryCodeSet && (
         <p className="text-faint" style={{ fontSize: 11, margin: '0 0 8px', lineHeight: 1.5 }}>
           Making a new code stops the old one from working.
