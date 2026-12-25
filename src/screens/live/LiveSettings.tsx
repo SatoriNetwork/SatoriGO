@@ -1435,14 +1435,14 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
             <div className="list-row" data-testid="live-side-panel-row">
               <span className="row-main">
                 <span className="row-title">Open as side panel</span>
-                <span className="row-desc">
+                <span className="desc-whole">
                   The wallet docks in the browser side panel and stays open while you browse. This is how Chrome and
                   Edge open it by default; turn it off to use the toolbar popup, which closes as soon as you click
                   away. Firefox uses its own sidebar and starts with the popup. Takes effect the next time you open
                   the wallet.
                 </span>
                 {!sidePanel.supported && (
-                  <span className="row-desc" data-testid="live-side-panel-unsupported" style={{ color: 'var(--warning)' }}>
+                  <span className="desc-whole" data-testid="live-side-panel-unsupported" style={{ color: 'var(--warning)' }}>
                     Not available here: this browser has no side panel or sidebar API for extensions, so the wallet
                     opens in the toolbar popup. If the extension was just updated, reload it in the browser's
                     extensions page and try again.
@@ -1747,7 +1747,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           <div className="list-row">
             <span className="row-main">
               <span className="row-title">Auto-lock</span>
-              <span className="row-desc">Lock the wallet automatically after a period of inactivity.</span>
+              <span className="desc-whole">Lock the wallet automatically after a period of inactivity.</span>
             </span>
             <select
               data-testid="live-autolock-select"
@@ -2748,7 +2748,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           <div className="list-row" style={{ marginBottom: 6 }}>
             <span className="row-main">
               <span className="row-title">Default browser wallet</span>
-              <span className="row-desc">
+              <span className="desc-whole">
                 Use Satori GO for Base and Ethereum sites even when MetaMask or another wallet is
                 installed. Off: the other wallet stays the default and sites that list wallets
                 still offer Satori GO. Applies when a page is reloaded.
@@ -2877,7 +2877,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 </span>
                 <span className="row-main">
                   <span className="row-title">{net.displayName}</span>
-                  <span className="row-desc">
+                  <span className="desc-whole">
                     {blocked
                       ? blocked
                       : walletCount > 0
@@ -2912,7 +2912,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                   </span>
                   <span className="row-main">
                     <span className="row-title">{moneroChain.displayName}</span>
-                    <span className="row-desc">
+                    <span className="desc-whole">
                       {blocked
                         ? blocked
                         : moneroWalletCount > 0
@@ -2949,7 +2949,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 </span>
                 <span className="row-main">
                   <span className="row-title">{row.displayName}</span>
-                  <span className="row-desc">
+                  <span className="desc-whole">
                     {blocked ? blocked : count > 0 ? `${count} wallet${count === 1 ? '' : 's'} on this network` : 'No wallet on this network'}
                   </span>
                 </span>
@@ -2979,7 +2979,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 </span>
                 <span className="row-main">
                   <span className="row-title">{c.displayName}</span>
-                  <span className="row-desc">
+                  <span className="desc-whole">
                     {blocked
                       ? blocked
                       : evmWalletCount > 0
