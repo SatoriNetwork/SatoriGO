@@ -64,7 +64,7 @@ const KEY = '0'.repeat(63) + '1';
 describe('enableChain answers by it, and makes nothing', () => {
   type S = Awaited<ReturnType<typeof fresh>>;
   const inHand: [string, (s: S) => Promise<unknown>, string, string][] = [
-    ['25 Monero words', async (s) => { await liveService().importMoneroWallet(WORDS_25, 3_700_000, undefined, 'its own password'); await s().openAddedMoneroWallet(); }, 'evm:base', WORDS_ONLY],
+    ['25 Monero words', async (s) => { const added = await liveService().importMoneroWallet(WORDS_25, 3_700_000, undefined, 'its own password'); await s().openAddedMoneroWallet(added.id); }, 'evm:base', WORDS_ONLY],
     ['a NEB key', (s) => s().importNebKeyWallet(KEY, ''), 'mainnet', NEB_ONLY],
     ['a single key', (s) => s().importPrivateKeyWallet(KEY, '', 'Key', 'mainnet'), 'zec:mainnet', phraseOnly('Zcash')],
   ];

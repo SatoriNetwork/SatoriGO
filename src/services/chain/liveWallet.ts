@@ -1322,11 +1322,10 @@ export class LiveWalletService implements WalletEngine {
   /** The UTXO account of the active entry (WalletEntry.account). */
   private activeAccount = 0;
 
-  /** How often lockApp() has run: what began before a lock can tell. */
+  /** How often lockApp() has run (editRecord() and a restore run it too). Work begun before one takes nothing into
+   *  memory after it and drops nothing: what is there by then is whoever's has unlocked since. Each door takes the
+   *  count before its first await and asks it in the same breath as it takes, with no await between. */
   private locks = 0;
-
-  /** How often editRecord() has written: an unlock begun before can tell. */
-  private edits = 0;
 
   /** HARD SAFETY GATE. Must be set true by an explicit user action before any
    *  real broadcast. Defaults false; building/signing for review is always ok. */
@@ -1478,19 +1477,23 @@ export class LiveWalletService implements WalletEngine {
   async editRecord(edit: (record: LiveWalletsStore) => boolean): Promise<boolean> {
     const written = await this.updateStore((store) => (edit(store) ? (true as const) : NO_WRITE));
     if (written === NO_WRITE) return false;
-    this.edits++;
     this.activeId = null;
     this.lockApp();
     return true;
   }
 
-  /** An unlock that read the record before editRecord() wrote it holds nothing of it: what it took into
-   *  memory since goes. True if there was such a write since `edits` was `since`. */
-  private dropIfEdited(since: number): boolean {
-    if (since === this.edits) return false;
-    this.activeId = null;
-    this.lockApp();
-    return true;
+  /** `secret`, read out for a page by work begun when `locks` was `since`: not handed over where a lock came
+   *  since. Thrown, not null: null says the password was refused. */
+  private unlessLocked<T>(since: number, secret: T): T {
+    if (since !== this.locks) throw new Error('locked');
+    return secret;
+  }
+
+  /** `entry` put in use with its secret (`hold`), unless a lock came since `since`: then `zero`, and no more. */
+  private take(since: number, entry: WalletEntry, hold: () => void, zero: () => void): void {
+    if (since !== this.locks) return zero();
+    this.activateEntry(entry);
+    hold();
   }
 
   /**
@@ -1898,6 +1901,7 @@ export class LiveWalletService implements WalletEngine {
     origin?: WalletOrigin,
     sealing?: SessionKeySealing,
   ): Promise<void> {
+    const since = this.locks;
     const isEvm = family?.family === 'evm';
     // A NEB wallet made or imported from a phrase of its own (not a sibling):
     // the same entry shape addNebAccount writes, with its own vault.
@@ -2013,14 +2017,20 @@ export class LiveWalletService implements WalletEngine {
     }
     // Told once it is in the store: whoever must take this wallet back, and no other, needs its id.
     family?.onSaved?.(entry.id);
-    this.activateEntry(entry);
-    if (nebAccount) {
-      // A NEB wallet unlocks to its one account; the BIP39 seed is not kept.
-      seed.fill(0);
-      this.setActiveNebAccount(nebAccount, 'seed');
-      return;
-    }
-    this.setActiveSeed(seed);
+    this.take(
+      since,
+      entry,
+      () => {
+        if (!nebAccount) return this.setActiveSeed(seed);
+        // A NEB wallet unlocks to its one account; the BIP39 seed is not kept.
+        seed.fill(0);
+        this.setActiveNebAccount(nebAccount, 'seed');
+      },
+      () => {
+        seed.fill(0);
+        if (nebAccount) zeroNebAccount(nebAccount);
+      },
+    );
   }
 
   /**
@@ -2049,6 +2059,7 @@ export class LiveWalletService implements WalletEngine {
     family: { family?: WalletFamily; evmChainKey?: string; onSaved?: (id: string) => void } | undefined,
     sealing?: SessionKeySealing,
   ): Promise<void> {
+    const since = this.locks;
     if (family?.family === 'evm') {
       return this.importEvmPrivateKey(privateKeyInput, password, name, family.evmChainKey, sealing, family.onSaved);
     }
@@ -2095,8 +2106,7 @@ export class LiveWalletService implements WalletEngine {
     family?.onSaved?.(created.id);
     // activateEntry rather than setActiveNetwork(network): same chain, and it is
     // also what makes THIS page's session point at the wallet it just created.
-    this.activateEntry(created);
-    this.setActivePk(privateKey, compressed);
+    this.take(since, created, () => this.setActivePk(privateKey, compressed), () => privateKey.fill(0));
   }
 
   /**
@@ -2115,6 +2125,7 @@ export class LiveWalletService implements WalletEngine {
     sealing?: SessionKeySealing,
     onSaved?: (id: string) => void,
   ): Promise<void> {
+    const since = this.locks;
     const evm = await this.requireEvm();
     const { privateKey } = parsePrivateKey(privateKeyInput);
     const key = evm.privateKeyToEvmKey(privateKey);
@@ -2146,8 +2157,7 @@ export class LiveWalletService implements WalletEngine {
     });
     if (entry === NO_WRITE) throw new Error('could not save the wallet');
     onSaved?.(entry.id);
-    this.activateEntry(entry);
-    this.setActivePk(privateKey, true);
+    this.take(since, entry, () => this.setActivePk(privateKey, true), () => privateKey.fill(0));
   }
 
   // --- the app password (the app-password design notes §3-§6) -----------------
@@ -2204,8 +2214,11 @@ export class LiveWalletService implements WalletEngine {
 
   /** Replace the in-memory master key, zeroing whatever it displaces. `salt` is
    *  the app record the key was derived FROM; it is kept with the key so the two
-   *  can never drift apart, and both go away together. */
-  private setMasterKey(key: Uint8Array | null, salt: string | null = null): void {
+   *  can never drift apart, and both go away together. `since` is `locks` as it
+   *  was when the work that derived the key began: a lock that came since wins,
+   *  and the key is zeroed instead of held. */
+  private setMasterKey(key: Uint8Array | null, salt: string | null, since: number): void {
+    if (since !== this.locks) return zeroKey(key);
     if (this.masterKey && this.masterKey !== key) zeroKey(this.masterKey);
     this.masterKey = key;
     this.masterKeySalt = key ? salt : null;
@@ -2248,6 +2261,7 @@ export class LiveWalletService implements WalletEngine {
    */
   async setAppPassword(password: string): Promise<boolean> {
     if (!password) return false;
+    const since = this.locks;
     // Refuse cheaply first, so a ~300 ms derivation is not paid to be discarded.
     const before = await this.loadStore();
     if (before.appKey) return false;
@@ -2286,19 +2300,20 @@ export class LiveWalletService implements WalletEngine {
       return false;
     }
     // The user just proved this password, so the session holds its master key:
-    // the wallets they open from here migrate without a second prompt.
-    this.setMasterKey(created.masterKey, created.record.salt);
+    // the wallets they open from here migrate without a second prompt. A lock
+    // since the press: the record stays written, and no key is held.
+    this.setMasterKey(created.masterKey, created.record.salt, since);
     return true;
   }
 
   /** Derive and hold the master key. False where the password is refused; anything else is thrown. */
   async unlockApp(password: string): Promise<boolean> {
-    const edits = this.edits;
+    const since = this.locks;
     const store = await this.loadStore();
     if (!store.appKey) throw new Error(COULD_NOT_OPEN);
     try {
-      this.setMasterKey(await deriveMasterKey(store.appKey, password), store.appKey.salt);
-      if (this.dropIfEdited(edits)) return false;
+      this.setMasterKey(await deriveMasterKey(store.appKey, password), store.appKey.salt, since);
+      if (since !== this.locks) return false;
       this.fillSeedIds();
       return true;
     } catch (err) {
@@ -2443,7 +2458,7 @@ export class LiveWalletService implements WalletEngine {
    *  key. A wallet switch uses lock(), which deliberately keeps it. */
   lockApp(): void {
     this.locks++;
-    this.setMasterKey(null);
+    this.setMasterKey(null, null, this.locks);
     this.lock();
   }
 
@@ -2486,6 +2501,7 @@ export class LiveWalletService implements WalletEngine {
    * page can conflict in stays as small as the existing code makes it.
    */
   async createRecoveryCode(appPassword: string): Promise<RecoveryCodeResult> {
+    const since = this.locks;
     const before = await this.loadStore();
     if (!before.appKey) return { ok: false, reason: 'no-app-password' };
     const fromSalt = before.appKey.salt;
@@ -2562,7 +2578,7 @@ export class LiveWalletService implements WalletEngine {
       if (upgraded) {
         // The store now speaks the NEW master key, so this session must too, or
         // its next migration would wrap a seed under a key nothing derives.
-        this.setMasterKey(upgraded.master, upgraded.record.salt);
+        this.setMasterKey(upgraded.master, upgraded.record.salt, since);
         upgraded = null; // handed to the session; not ours to zero any more
       }
       return { ok: true, code };
@@ -2611,6 +2627,7 @@ export class LiveWalletService implements WalletEngine {
    */
   async unlockWithRecoveryCode(code: string, newPassword: string): Promise<RecoveryUnlockResult> {
     if (!newPassword) return { ok: false, reason: 'empty-password' };
+    const since = this.locks;
     const before = await this.loadStore();
     if (!before.appKey) return { ok: false, reason: 'no-app-password' };
     if (!recordHasRecovery(before.appKey)) return { ok: false, reason: 'no-recovery-code' };
@@ -2650,8 +2667,8 @@ export class LiveWalletService implements WalletEngine {
       zeroKey(master);
       return { ok: false, reason: 'write-failed' };
     }
-    this.setMasterKey(master, next.salt);
-    this.fillSeedIds();
+    this.setMasterKey(master, next.salt, since);
+    if (since === this.locks) this.fillSeedIds();
     return { ok: true };
   }
 
@@ -2771,6 +2788,7 @@ export class LiveWalletService implements WalletEngine {
     const pending = this.pendingRestore;
     if (!pending) return { ok: false, reason: 'no-pending' };
     if (mode === 'merge' && !pending.preview.canMerge) return { ok: false, reason: 'merge-unsafe' };
+    const since = this.locks;
     const fileKey = pending.store.appKey;
     const opened = mode === 'replace' && key && fileKey ? await openRestoreKey(fileKey, key) : null;
     if (opened && !opened.ok) return opened;
@@ -2833,12 +2851,15 @@ export class LiveWalletService implements WalletEngine {
       // Everything this session knew is about a store that is gone: the wallet
       // it was on may not exist, and the master key it holds is a key to a
       // record that has been replaced.
+      // Asked before this method's own lock below, which is no lock of the user's.
+      const locked = since !== this.locks;
       this.activeId = null;
       this.lockApp();
-      if (opened) {
-        this.setMasterKey(opened.master, opened.record.salt);
+      if (opened && !locked) {
+        // `since + 1`: the lock just above is this restore's own, and counted like any other.
+        this.setMasterKey(opened.master, opened.record.salt, since + 1);
         this.fillSeedIds();
-      }
+      } else zeroKey(opened?.master);
       if (droppedMonero.length > 0) {
         try {
           const monero = await loadMoneroModules();
@@ -2894,13 +2915,26 @@ export class LiveWalletService implements WalletEngine {
    * record's own check blob.
    */
   private async cachedMasterKeyFor(store: LiveWalletsStore): Promise<Uint8Array | null> {
-    const cached = this.masterKey;
+    // The caller's own copy, taken before the proof's await: a lock zeroes the held array in place at any
+    // await, and a right password would then be told wrong.
+    const cached = this.masterKey?.slice();
     if (!cached) return null;
-    if (await this.masterKeyBelongsTo(store)) return cached;
-    // Stale (or the record is gone, or its salt is not the one this key came
-    // from). Drop it: this session is app-locked again.
-    this.setMasterKey(null);
+    if (await this.keyStillStands(store)) return cached;
+    // Stale (or the record is gone, or its salt is not the one this key came from).
+    zeroKey(cached);
     return null;
+  }
+
+  /**
+   * masterKeyBelongsTo, and a held key that is stale is dropped: this session is app-locked again. `store` may
+   * have been read before a lock and a newer unlock that rewrote the record (a recovery code, a new password),
+   * so the record of now is asked before anything goes: a key taken since is not the old read's to drop.
+   */
+  private async keyStillStands(store: LiveWalletsStore): Promise<boolean> {
+    if (await this.masterKeyBelongsTo(store)) return true;
+    const now = await this.storage.get<LiveWalletsStore>(WALLETS_KEY);
+    if (!now || !(await this.masterKeyBelongsTo(now))) this.setMasterKey(null, null, this.locks);
+    return false;
   }
 
   /**
@@ -2911,6 +2945,8 @@ export class LiveWalletService implements WalletEngine {
    * builds its own LiveWalletService and only has the password the user typed.
    * For an app-key wallet that password IS the app password, so the same field
    * that used to take a wallet password keeps working with no change there.
+   * `since` is `locks` as it was at the door that asks, before its first await:
+   * a lock that came after it, at whatever wait, leaves the key unheld.
    *
    * It matters just as much for a STALE one. This used to short-circuit on any
    * cached key and never fall back, so a page whose key had been superseded by
@@ -2919,12 +2955,12 @@ export class LiveWalletService implements WalletEngine {
    * cached key is now validated against the record first, and a key that fails
    * that check is simply not there.
    */
-  private async masterKeyFor(store: LiveWalletsStore, password: string): Promise<Uint8Array> {
+  private async masterKeyFor(store: LiveWalletsStore, password: string, since: number): Promise<Uint8Array> {
     const cached = await this.cachedMasterKeyFor(store);
     if (cached) return cached;
     if (!store.appKey) throw new VaultShut(COULD_NOT_OPEN);
     const key = await deriveMasterKey(store.appKey, password);
-    this.setMasterKey(key, store.appKey.salt);
+    this.setMasterKey(key.slice(), store.appKey.salt, since);
     return key;
   }
 
@@ -2938,20 +2974,26 @@ export class LiveWalletService implements WalletEngine {
     store: LiveWalletsStore,
     entry: WalletEntry,
     password: string,
+    since: number,
   ): Promise<string | null> {
-    return this.openEntrySecret(store, entry, password).catch(() => null);
+    return this.openEntrySecret(store, entry, password, since).catch(() => null);
   }
 
   /** The same for unlock(), which has to tell a refused password (null) from anything else that kept the
    *  secret shut (thrown: VaultShut where no other try will open it). */
-  private async openEntrySecret(store: LiveWalletsStore, entry: WalletEntry, password: string): Promise<string | null> {
+  private async openEntrySecret(
+    store: LiveWalletsStore,
+    entry: WalletEntry,
+    password: string,
+    since: number,
+  ): Promise<string | null> {
     try {
       const shut = () => {
         throw new VaultShut(COULD_NOT_OPEN);
       };
       if (isVaultRecordV2(entry.vault)) {
-        const master = await this.masterKeyFor(store, password);
-        return await unlockVaultV2String(entry.vault, master).catch(shut);
+        const master = await this.masterKeyFor(store, password, since);
+        return await unlockVaultV2String(entry.vault, master).catch(shut).finally(() => zeroKey(master));
       }
       try {
         readVaultRecord(entry.vault);
@@ -3021,11 +3063,10 @@ export class LiveWalletService implements WalletEngine {
     try {
       const migrated = await this.updateStore(async (fresh) => {
         // The guard on the key, against the store this write will be based on.
-        if (!(await this.masterKeyBelongsTo(fresh))) {
+        if (!(await this.keyStillStands(fresh))) {
           // Either another page changed the app password under us, or the record
           // is gone, or its salt is not the one this key came from. Either way
           // this key must not wrap anything: stay v1.
-          this.setMasterKey(null);
           return NO_WRITE;
         }
         if (!this.masterKey) return NO_WRITE;
@@ -3131,11 +3172,8 @@ export class LiveWalletService implements WalletEngine {
    * open `fresh.appKey`'s own check blob.
    */
   private async sealUnderProvenKey(fresh: LiveWalletsStore, plaintext: Uint8Array): Promise<VaultRecordV2 | null> {
-    if (!(await this.masterKeyBelongsTo(fresh))) {
-      // Stale, gone, or not this record's: drop it, as cachedMasterKeyFor does.
-      this.setMasterKey(null);
-      return null;
-    }
+    // Stale, gone, or not this record's: nothing is sealed under it.
+    if (!(await this.keyStillStands(fresh))) return null;
     const live = this.masterKey;
     if (!live) return null;
     const master = live.slice(); // synchronous: no await between proof and copy
@@ -3247,18 +3285,20 @@ export class LiveWalletService implements WalletEngine {
    * the wallet on v1, listed and unlockable, exactly as §4 rule 5 requires.
    */
   async unlock(password: string, opts?: { migrate?: boolean }): Promise<boolean> {
-    const edits = this.edits;
+    const since = this.locks;
     const store = await this.loadStore();
     const entry = this.sessionEntry(store);
     if (!entry) throw new Error(COULD_NOT_OPEN);
     const wasV1 = !isVaultRecordV2(entry.vault);
-    const secret = await this.openEntrySecret(store, entry, password);
+    const secret = await this.openEntrySecret(store, entry, password, since);
     if (secret === null) return false;
     // An EVM wallet needs the engine to derive anything: load it first so a
     // build without it refuses the unlock instead of activating a wallet it
     // cannot address or sign for. Same for a Monero wallet and its engine.
     const evm = (entry.family ?? 'utxo') === 'evm' ? await this.requireEvm() : null;
     const monero = (entry.family ?? 'utxo') === 'monero' ? await this.requireMonero() : null;
+    // A lock since the press: nothing of this wallet is taken. Asked again after each await below.
+    if (since !== this.locks) return false;
     this.activateEntry(entry);
     let address: string;
     // A Zcash sibling's watch set, when the entry lacks it (a record restored
@@ -3288,6 +3328,10 @@ export class LiveWalletService implements WalletEngine {
       } finally {
         seed.fill(0);
       }
+      if (since !== this.locks) {
+        zeroZcashKeys(keys);
+        return false;
+      }
       this.setActiveZcashKeys(keys);
       address = keys.primary.address;
       // An entry from before the floor was raised grows here.
@@ -3310,6 +3354,10 @@ export class LiveWalletService implements WalletEngine {
         zeroNebAccount(account);
         throw new Error('This NEB wallet does not match its saved address.');
       }
+      if (since !== this.locks) {
+        zeroNebAccount(account);
+        return false;
+      }
       this.setActiveNebAccount(account, kind);
       address = account.address;
     } else if (entry.kind === 'pk') {
@@ -3323,6 +3371,10 @@ export class LiveWalletService implements WalletEngine {
       // wallet that already existed.
       const { mnemonic, passphrase } = decodeSeedSecret(secret);
       const seed = await mnemonicToSeed(mnemonic, passphrase);
+      if (since !== this.locks) {
+        seed.fill(0);
+        return false;
+      }
       this.setActiveSeed(seed);
       address = evm
         ? // The entry's OWN index: "Account 2" is address index 1 of these words.
@@ -3392,8 +3444,9 @@ export class LiveWalletService implements WalletEngine {
     // whatever entry that store calls active. Re-assert THIS entry: the secret in
     // memory is its secret, and a chain/family taken from another page's switch
     // would derive and sign on the wrong chain.
+    // Unless a lock came meanwhile: the wallet was opened and has been shut, and what is in use now is not ours.
+    if (since !== this.locks) return true;
     this.activateEntry(entry);
-    if (this.dropIfEdited(edits)) return false;
     if (marks.size > 0) this.onMarks?.();
     this.fillSeedIds();
     return true;
@@ -3698,6 +3751,7 @@ export class LiveWalletService implements WalletEngine {
    * the active wallet's own.
    */
   async switchWallet(id: string): Promise<void> {
+    const since = this.locks;
     const switched = await this.updateStore((store) => {
       const entry = store.wallets.find((w) => w.id === id);
       if (!entry) throw new Error('unknown-wallet');
@@ -3727,7 +3781,8 @@ export class LiveWalletService implements WalletEngine {
       store.activeId = id;
       return { entry: { ...entry }, sameSeed };
     });
-    if (switched === NO_WRITE) return;
+    // A lock since the pick: it is written, and what is in use is left as it is.
+    if (switched === NO_WRITE || since !== this.locks) return;
     if (switched.sameSeed) {
       // The broadcast gate is armed per send, for the account that armed it.
       this.allowBroadcast = false;
@@ -3810,7 +3865,7 @@ export class LiveWalletService implements WalletEngine {
       else this.activeId = null; // nothing left to be on
     }
     // The record is gone, so the key derived from it is a key to nothing.
-    if (removed.droppedAppKey) this.setMasterKey(null);
+    if (removed.droppedAppKey) this.setMasterKey(null, null, this.locks);
     // A Monero wallet's scan cache (IndexedDB, the Monero engine design notes
     // §6.5) is its whole receive and spend history: it goes with the wallet.
     // Best effort, after the removal is on disk; a cache that could not be
@@ -3843,13 +3898,13 @@ export class LiveWalletService implements WalletEngine {
   /** Verify `password` against the ACTIVE wallet and return its recovery phrase,
    *  or null on a wrong password. Returns null for a pk-wallet (which has NO
    *  recovery phrase — only a private key). Does not alter session state. */
-  async revealMnemonic(password: string): Promise<string | null> {
+  async revealMnemonic(password: string, since = this.locks): Promise<string | null> {
     // A Monero entry's recovery view is its 25 words plus the restore height
     // (revealSecret), never the BIP39 phrase a sibling was derived from: that
     // phrase is revealed on the entry it belongs to (the Monero engine design
     // notes §9).
     if (this.activeFamily === 'monero') return null;
-    const secret = await this.revealSeedSecret(password);
+    const secret = await this.revealSeedSecret(password, since);
     // The WORDS only: a caller showing this to the user must never be handed the
     // envelope, and the passphrase is revealed separately and deliberately.
     return secret ? secret.mnemonic : null;
@@ -3864,12 +3919,13 @@ export class LiveWalletService implements WalletEngine {
    */
   async revealSeedSecret(
     password: string,
+    since = this.locks,
   ): Promise<{ mnemonic: string; passphrase: string } | null> {
     const store = await this.loadStore();
     const entry = this.sessionEntry(store);
     if (!entry) return null;
     if (entry.kind === 'pk') return null; // pk-wallets have no seed phrase
-    const raw = await this.revealEntrySecret(store, entry, password);
+    const raw = await this.revealEntrySecret(store, entry, password, since);
     if (raw === null) return null;
     const decoded = decodeSeedSecret(raw);
     // An imported Monero wallet holds 25 Monero words, not a BIP39 phrase:
@@ -3895,19 +3951,21 @@ export class LiveWalletService implements WalletEngine {
     store: LiveWalletsStore,
     entry: WalletEntry,
     password: string,
+    since: number,
   ): Promise<string | null> {
     if (isVaultRecordV2(entry.vault)) {
       if (!store.appKey) return null;
       if (!(await verifyAppPassword(store.appKey, password))) return null;
     }
-    return this.decryptEntrySecret(store, entry, password);
+    const secret = await this.decryptEntrySecret(store, entry, password, since);
+    return this.unlessLocked(since, secret);
   }
 
   /** Verify `password`, then return the ACTIVE wallet's private key as WIF, or
    *  null on a wrong password. For a pk-wallet the stored secret IS the WIF; for
    *  a seed-wallet the key at m/44'/coin'/0'/0/index is derived. Any secret
    *  decrypted here is local and zeroed; the active in-memory secret is untouched. */
-  async revealPrivateKeyWif(password: string, index = 0): Promise<string | null> {
+  async revealPrivateKeyWif(password: string, index = 0, since = this.locks): Promise<string | null> {
     const store = await this.loadStore();
     const entry = this.sessionEntry(store);
     if (!entry) return null;
@@ -3917,7 +3975,7 @@ export class LiveWalletService implements WalletEngine {
     const family = entry.family ?? 'utxo';
     // A NEB wallet's key is not a WIF: revealNebSecret() answers its 64 hex.
     if (family === 'monero' || family === 'zcash' || family === 'substrate' || family === 'neb') return null;
-    const secret = await this.revealEntrySecret(store, entry, password);
+    const secret = await this.revealEntrySecret(store, entry, password, since);
     if (secret === null) return null;
     if (entry.kind === 'pk') return secret; // stored value is already the canonical WIF (or the raw hex key for EVM)
     // decodeSeedSecret: a passphrase wallet's vault holds an envelope, and the
@@ -3932,12 +3990,12 @@ export class LiveWalletService implements WalletEngine {
         const evm = await this.requireEvm();
         const key = evm.deriveEvmKey(seed, entry.hdIndex ?? 0);
         try {
-          return '0x' + bytesToHex(key.privateKey);
+          return this.unlessLocked(since, '0x' + bytesToHex(key.privateKey));
         } finally {
           key.privateKey.fill(0);
         }
       }
-      return deriveAddress(seed, this.netFor(this.utxoNetworkOf(entry.network)), entry.account ?? 0, 0, index).wif;
+      return this.unlessLocked(since, deriveAddress(seed, this.netFor(this.utxoNetworkOf(entry.network)), entry.account ?? 0, 0, index).wif);
     } finally {
       seed.fill(0);
     }
@@ -3972,6 +4030,7 @@ export class LiveWalletService implements WalletEngine {
   async revealNoPasswordBackup(
     walletId: string,
   ): Promise<{ kind: WalletKind; secret: string } | null> {
+    const since = this.locks;
     const store = await this.loadStore();
     const entry = store.wallets.find((w) => w.id === walletId);
     if (!entry) return null;
@@ -3984,10 +4043,10 @@ export class LiveWalletService implements WalletEngine {
     }
     // A 'pk' wallet has NO recovery phrase: the stored value IS its key (the
     // canonical WIF, or the 0x hex key for an EVM account), which is its backup.
-    if ((entry.kind ?? 'seed') === 'pk') return { kind: 'pk', secret: raw };
+    if ((entry.kind ?? 'seed') === 'pk') return this.unlessLocked(since, { kind: 'pk', secret: raw });
     // The WORDS only, exactly as revealMnemonic hands them over: the envelope a
     // passphrase wallet stores is never shown to a user.
-    return { kind: 'seed', secret: decodeSeedSecret(raw).mnemonic };
+    return this.unlessLocked(since, { kind: 'seed', secret: decodeSeedSecret(raw).mnemonic });
   }
 
   private requireSeed(): Uint8Array {
@@ -4142,6 +4201,7 @@ export class LiveWalletService implements WalletEngine {
     name?: string,
     opts?: { usedBefore?: boolean; restoreHeight?: number; password?: string },
   ): Promise<WalletSummary> {
+    const since = this.locks;
     const monero = await this.requireMonero();
     const wanted = opts?.restoreHeight;
     if (wanted !== undefined && !(Number.isSafeInteger(wanted) && wanted >= 0)) throw new Error('bad-restore-height');
@@ -4160,7 +4220,7 @@ export class LiveWalletService implements WalletEngine {
       keys = monero.moneroKeysFromBip39Seed(this.seed);
     } else {
       if (opts?.password === undefined) throw new Error('locked');
-      const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password);
+      const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password, since);
       if (secret === null) throw new Error('wrong-password');
       seedId = source.seedId ?? (await seedIdOfWords(decodeSeedSecret(secret)));
       keys = this.moneroKeysFromSecret(monero, secret);
@@ -4210,10 +4270,9 @@ export class LiveWalletService implements WalletEngine {
         return entry;
       });
       if (created === NO_WRITE) throw new Error('could not save the wallet');
-      this.activateEntry(created);
       // The keys are taken over by the session (zeroed on lock); the BIP39
       // seed of the source goes with setActiveMoneroKeys.
-      this.setActiveMoneroKeys(keys);
+      this.take(since, created, () => this.setActiveMoneroKeys(keys), () => monero.zeroMoneroKeys(keys));
       return this.summaryOf(created);
     } catch (e) {
       if (this.moneroKeys !== keys) monero.zeroMoneroKeys(keys);
@@ -4249,6 +4308,7 @@ export class LiveWalletService implements WalletEngine {
     name?: string,
     password?: string,
   ): Promise<WalletSummary> {
+    const since = this.locks;
     const monero = await this.requireMonero();
     if (!Number.isSafeInteger(restoreHeight) || restoreHeight < 0) {
       throw new Error('Restore height must be a whole number, zero or more.');
@@ -4293,8 +4353,7 @@ export class LiveWalletService implements WalletEngine {
         return entry;
       });
       if (created === NO_WRITE) throw new Error('could not save the wallet');
-      this.activateEntry(created);
-      this.setActiveMoneroKeys(keys);
+      this.take(since, created, () => this.setActiveMoneroKeys(keys), () => monero.zeroMoneroKeys(keys));
       return this.summaryOf(created);
     } catch (e) {
       if (this.moneroKeys !== keys) monero.zeroMoneroKeys(keys);
@@ -4333,6 +4392,7 @@ export class LiveWalletService implements WalletEngine {
    * source, 'already-added' when a Zcash entry with this address exists.
    */
   async addZcashAccount(sourceWalletId: string, name?: string, opts?: { password?: string }): Promise<WalletSummary> {
+    const since = this.locks;
     const store = await this.loadStore();
     const source = store.wallets.find((w) => w.id === sourceWalletId);
     if (!source) throw new Error('unknown-wallet');
@@ -4351,7 +4411,7 @@ export class LiveWalletService implements WalletEngine {
       // seed it makes is wiped as soon as the keys exist. An import from 25
       // Monero words has no phrase to derive from.
       if (opts?.password === undefined) throw new Error('locked');
-      const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password);
+      const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password, since);
       if (secret === null) throw new Error('wrong-password');
       const { mnemonic, passphrase } = decodeSeedSecret(secret);
       if (isLegacyMoneroSecret(mnemonic)) throw new Error('not-a-seed-wallet');
@@ -4398,10 +4458,9 @@ export class LiveWalletService implements WalletEngine {
         return entry;
       });
       if (created === NO_WRITE) throw new Error('could not save the wallet');
-      this.activateEntry(created);
       // The keys are taken over by the session (zeroed on lock); the BIP39
       // seed of the source goes with setActiveZcashKeys.
-      this.setActiveZcashKeys(keys);
+      this.take(since, created, () => this.setActiveZcashKeys(keys), () => zeroZcashKeys(keys));
       return this.summaryOf(created);
     } catch (e) {
       if (this.zcashKeys !== keys) zeroZcashKeys(keys);
@@ -4437,6 +4496,7 @@ export class LiveWalletService implements WalletEngine {
    * as the other sibling actions do.
    */
   async addSubstrateAccount(sourceWalletId: string, password: string, name?: string): Promise<WalletSummary> {
+    const since = this.locks;
     const store = await this.loadStore();
     const source = store.wallets.find((w) => w.id === sourceWalletId);
     if (!source) throw new Error('unknown-wallet');
@@ -4444,7 +4504,7 @@ export class LiveWalletService implements WalletEngine {
     if ((source.kind ?? 'seed') !== 'seed' || sourceFamily === 'substrate') throw new Error('not-a-seed-wallet');
     if (this.activeId !== sourceWalletId || this.activeKind !== 'seed' || !this.isUnlocked()) throw new Error('locked');
     // The ONLY variable that ever holds the words; dropped right after use.
-    let secret: string | null = await this.decryptEntrySecret(store, source, source.passwordless ? '' : password);
+    let secret: string | null = await this.decryptEntrySecret(store, source, source.passwordless ? '' : password, since);
     if (secret === null) throw new Error('wrong-password');
     let account: SubstrateAccount;
     let seedId: string | undefined;
@@ -4486,8 +4546,7 @@ export class LiveWalletService implements WalletEngine {
         return entry;
       });
       if (created === NO_WRITE) throw new Error('could not save the wallet');
-      this.activateEntry(created);
-      this.setActiveSubstrateAccount(account);
+      this.take(since, created, () => this.setActiveSubstrateAccount(account), () => zeroSubstrateAccount(account));
       return this.summaryOf(created);
     } catch (e) {
       if (this.substrateAccount !== account) zeroSubstrateAccount(account);
@@ -4518,15 +4577,16 @@ export class LiveWalletService implements WalletEngine {
    * wrong password or when the active wallet is not a NEB wallet.
    */
   async revealNebSecret(password: string): Promise<string | null> {
+    const since = this.locks;
     const store = await this.loadStore();
     const entry = this.sessionEntry(store);
     if (!entry || (entry.family ?? 'utxo') !== 'neb') return null;
-    const secret = await this.revealEntrySecret(store, entry, password);
+    const secret = await this.revealEntrySecret(store, entry, password, since);
     if (secret === null) return null;
     const account = await this.nebAccountFromVault(secret, entry.kind === 'pk' ? 'pk' : 'seed');
     try {
       if (entry.address && entry.address !== account.address) return null;
-      return nebSecretToHex(account.secret);
+      return this.unlessLocked(since, nebSecretToHex(account.secret));
     } finally {
       zeroNebAccount(account);
     }
@@ -4542,6 +4602,7 @@ export class LiveWalletService implements WalletEngine {
    * 'not-a-seed-wallet' and 'already-added' as the other sibling actions do.
    */
   async addNebAccount(sourceWalletId: string, name?: string, opts?: { password?: string }): Promise<WalletSummary> {
+    const since = this.locks;
     const store = await this.loadStore();
     const source = store.wallets.find((w) => w.id === sourceWalletId);
     if (!source) throw new Error('unknown-wallet');
@@ -4560,7 +4621,7 @@ export class LiveWalletService implements WalletEngine {
       }
     } else {
       if (opts?.password === undefined) throw new Error('locked');
-      const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password);
+      const secret = await this.decryptEntrySecret(store, source, source.passwordless ? '' : opts.password, since);
       if (secret === null) throw new Error('wrong-password');
       account = await this.nebAccountFromVault(secret, 'seed');
       seedId = source.seedId ?? (await seedIdOfWords(decodeSeedSecret(secret)));
@@ -4596,8 +4657,7 @@ export class LiveWalletService implements WalletEngine {
         return entry;
       });
       if (created === NO_WRITE) throw new Error('could not save the wallet');
-      this.activateEntry(created);
-      this.setActiveNebAccount(account, 'seed');
+      this.take(since, created, () => this.setActiveNebAccount(account, 'seed'), () => zeroNebAccount(account));
       return this.summaryOf(created);
     } catch (e) {
       if (this.nebAccount !== account) zeroNebAccount(account);
@@ -4615,6 +4675,7 @@ export class LiveWalletService implements WalletEngine {
    * with this address exists, and the key parser's own error for bad input.
    */
   async importNebKey(secretHex: string, password: string, name?: string): Promise<WalletSummary> {
+    const since = this.locks;
     const raw = parseNebSecretHex(secretHex);
     let account: NebAccount;
     let canonical: string;
@@ -4651,8 +4712,7 @@ export class LiveWalletService implements WalletEngine {
         return entry;
       });
       if (created === NO_WRITE) throw new Error('could not save the wallet');
-      this.activateEntry(created);
-      this.setActiveNebAccount(account, 'pk');
+      this.take(since, created, () => this.setActiveNebAccount(account, 'pk'), () => zeroNebAccount(account));
       return this.summaryOf(created);
     } catch (e) {
       if (this.nebAccount !== account) zeroNebAccount(account);
@@ -4692,6 +4752,8 @@ export class LiveWalletService implements WalletEngine {
       return true;
     } catch {
       return false;
+    } finally {
+      zeroKey(master);
     }
   }
 
@@ -4749,6 +4811,8 @@ export class LiveWalletService implements WalletEngine {
       secret = await unlockVaultV2String(entry.vault as VaultRecordV2, master);
     } catch {
       throw new Error(SESSION_KEY_UNAVAILABLE);
+    } finally {
+      zeroKey(master);
     }
     if (!isPk) {
       const { mnemonic } = decodeSeedSecret(secret);
@@ -4851,19 +4915,20 @@ export class LiveWalletService implements WalletEngine {
    * wallet its key. Null on a wrong password.
    */
   async revealSecret(password: string): Promise<RevealedSecret | null> {
+    const since = this.locks;
     const store = await this.loadStore();
     const entry = this.sessionEntry(store);
     if (!entry) return null;
     if ((entry.family ?? 'utxo') !== 'monero') {
       if ((entry.kind ?? 'seed') === 'pk') {
-        const wif = await this.revealPrivateKeyWif(password);
+        const wif = await this.revealPrivateKeyWif(password, 0, since);
         return wif === null ? null : { kind: 'private-key', wif };
       }
-      const mnemonic = await this.revealMnemonic(password);
+      const mnemonic = await this.revealMnemonic(password, since);
       return mnemonic === null ? null : { kind: 'mnemonic', mnemonic };
     }
     const monero = await this.requireMonero();
-    const raw = await this.revealEntrySecret(store, entry, password);
+    const raw = await this.revealEntrySecret(store, entry, password, since);
     if (raw === null) return null;
     const restoreHeight = entry.restoreHeight ?? monero.MONERO_RELEASE_HEIGHT;
     const { mnemonic } = decodeSeedSecret(raw);
@@ -5014,6 +5079,7 @@ export class LiveWalletService implements WalletEngine {
    * account tree to extend).
    */
   async addEvmAccount(name?: string): Promise<{ id: string; hdIndex: number; address: string }> {
+    const since = this.locks;
     const evm = await this.requireEvm();
     const result = await this.updateStore((store) => {
       // requireEvmSeedEntry FIRST: "this wallet has no account tree" is the
@@ -5042,7 +5108,7 @@ export class LiveWalletService implements WalletEngine {
     if (result === NO_WRITE) throw new Error('could not save the account');
     // No lock(): same seed, new index. activateEntry moves the cached index so
     // the address and the signing key follow immediately.
-    this.activateEntry(result.created);
+    if (since === this.locks) this.activateEntry(result.created);
     return { id: result.id, hdIndex: result.hdIndex, address: result.address };
   }
 
@@ -5408,6 +5474,7 @@ export class LiveWalletService implements WalletEngine {
    *  BIP-44's rule only behind a last account with history ('account-unused'),
    *  and no further than the scan walks, so a later scan finds every account. */
   async addUtxoAccount(): Promise<{ id: string; account: number }> {
+    const since = this.locks;
     if (this.activeFamily !== 'utxo' || this.activeKind === 'pk') throw new Error('not-utxo-seed');
     const before = await this.loadStore();
     const from = this.sessionEntry(before);
@@ -5444,8 +5511,10 @@ export class LiveWalletService implements WalletEngine {
       return { created, id, account };
     });
     if (result === NO_WRITE) throw new Error('could not save the account');
-    this.activateEntry(result.created);
-    this.allowBroadcast = false;
+    if (since === this.locks) {
+      this.activateEntry(result.created);
+      this.allowBroadcast = false;
+    }
     return { id: result.id, account: result.account };
   }
 

@@ -421,9 +421,9 @@ export function LiveApp() {
           onBack={() => setSubView({ name: 'settings' })}
           // The service has already made the imported wallet active and
           // unlocked; the store lands on it (address, list, first scan).
-          onImported={() => {
+          onImported={(id) => {
             setSubView({ name: 'home' });
-            void useLiveStore.getState().openAddedMoneroWallet();
+            void useLiveStore.getState().openAddedMoneroWallet(id);
           }}
         />
       </Suspense>,

@@ -383,7 +383,7 @@ describe('every way into Home starts unread, after a wallet that was offline', (
       'a Monero wallet just added',
       async () => {
         wentOffline();
-        await state().openAddedMoneroWallet();
+        await state().openAddedMoneroWallet(state().activeWalletId!);
       },
     ],
   ])('%s', async (_way, enter) => {

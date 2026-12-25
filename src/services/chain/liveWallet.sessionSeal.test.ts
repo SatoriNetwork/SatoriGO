@@ -13,6 +13,7 @@ import { LiveWalletService, SESSION_KEY_UNAVAILABLE } from './liveWallet';
 import { getStorage, MemoryStorageAdapter, setStorageForTests } from '../storage';
 import { unlockVaultV2String, type VaultRecordV2 } from './vault';
 import type { ElectrumClient } from './electrumTypes';
+import { makeLegacyV1AppKey } from '../../test/legacyAppKey';
 
 const client = {
   connect: async () => {},
@@ -122,6 +123,34 @@ describe('Monero words imported with the app open', () => {
       expect(await opens('Savings', APP_PW), `call ${k}: typed again`).toBe(true);
     }
   }, 120_000);
+
+  // The record of the first shape is the one a change of password makes a new key for.
+  it.each(['of today', 'of the first shape'])(
+    'another page changes the app password between its check and its write (a record %s): never a wallet neither password opens',
+    async (shape) => {
+      const { storage, svc: made } = await phone();
+      let svc = made;
+      if (shape === 'of the first shape') {
+        const record = (await storage.get<object>('liveWallets'))!;
+        await storage.set('liveWallets', { ...record, appKey: (await makeLegacyV1AppKey(APP_PW)).record });
+        svc = new LiveWalletService(client);
+        expect(await svc.unlockApp(APP_PW)).toBe(true);
+      }
+      const inner = svc as unknown as { updateStore: (mutate: unknown) => Promise<unknown> };
+      const write = inner.updateStore.bind(svc);
+      vi.spyOn(inner, 'updateStore').mockImplementationOnce(async (mutate) => {
+        expect(await new LiveWalletService(client).changeAppPassword(APP_PW, `${APP_PW}, changed`)).toEqual({ ok: true });
+        return write(mutate);
+      });
+      const answer = await svc.importMoneroWallet(WORDS, HEIGHT, 'Savings').then(
+        () => 'saved',
+        (e: Error) => e.message,
+      );
+      if ((await names()).includes('Savings')) expect(await opens('Savings', `${APP_PW}, changed`)).toBe(true);
+      else expect(answer).toBe(SESSION_KEY_UNAVAILABLE);
+    },
+    120_000,
+  );
 
   it('stores the words in full at the height given, and names the wallet that already has them', async () => {
     const { svc } = await phone();

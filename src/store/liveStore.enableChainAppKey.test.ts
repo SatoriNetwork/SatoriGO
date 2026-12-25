@@ -393,7 +393,7 @@ describe('review fixes: ordering, binding, and a lock during the write', () => {
         },
       };
     });
-    expect(await state().enableChain('ravencoin-mainnet', '')).toEqual({ ok: true });
+    expect(await state().enableChain('ravencoin-mainnet', '')).toEqual({ ok: false });
     expect(state().phase).toBe('app-locked');
     expect(state().address).toBe('');
     expect(state().appUnlocked).toBe(false);

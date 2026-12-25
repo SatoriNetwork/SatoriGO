@@ -1607,7 +1607,7 @@ export function LiveOnboarding() {
               onBack={() => setStep('choose')}
               // The service has already made the imported wallet active and
               // unlocked; the store lands on it (phase ready, first scan).
-              onImported={() => void openAddedMoneroWallet()}
+              onImported={(id) => void openAddedMoneroWallet(id)}
             />
           </Suspense>
         )}

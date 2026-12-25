@@ -31,6 +31,7 @@ const hoisted = vi.hoisted(() => ({
   network: vi.fn(),
   family: vi.fn(),
   listWallets: vi.fn(),
+  inUse: 'w1',
 }));
 
 vi.mock('../services/chain/liveWallet', () => {
@@ -47,7 +48,7 @@ vi.mock('../services/chain/liveWallet', () => {
       return hoisted.provider;
     }
     activeWalletId() {
-      return 'w1';
+      return hoisted.inUse;
     }
     isUnlocked() {
       return true;
@@ -87,7 +88,12 @@ vi.mock('../services/chain/liveWallet', () => {
     lock() {}
     lockApp() {}
     async switchWallet() {}
-    async addZcashAccount() {}
+    // As the real one: the wallet it added is the one in use by the time it answers.
+    async addZcashAccount() {
+      hoisted.inUse = 'w2';
+      hoisted.family.mockReturnValue('zcash');
+      return { id: 'w2' };
+    }
     async importPrivateKey() {}
   }
   // liveStore reads the cap for its "address limit reached" copy, so the mocked
@@ -176,6 +182,7 @@ const state = () => useLiveStore.getState();
 
 beforeEach(() => {
   vi.resetAllMocks();
+  hoisted.inUse = 'w1';
   setStorageForTests(new MemoryStorageAdapter());
   hoisted.provider.getNetworkStatus.mockResolvedValue(netConnected);
   hoisted.provider.getAllAssetBalances.mockResolvedValue([]);
