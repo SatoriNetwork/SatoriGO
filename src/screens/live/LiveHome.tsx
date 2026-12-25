@@ -103,6 +103,7 @@ import { stakingRowLabel } from './stakingRowLabel';
 import { FoldNote, foldReason, markWord, rowMark, useFoldRule, type Folded } from './foldedActivity';
 import { useShortViewport } from './shortViewport';
 import { MoneroSyncProgress } from './MoneroSyncProgress';
+import { MONERO_OPENING } from './MoneroClosed';
 import { syncCounts } from './moneroSyncEta';
 import { moneroUnlockHint } from './moneroUnlock';
 
@@ -2697,7 +2698,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                   style={{ fontSize: 11, marginTop: 4, lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }}
                 >
                   {moneroSlice.status === 'opening'
-                    ? 'Opening the Monero wallet…'
+                    ? MONERO_OPENING
                     : moneroSlice.status === 'syncing'
                       ? moneroSlice.sync
                         ? <MoneroSyncProgress sync={moneroSlice.sync} />

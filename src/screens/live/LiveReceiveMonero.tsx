@@ -20,6 +20,7 @@ import { TokenIcon } from '../../components/BrandLogo';
 import { useLiveStore } from '../../store/liveStore';
 import type { MoneroSubaddress } from '../../services/chain/monero/scanner';
 import { LiveNav } from './LiveNav';
+import { MoneroClosed } from './MoneroClosed';
 
 interface LiveReceiveMoneroProps {
   onBack(): void;
@@ -128,9 +129,7 @@ export function LiveReceiveMonero({ onBack }: LiveReceiveMoneroProps) {
           <span />
         </div>
         <div className="app-content">
-          <div className="banner danger" data-testid="live-xmr-receive-closed">
-            Your Monero wallet is not open. Unlock it to receive.
-          </div>
+          <MoneroClosed to="receive" />
         </div>
         <LiveNav />
       </div>

@@ -30,6 +30,7 @@ import { typedAmount } from '../../services/chain/amounts';
 import type { MoneroPriority } from '../../services/chain/monero/fees';
 import { isValidMoneroAddress } from '../../services/chain/monero/address';
 import { LiveNav } from './LiveNav';
+import { MoneroClosed } from './MoneroClosed';
 import { ContactsPicker, MyWalletsPicker, SaveContactPanel } from './RecipientPickers';
 import { useSending } from './useSending';
 
@@ -358,9 +359,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
           <span />
         </div>
         <div className="app-content">
-          <div className="banner danger" data-testid="live-xmr-send-closed">
-            Your Monero wallet is not open. Unlock it to send.
-          </div>
+          <MoneroClosed to="send" />
         </div>
         <LiveNav />
       </div>
