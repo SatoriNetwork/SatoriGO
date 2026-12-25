@@ -9,6 +9,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { NativeSatoriPage } from '../../platform/types';
 import { createPageBridge } from '../../services/satoriPage/pageBridge';
+import { SATORI_ORIGIN } from '../../services/satoriOrigin';
+import { useLiveStore } from '../../store/liveStore';
 import { hostedFrame, type DappHostSession } from '../dapp/DappApproval';
 import { DappApprovalEvm } from '../dapp/DappApprovalEvm';
 import { useTabInFront } from './tabFront';
@@ -44,6 +46,17 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
   // kept through a lock or a change of screen, unshown. Asked anew, the same request could be
   // confirmed and sent twice.
   const [sending, setSending] = useState(false);
+
+  // A disconnect in Settings is told to the page, and told again at each change of the open account for
+  // as long as the page holds none: it asks then to connect, and is offered the one that is open.
+  const listed = useLiveStore((s) => s.connectedSites.some((c) => c.family === 'evm' && c.origin === SATORI_ORIGIN));
+  const was = useRef(listed);
+  const off = useRef(false);
+  useEffect(() => {
+    if (was.current && !listed) off.current = true;
+    was.current = listed;
+    if (off.current) void bridge.disconnected(sending);
+  }, [bridge, listed, session.activeWalletId, sending]);
 
   if (!pending || (!shown && !sending)) return null;
   return (

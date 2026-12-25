@@ -35,7 +35,7 @@ import {
   Wallet,
   Activity,
 } from 'lucide-react';
-import { isAndroid, nativeAlerts, nativePhoneData } from '#platform-native';
+import { isAndroid, nativeAlerts, nativePhoneData, nativeSatoriPage } from '#platform-native';
 import { ExplorerUrlField } from './ExplorerUrlField';
 import { LiveAlerts } from './LiveAlerts';
 import { isSetUp, LivePhoneData, STOPS_AND_DELETES } from './LivePhoneData';
@@ -1273,11 +1273,12 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     /** Basic mode simply does not render the expert rows (one list, not two
      *  divergent ones). The address book is never expert-only. */
     const visible = (id: RootRowId) => {
-      // Browser only: dApp grants (no dApp can reach the app) and the deposit
-      // alerts, which the extension's background worker checks.
-      // The Android app's own alerts take the section instead (LiveAlerts.tsx).
+      // Browser only: the deposit alerts, which the extension's background worker
+      // checks. The Android app's own alerts take the section instead (LiveAlerts.tsx).
       if (id === 'notifications' && nativeAlerts) return true;
-      if (__NATIVE__ && (id === 'sites' || id === 'notifications')) return false;
+      if (__NATIVE__ && id === 'notifications') return false;
+      // In an app, a site reaches the wallet only as the Satori tab's (Android).
+      if (__NATIVE__ && id === 'sites' && !nativeSatoriPage) return false;
       if (id === 'phone') return nativePhoneData !== null;
       // Monero rows follow the engine and the active wallet, not the mode.
       if (id === 'monero') return moneroChain !== null;
@@ -1319,7 +1320,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           </div>
           <span className="text-faint" style={{ fontSize: 10, display: 'block', marginTop: 6 }}>
             {settingsMode === 'basic'
-              ? `Everyday settings only. Expert adds servers, addresses, ${__NATIVE__ ? '' : 'connected sites, '}export and diagnostics.`
+              ? `Everyday settings only. Expert adds servers, addresses, ${__NATIVE__ && !nativeSatoriPage ? '' : 'connected sites, '}export and diagnostics.`
               : 'Everything, including settings that can break your connection if set wrong.'}
           </span>
         </div>
@@ -2746,28 +2747,35 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
 
       {section === 'sites' && (
         <div data-testid="live-connected-sites">
-          <div className="list-row" style={{ marginBottom: 6 }}>
-            <span className="row-main">
-              <span className="row-title">Default browser wallet</span>
-              <span className="desc-whole">
-                Use Satori GO for Base and Ethereum sites even when MetaMask or another wallet is
-                installed. Off: the other wallet stays the default and sites that list wallets
-                still offer Satori GO. Applies when a page is reloaded.
+          {/* The browser's own setting: an app has no other wallet to stand beside. */}
+          {!__NATIVE__ && (
+            <div className="list-row" style={{ marginBottom: 6 }}>
+              <span className="row-main">
+                <span className="row-title">Default browser wallet</span>
+                <span className="desc-whole">
+                  Use Satori GO for Base and Ethereum sites even when MetaMask or another wallet is
+                  installed. Off: the other wallet stays the default and sites that list wallets
+                  still offer Satori GO. Applies when a page is reloaded.
+                </span>
               </span>
-            </span>
-            <Toggle
-              checked={evmDefaultWallet}
-              onChange={setEvmDefaultWallet}
-              label="Default browser wallet"
-              testId="live-set-evm-default-wallet"
-            />
-          </div>
+              <Toggle
+                checked={evmDefaultWallet}
+                onChange={setEvmDefaultWallet}
+                label="Default browser wallet"
+                testId="live-set-evm-default-wallet"
+              />
+            </div>
+          )}
           {connectedSites.length === 0 ? (
             <div data-testid="live-sites-empty">
               <EmptyState
                 icon={<Link2 size={22} />}
                 title="No connected sites"
-                description="Sites you connect to Satori GO (Evrmore or Base/Ethereum) will appear here."
+                description={
+                  __NATIVE__
+                    ? 'Open the wallet you want, then the Satori tab: it asks to connect.'
+                    : 'Sites you connect to Satori GO (Evrmore or Base/Ethereum) will appear here.'
+                }
               />
             </div>
           ) : (

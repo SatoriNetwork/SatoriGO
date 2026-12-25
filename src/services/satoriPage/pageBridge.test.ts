@@ -305,3 +305,47 @@ describe("the Satori site's keys", () => {
     expect(r).toEqual({ error: { code: 4200, message: expect.stringContaining('satori_derivedKeys') } });
   });
 });
+
+describe('the site may have been disconnected in Settings', () => {
+  const disconnect = () => getStorage().set('dappEvmApprovedOrigins', []);
+  const GONE = { event: 'accountsChanged', data: [] };
+  const refused = { id: 's', error: { code: 4100, message: 'This site is no longer connected.' } };
+
+  it('with an account still, the page is told nothing', async () => {
+    await connect('evm1');
+    await bridge.disconnected(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('with none, it is told so as the extension tells a site', async () => {
+    await connect('evm1');
+    await disconnect();
+    await bridge.disconnected(false);
+    expect(send.mock.calls).toEqual([[GONE]]);
+  });
+
+  it('a signature that waited is refused first, and is never shown after', async () => {
+    await connect('evm1');
+    await ask('s', 'personal_sign', ['0x6869', ADDR]);
+    await disconnect();
+    await bridge.disconnected(false);
+    expect(send.mock.calls).toEqual([[refused], [GONE]]);
+    expect(bridge.pending()).toBeNull();
+  });
+
+  it('a send that is out is left to its own screen to answer', async () => {
+    await connect('evm1');
+    await ask('t', 'eth_sendTransaction', [{ from: ADDR, to: ADDR2, value: '0x1' }]);
+    await disconnect();
+    await bridge.disconnected(true);
+    expect(send.mock.calls).toEqual([[GONE]]);
+    expect(bridge.pending()?.id).toBe('t');
+  });
+
+  it('the ask to connect again, already waiting, stays', async () => {
+    await ask('c', 'eth_requestAccounts');
+    await bridge.disconnected(false);
+    expect(send.mock.calls).toEqual([[GONE]]);
+    expect(bridge.pending()?.id).toBe('c');
+  });
+});

@@ -54,6 +54,10 @@ export interface PageBridge {
   subscribe(listener: () => void): () => void;
   /** The person's answer to the waiting request `id`. Taken once. */
   settle(id: string, outcome: PageBridgeOutcome): Promise<void>;
+  /** The site may have been disconnected in Settings. If it holds no account, the page is told so, as the
+   *  extension tells a site, and what it asked to have signed or sent is refused: all but one that is
+   *  `out`, sent or on its way, which its own screen answers. */
+  disconnected(out: boolean): Promise<void>;
 }
 
 /** The wallet as it is open in the app. */
@@ -99,7 +103,7 @@ export function createPageBridge(deps: { send(message: PageBridgeMessage): void;
   const answer = (id: string, result: unknown, error: EvmProviderError | undefined) =>
     deps.send(error ? { id, error } : { id, result });
 
-  return {
+  const bridge: PageBridge = {
     async request(message, origin) {
       const m = message as { id?: unknown; method?: unknown; params?: unknown } | null;
       if (!m || typeof m.id !== 'string' || typeof m.method !== 'string') return;
@@ -146,5 +150,19 @@ export function createPageBridge(deps: { send(message: PageBridgeMessage): void;
       }
       answer(id, outcome.result, toEvmProviderError(outcome.error));
     },
+
+    async disconnected(out) {
+      const held = await handleEvmDappRequest(
+        { type: 'evm-dapp', id: '', method: 'eth_accounts', origin: SATORI_ORIGIN },
+        { defer: async () => ({}), pushEvent: () => undefined }, // an account is read: neither is used
+      );
+      if ((held.result as string[] | undefined)?.length) return;
+      // An ask to connect is what a page with no account has waiting: it stays.
+      if (waiting && waiting.method !== 'eth_requestAccounts' && !out) {
+        await bridge.settle(waiting.id, { error: { code: 4100, message: 'This site is no longer connected.' } });
+      }
+      deps.send({ event: 'accountsChanged', data: [] });
+    },
   };
+  return bridge;
 }
