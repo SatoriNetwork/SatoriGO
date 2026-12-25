@@ -92,23 +92,25 @@ export function LiveForceAppPassword() {
     if (error && isNativeShell()) errorLine.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
-  // WHAT IS SAID IS BY WALLET, NOT BY ENTRY (walletsBySecret): counted once, under its first entry's
-  // name, with one backup to show, the one of an entry that opens with nothing typed (`id`).
-  // Setting the password still moves every entry. No wallet is app-protected while this screen is up,
-  // so each is one this screen exists for (`unprotected`) or one it leaves alone (`ownPassword`).
+  // WHAT IS SAID IS BY WALLET, NOT BY ENTRY (walletsBySecret): counted once, with one backup to show.
+  // No wallet is app-protected while this screen is up, so an entry opens with nothing typed or has a
+  // password of its own, and one wallet can have both. It is called by its first entry that opens with
+  // nothing, where it has one (`unprotected`: setting the password moves every such entry). Where an
+  // entry has its own password that is said too, by that entry's name (`ownPassword`).
   const counted = walletsBySecret(wallets).map((entries) => {
     const open = entries.filter((w) => w.passwordless);
-    const { name, kind, address } = entries[0];
-    return { id: (open[0] ?? entries[0]).id, name, kind, address, open };
+    const { id, name, kind, address } = open[0] ?? entries[0];
+    return { id, name, kind, address, open, own: entries.find((w) => !w.passwordless) };
   });
   const unprotected = counted.filter((c) => c.open.length > 0);
-  const ownPassword = counted.filter((c) => c.open.length === 0);
+  const ownPassword = counted.flatMap((c) => c.own ?? []);
   const revealTarget = unprotected.find((w) => w.id === revealId) ?? null;
   // Magic let two wallets have one name, and two buttons that read alike can have one phrase written down
-  // twice and the other never. Where two of the wallets counted here share a name, the address the move listed
-  // (the first entry's) stands beside it, in every sentence, on the button and on the sheet.
-  const apart = (c: (typeof counted)[number]) => apartFromNamesake(c, counted);
-  const said = (c: (typeof counted)[number], name = c.name): Said => ({ name, apart: apart(c) });
+  // twice and the other never. Where two entries named here (two wallets, or one wallet's two) are called by one
+  // name, the address of each stands beside it, in every sentence, on the button and on the sheet.
+  type Named = Parameters<typeof apartFromNamesake>[0];
+  const apart = (c: Named) => apartFromNamesake(c, [...counted, ...ownPassword]);
+  const said = (c: Named, name = c.name): Said => ({ name, apart: apart(c) });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,7 +138,7 @@ export function LiveForceAppPassword() {
     setConfirm('');
     // ONE wallet, all of it moved, nothing left to explain: go straight in.
     // Anything else and the user is owed the state they are now in.
-    if (counted.length <= 1 && result.kept.length === 0) {
+    if (counted.length <= 1 && ownPassword.length === 0 && result.kept.length === 0) {
       await finishForcedAppPassword();
       return;
     }
@@ -289,7 +291,7 @@ export function LiveForceAppPassword() {
         <p className="text-faint force-pw-text" data-testid="live-force-app-password-wallets">
           {n === 1 ? 'Wallet with no password: ' : 'Wallets with no password: '}
           {listed(unprotected.map((c) => said(c)))}.
-          {mixed && (
+          {ownPassword.length > 0 && (
             <>
               {' '}
               {ownPassword.length === 1

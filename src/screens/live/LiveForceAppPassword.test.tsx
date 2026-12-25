@@ -496,6 +496,7 @@ describe('wallets are counted by their words or key, not by entry', () => {
     fireEvent.change(screen.getByTestId('live-force-app-pw-confirm'), { target: { value: 'a long enough password' } });
     fireEvent.click(screen.getByTestId('live-force-app-pw-submit'));
   };
+  const said = (part: string) => screen.getByTestId(`live-force-app-password-${part}`).textContent;
 
   it('two wallets of words with their Ravencoin copies are two wallets, each with one backup to show', async () => {
     seed([...withCopy(1, 'Wallet 1', LETTER), ...withCopy(3, 'Wallet 2', ABANDON)]);
@@ -642,13 +643,20 @@ describe('wallets are counted by their words or key, not by entry', () => {
     expect(await sheet(2)).toBe('Recovery phrase of "Savings".');
   });
 
-  it('the address is the Evrmore one, also where only the Ravencoin entry opens with no password', async () => {
+  it('where only the Ravencoin entry opens with no password it names the wallet, and the Evrmore one names its own password, told apart from a namesake', async () => {
     const [evrmore, ravencoin] = withCopy(3, 'Main', ABANDON);
     seed([...withCopy(1, 'Main', LETTER), { ...evrmore, passwordless: false }, ravencoin]);
     render(<LiveForceAppPassword />);
-    expect(buttons()).toEqual(['Main (EWEUJK…WeqP): show recovery phrase', 'Main (EMc6Ld…D9Ew): show recovery phrase']);
-    expect(await sheet(1)).toBe('Recovery phrase of "Main" (EMc6Ld…D9Ew).');
+    expect(buttons()).toEqual(['Main (EWEUJK…WeqP): show recovery phrase', 'Main (Ravencoin): show recovery phrase']);
+    expect(said('wallets')).toBe(
+      'Wallets with no password: Main (EWEUJK…WeqP) and Main (Ravencoin). "Main" (EMc6Ld…D9Ew) already has its own password and is not changed here.',
+    );
+    expect(await sheet(1)).toBe('Recovery phrase of "Main (Ravencoin)".');
     expect(state().revealPasswordlessBackup).toHaveBeenLastCalledWith('w-4');
+    await setIt();
+    await screen.findByTestId('live-force-app-password-done');
+    expect(said('protected')).toBe('Two wallets are protected by it now: Main (EWEUJK…WeqP) and Main (Ravencoin).');
+    expect(said('still-own')).toContain('"Main" (EMc6Ld…D9Ew) still has its own password.');
   });
 
   it('a name a wallet shares only with its own Ravencoin entry shows no address', async () => {
@@ -699,7 +707,6 @@ describe('wallets are counted by their words or key, not by entry', () => {
 
   // One name twice on this screen reads as a fault, and says nothing of which wallet is meant: in one sentence,
   // or in two that then seem to contradict each other. A name two of its wallets have never stands bare.
-  const said = (part: string) => screen.getByTestId(`live-force-app-password-${part}`).textContent;
   /** The password is set, and the move could not take the entries `kept`. */
   const afterTheMove = async (wallets: WalletSummary[], kept: string[] = []) => {
     const migrated = wallets.filter((w) => w.passwordless && !kept.includes(w.id)).map((w) => w.id);
@@ -771,6 +778,86 @@ describe('wallets are counted by their words or key, not by entry', () => {
     const [evrmore, ravencoin] = withCopy(1, 'Main', LETTER);
     await afterTheMove([evrmore, { ...ravencoin, name: 'Main' }], ['w-1', 'w-2']);
     expect(said('kept')).toContain('still open with no password: Main and Main.');
+  });
+
+  // One wallet as it is counted can have an entry that opens with nothing and one with a password of its own: words
+  // brought in by hand under a password, and the Ravencoin entry the move from Magic made of them, with none.
+  /** "Mine", with its own password, and the open "Wallet 2 (Ravencoin)" of the same words. */
+  const mineAndItsCopy = (): WalletSummary[] => {
+    const [evrmore, ravencoin] = withCopy(3, 'Wallet 2', ABANDON);
+    return [{ ...evrmore, name: 'Mine', passwordless: false }, ravencoin];
+  };
+  /** The same with "Wallet 1", in the order the list has them. */
+  const beside = () => {
+    const [mine, copy] = mineAndItsCopy();
+    return [mine, ...withCopy(1, 'Wallet 1', LETTER), copy];
+  };
+
+  it('a wallet with an entry that opens with nothing is called by that entry: in the list, on its button and sheet, and as protected', async () => {
+    seed(beside());
+    render(<LiveForceAppPassword />);
+    expect(said('wallets')).toContain('Wallets with no password: Wallet 2 (Ravencoin) and Wallet 1.');
+    expect(buttons()).toEqual(['Wallet 2 (Ravencoin): show recovery phrase', 'Wallet 1: show recovery phrase']);
+    expect(await sheet(0)).toBe('Recovery phrase of "Wallet 2 (Ravencoin)".');
+    expect(state().revealPasswordlessBackup).toHaveBeenLastCalledWith('w-4');
+    await setIt();
+    await screen.findByTestId('live-force-app-password-done');
+    expect(said('protected')).toBe('Two wallets are protected by it now: Wallet 2 (Ravencoin) and Wallet 1.');
+  });
+
+  it("the address beside such a name is that entry's", () => {
+    const [, namesake] = withCopy(1, 'Wallet 2', LETTER);
+    seed([...mineAndItsCopy(), namesake]);
+    render(<LiveForceAppPassword />);
+    expect(buttons()).toEqual([
+      'Wallet 2 (Ravencoin) (RDjNvZ…C38V): show recovery phrase',
+      'Wallet 2 (Ravencoin) (RNMktF…Ajp6): show recovery phrase',
+    ]);
+  });
+
+  it("a wallet with an entry that has its own password is said to have it, by that entry's name, before and after", async () => {
+    seed(beside());
+    render(<LiveForceAppPassword />);
+    expect(said('wallets')).toContain('"Mine" already has its own password and is not changed here.');
+    await setIt();
+    await screen.findByTestId('live-force-app-password-done');
+    expect(said('still-own')).toBe(
+      '"Mine" still has its own password. To move it to your app password too, enter your app password first, then open it.',
+    );
+    expect(said('both')).toContain('Forgetting the app password does not lock you out of that wallet.');
+  });
+
+  it('it is said also where the entry listed first is the open one', () => {
+    const [evrmore, ravencoin] = withCopy(1, 'Wallet 1', LETTER);
+    seed([evrmore, { ...ravencoin, name: 'Kept', passwordless: false }, ...withCopy(3, 'Wallet 2', ABANDON)]);
+    render(<LiveForceAppPassword />);
+    expect(said('wallets')).toBe(
+      'Wallets with no password: Wallet 1 and Wallet 2. "Kept" already has its own password and is not changed here.',
+    );
+  });
+
+  it('one wallet with an entry that keeps its own password is not let straight in: it is told first', async () => {
+    seed(mineAndItsCopy());
+    render(<LiveForceAppPassword />);
+    await setIt();
+    await screen.findByTestId('live-force-app-password-done');
+    expect(state().finishForcedAppPassword).not.toHaveBeenCalled();
+  });
+
+  // The old app's "Savings", and the same words added by hand on Ravencoin under that name and a password: one
+  // wallet, said twice on this screen, so the address tells the two entries apart.
+  it("a wallet's open entry and its own-password entry of one name each show their address, before and after", async () => {
+    const [evrmore, ravencoin] = withCopy(3, 'Savings', ABANDON);
+    seed([evrmore, { ...ravencoin, name: 'Savings', passwordless: false }]);
+    render(<LiveForceAppPassword />);
+    expect(said('wallets')).toBe(
+      'Wallet with no password: Savings (EMc6Ld…D9Ew). "Savings" (RDjNvZ…C38V) already has its own password and is not changed here.',
+    );
+    expect(await sheet(0)).toBe('Recovery phrase of "Savings" (EMc6Ld…D9Ew).');
+    await setIt();
+    await screen.findByTestId('live-force-app-password-done');
+    expect(said('protected')).toBe('"Savings" (EMc6Ld…D9Ew) is protected by it now.');
+    expect(said('still-own')).toContain('"Savings" (RDjNvZ…C38V) still has its own password.');
   });
 });
 
