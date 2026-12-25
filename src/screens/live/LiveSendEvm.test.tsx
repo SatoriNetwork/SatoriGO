@@ -746,6 +746,16 @@ describe('LiveSendEvm: what is wrong is said at its box, for this press only', (
     }
   });
 
+  it('with a token picked, Max takes the amount\'s red words', async () => {
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} asset="usdc" />);
+    press(RECIPIENT, '0');
+    expect(under('live-send-amount')).toBe('Enter an amount greater than zero.');
+    await tap('live-amt-max');
+    expect(box('live-send-amount')).toHaveValue('5');
+    expect(under('live-send-amount')).toBe('');
+    expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+  });
+
   it('a change of the recipient takes its red words: typed or pasted, a picked account, a contact and a scan', async () => {
     useLiveStore.setState({
       wallets: [evmWallet('w1', WALLET_ADDRESS), evmWallet('w2', RECIPIENT, false)],

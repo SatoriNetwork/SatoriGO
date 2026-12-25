@@ -958,6 +958,19 @@ describe('LiveSend: what is wrong is said at its box, for this press only', () =
     }
   });
 
+  it('with an asset picked, Max takes the amount\'s red words', async () => {
+    const held = { name: 'ABC', amountBase: 100_000_000n, scale: 8, decimals: 0, isNative: false };
+    useLiveStore.setState({ assets: [...useLiveStore.getState().assets, held] });
+    render(<LiveSend asset="ABC" onBack={() => {}} />);
+    await screen.findByTestId('live-fee-amount');
+    fillAndSubmit(EVR_RECIPIENT, '1,5');
+    expect(under('live-send-amount')).toBe(COMMA);
+    await tap('live-amt-max');
+    expect(box('live-send-amount')).toHaveValue('1');
+    expect(under('live-send-amount')).toBe('');
+    expect(box('live-send-amount')).toHaveAttribute('aria-invalid', 'false');
+  });
+
   it('a change of the recipient takes its red words: typed or pasted, a picked wallet, a contact and a scan', async () => {
     const [first] = useLiveStore.getState().wallets;
     useLiveStore.setState({
