@@ -277,6 +277,12 @@ describe('LiveTxDetail', () => {
     ] as const)('on %s (%s) the fee is not inside the amount, which stays as it is', (family, coin) => {
       expect(figures(family, coin, { amount: 5 })).toEqual({ top: `−5 ${coin}`, amount: `5 ${coin}`, fee: `0.002486 ${coin}` });
     });
+
+    // A contract call that moves no coin and no token (an approve): the row's amount is 0 before any fee is
+    // taken off, so it is not a payment to oneself and the line stays.
+    it('a call of no value on an EVM chain keeps its Amount line, reading 0', () => {
+      expect(figures('evm', 'ETH', { amount: 0 })).toEqual({ top: '−0 ETH', amount: '0 ETH', fee: '0.002486 ETH' });
+    });
   });
 
   it('says an asset was made and what was destroyed for it, not who it came from', () => {
