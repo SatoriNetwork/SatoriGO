@@ -276,6 +276,7 @@ describe("Home's Activity", () => {
     ["the coin's own name", 'ETH'],
     ['a vouched name with a mark that is not drawn', 'USDC \u2705'],
     ['a vouched name with a space of no width in it', 'US\u200BDC'],
+    ['a vouched name in other capitals', 'Usdc'],
   ])('calls an arrival under %s unlisted, not one still being checked', async (_, name) => {
     const taker = token(name, undefined, 'f');
     await onBase([row('a8', { ...of(taker), direction: 'in', amount: 4 })], { discovered: [USDC, taker] });
