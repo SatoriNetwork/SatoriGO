@@ -19,7 +19,7 @@ import {
   type QuizChoice,
 } from '../../services/mnemonicQuiz';
 import { networkFor, type EvrmoreNetwork } from '../../services/chain/chainParams';
-import { classifyPrivateKeyOrigin, parsePrivateKey, readPhrase, validateMnemonic, wifVersionByte } from '../../services/chain/keys';
+import { classifyPrivateKeyOrigin, parsePrivateKey, readPhrase, unknownWord, validateMnemonic, wifVersionByte } from '../../services/chain/keys';
 import { parseNebSecretHex } from '../../services/chain/neb/keys';
 import { isStoreWriteFailed } from '../../services/chain/storeWrite';
 import { evmChainTarget, isEvmChainTarget } from '../../store/evmChains';
@@ -49,6 +49,27 @@ const PASSWORDLESS_ACK_REQUIRED = 'Check the box to confirm you understand the r
 /** The five phrase lengths BIP39 defines (128, 160, 192, 224 and 256 bits of
  *  entropy). validateMnemonic accepts every one of them, so the form must too. */
 const BIP39_WORD_COUNTS = [12, 15, 18, 21, 24];
+
+/** A copied list's commas and numbers, which are no part of its words. A number goes only when it is the
+ *  next in the count: two columns copied row by row (1, 7, 2, 8) are refused, never read in that order. */
+function withoutListMarks(typed: string): string {
+  let next = 1;
+  return typed
+    .replace(/[,;]/g, ' ')
+    .replace(/(^|\s)(\d{1,2})[.):]?(?=\s|\p{L})/gu, (mark, gap, n) => (Number(n) === next++ ? gap : mark));
+}
+
+/** Why validateMnemonic refused these words. It may name one: for the screen only, never a log. */
+function phraseMistake(words: string): string {
+  if (!words) return 'Recovery phrase must be 12, 15, 18, 21 or 24 words.';
+  const wrong = unknownWord(words);
+  if (wrong !== undefined) return `"${wrong}" is not a recovery word. Check its spelling.`;
+  const count = words.split(' ').length;
+  if (!BIP39_WORD_COUNTS.includes(count)) {
+    return `That is ${count} ${count === 1 ? 'word' : 'words'}. A recovery phrase has 12, 15, 18, 21 or 24.`;
+  }
+  return 'These words do not make a phrase together. Check each word against what you wrote down, and their order.';
+}
 
 /** The private-key form's sentence for a key that does not read. */
 const PK_UNREADABLE = "That doesn't look like a valid private key. Paste a WIF or a 64-character hex key.";
@@ -475,7 +496,7 @@ function CreatePassphraseSection({
           />
           {/* Item 16 of KNOWN_LIMITATIONS.md, said at the one screen where the
               user is choosing to take it on rather than buried in a document. */}
-          <span className="text-faint" style={{ fontSize: 10.5, display: 'block', marginTop: -6, marginBottom: 12 }}>
+          <span className="text-faint" style={{ fontSize: 10.5, display: 'block', marginTop: 6, marginBottom: 12 }}>
             {noPassword
               ? `It is stored next to your recovery phrase, and with no wallet password anyone using ${inApp('this device', 'this browser')} can read both. It does not give you the deniability a passphrase kept outside the wallet would.`
               : 'It is stored encrypted next to your recovery phrase, under your wallet password, so this wallet can unlock later. That means it does not give you the deniability a passphrase kept outside the wallet would.'}
@@ -1032,17 +1053,9 @@ function ImportForm({ onBack }: { onBack(): void }) {
     setLocalError('');
     setPhraseError('');
     setImportError('');
-    const trimmed = readPhrase(phrase);
-    const wordCount = trimmed.split(' ').length;
-    // BIP39 defines FIVE lengths (128 to 256 bits of entropy). The core accepts
-    // all five; this form used to reject three of them, so a valid 15, 18 or
-    // 21-word phrase could not be imported at all.
-    if (!BIP39_WORD_COUNTS.includes(wordCount)) {
-      setPhraseError('Recovery phrase must be 12, 15, 18, 21 or 24 words.');
-      return;
-    }
+    const trimmed = readPhrase(withoutListMarks(phrase));
     if (!validateMnemonic(trimmed)) {
-      setPhraseError('Invalid recovery phrase');
+      setPhraseError(phraseMistake(trimmed));
       return;
     }
     if (!noPassword) {
@@ -1101,7 +1114,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
             rows={4}
             placeholder="word1 word2 word3 ..."
             value={phrase}
-            onChange={(e) => setPhrase(e.target.value)}
+            onChange={(e) => { setPhrase(e.target.value); setPhraseError(''); setImportError(''); }}
             data-testid="live-import-input"
             aria-invalid={!!phraseError}
             spellCheck={false}
@@ -1111,7 +1124,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
             style={{ flex: 1, background: 'none', border: 'none', outline: 'none', resize: 'none', fontSize: 13, fontFamily: 'inherit', lineHeight: 1.5 }}
           />
         </div>
-        {phraseError && <span className="error" role="alert">{phraseError}</span>}
+        {phraseError && <span className="error" role="alert" style={{ overflowWrap: 'anywhere' }}>{phraseError}</span>}
       </div>
 
       {/* BIP39 passphrase. Optional, and NOT the wallet password: it feeds the
@@ -1139,7 +1152,7 @@ function ImportForm({ onBack }: { onBack(): void }) {
             testId="live-import-passphrase"
             autoComplete="off"
           />
-          <span className="text-faint" style={{ fontSize: 10.5, display: 'block', marginTop: -6 }}>
+          <span className="text-faint" style={{ fontSize: 10.5, display: 'block', marginTop: 6 }}>
             Part of your recovery phrase, not a password for this app. A different
             passphrase restores a different wallet. It is stored encrypted with your
             wallet password so this wallet can unlock later.
@@ -1301,7 +1314,7 @@ function PkImportForm({ onBack }: { onBack(): void }) {
             rows={3}
             placeholder={nebPicked ? '64-char hex' : 'Kx... / L... / 5... or 64-char hex'}
             value={pk}
-            onChange={(e) => setPk(e.target.value)}
+            onChange={(e) => { setPk(e.target.value); setLocalError(''); }}
             data-testid="live-pk-input"
             spellCheck={false}
             autoComplete="off"
@@ -1470,7 +1483,7 @@ export function LiveOnboarding() {
               {addingWallet
                 ? 'Create a new wallet, restore a recovery phrase, or import a private key.'
                 : isNativeShell()
-                  ? 'Satori GO is the wallet in this app: non-custodial, multi-chain, made by Satori Network. Your keys are created on this device and never leave it.'
+                  ? 'Satori GO is the wallet in this app, made by Satori Network. It holds coins of several networks. Nobody but you holds the keys: they are created on this device and never leave it.'
                   : 'A non-custodial multi-chain wallet made by Satori Network. Your keys are created on this device and never leave it.'}
             </p>
 

@@ -339,7 +339,9 @@ describe('recovery-phrase import: what a failed import says', () => {
   it('a phrase that does not check is refused by the form, before the import is asked', async () => {
     const asked = vi.spyOn(LiveWalletService.prototype, 'import');
     submitPhrase(Array(12).fill('abandon').join(' '));
-    expect((await screen.findByRole('alert')).textContent).toBe('Invalid recovery phrase');
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'These words do not make a phrase together. Check each word against what you wrote down, and their order.',
+    );
     expect(byId('live-import-input').getAttribute('aria-invalid')).toBe('true');
     expect(asked).not.toHaveBeenCalled();
   });

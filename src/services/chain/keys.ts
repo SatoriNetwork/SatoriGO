@@ -63,6 +63,11 @@ export function validateMnemonic(mnemonic: string): boolean {
   return bip39Validate(mnemonic, wordlist);
 }
 
+/** The first of these words (one space between) that the English wordlist does not have, as typed. */
+export function unknownWord(words: string): string | undefined {
+  return words.split(' ').find((w) => !wordlist.includes(w.normalize('NFKD')));
+}
+
 /** BIP39 mnemonic -> 64-byte seed (PBKDF2-HMAC-SHA512, 2048 rounds). */
 export function mnemonicToSeed(mnemonic: string, passphrase = ''): Promise<Uint8Array> {
   return bip39MnemonicToSeed(mnemonic, passphrase);
