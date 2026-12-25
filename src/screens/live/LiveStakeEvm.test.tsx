@@ -366,6 +366,26 @@ describe('3. forms: Delegate, and the unbonding warning on Unstake', () => {
     expect(state.planEvmStake).not.toHaveBeenCalled();
   });
 
+  it('a change of Amount takes its red words: typed, each share and Max', async () => {
+    useLiveStore.setState({ ...baseState(), estimateEvmStakeMax: vi.fn(async () => '99.99') });
+    render(<LiveStakeEvm onBack={() => {}} />);
+    fireEvent.click(screen.getByTestId(`live-stake-validator-${VALOPER}`).querySelector('[data-testid="live-stake-delegate"]')!);
+    const box = () => screen.getByTestId('live-stake-amount');
+    const under = () => box().closest('.field')?.querySelector('.error')?.textContent ?? '';
+    const type = (value: string) => fireEvent.change(box(), { target: { value } });
+    for (const change of [
+      () => type('1'),
+      ...['25', '50', '75', 'max'].map((which) => () => fireEvent.click(screen.getByTestId(`live-stake-amt-${which}`))),
+    ]) {
+      type('');
+      fireEvent.click(screen.getByTestId('live-stake-review-submit'));
+      expect(under()).toBe('Enter an amount.');
+      await act(async () => void change());
+      expect(under()).toBe('');
+      expect(box()).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
   it('UNSTAKE shows the unbonding warning with the chain’s real 21 days, and the cap is the delegation', () => {
     render(<LiveStakeEvm onBack={() => {}} />);
     fireEvent.click(screen.getByTestId('live-stake-undelegate'));

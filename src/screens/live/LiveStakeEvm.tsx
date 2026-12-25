@@ -562,10 +562,16 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
     // a thing the chain accepts, and offering it would only produce a revert.
     const destinations = (snapshot?.validators ?? []).filter((v) => !v.jailed && v.valoper !== form.valoper);
 
+    // The box's red words are from the last press: a change of the amount takes them.
+    const putAmount = (val: string) => {
+      setAmountText(val);
+      setFieldError('');
+    };
+
     const fillMax = async () => {
       setMaxLoading(true);
       try {
-        setAmountText(await estimateEvmStakeMax(form.action, form.valoper, level));
+        putAmount(await estimateEvmStakeMax(form.action, form.valoper, level));
       } finally {
         setMaxLoading(false);
       }
@@ -656,7 +662,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
               label={`Amount (${ticker})`}
               placeholder="0.00"
               value={amountText}
-              onChange={(e) => setAmountText(e.target.value)}
+              onChange={(e) => putAmount(e.target.value)}
               testId="live-stake-amount"
               error={fieldError || undefined}
             />
@@ -675,7 +681,7 @@ export function LiveStakeEvm({ onBack }: LiveStakeEvmProps) {
                   data-testid={`live-stake-amt-${pct}`}
                   onClick={() => {
                     const value = (capBase * BigInt(pct)) / 100n;
-                    setAmountText(value > 0n ? formatAmount(value, decimals) : '0');
+                    putAmount(value > 0n ? formatAmount(value, decimals) : '0');
                   }}
                   disabled={held}
                   style={{ flex: 1, justifyContent: 'center', cursor: 'pointer' }}

@@ -13,11 +13,18 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 const signer = vi.hoisted(() => ({ key: null as Uint8Array | null, signedTyped: 0, signedTx: 0 }));
 /** The phone's side of the alerts; none but in their own tests. */
 const phone = vi.hoisted(() => ({ alerts: null as unknown }));
+/** The code the scanner reads; with none it will not start. */
+const camera = vi.hoisted(() => ({ scanned: '' }));
 
 vi.mock('#platform-native', async (original) => ({
   ...(await original<Record<string, unknown>>()),
   get nativeAlerts() {
     return phone.alerts;
+  },
+  nativeHaptic: () => {},
+  nativeScanQr: async () => {
+    if (camera.scanned) return camera.scanned;
+    throw new Error('The scanner could not start.');
   },
 }));
 
@@ -736,6 +743,62 @@ describe('paying out of it', () => {
     tap('live-safe-review-button');
     expect(screen.getByText(/does not hold that much/)).toBeInTheDocument();
     gone('live-safe-review');
+  });
+
+  const under = (id: string) => byId(id).closest('.field')?.querySelector('.error')?.textContent ?? '';
+  /** The form filled and Review pressed. */
+  const press = (to: string, amount: string) => {
+    type('live-safe-to', to);
+    type('live-safe-amount', amount);
+    tap('live-safe-review-button');
+  };
+  const NOT_AN_ADDRESS = 'Enter an address: 0x followed by 40 letters and numbers.';
+  const TOO_MUCH = 'The shared wallet does not hold that much.';
+
+  it('a change of the recipient takes its red words: typed or pasted, a picked account, a contact and a scan', async () => {
+    useLiveStore.setState({ addressBook: [{ label: 'Exchange', address: PAYEE }] });
+    camera.scanned = PAYEE;
+    onTestFinished(() => void (camera.scanned = ''));
+    vi.stubGlobal('__NATIVE__', true);
+    await form();
+    for (const change of [
+      () => type('live-safe-to', '0x12'),
+      () => tap('live-safe-wallet-0'),
+      () => type('live-safe-contacts', PAYEE),
+      () => tap('live-safe-scan'),
+    ]) {
+      press('abc', '0.1');
+      expect(under('live-safe-to')).toBe(NOT_AN_ADDRESS);
+      await act(async () => void change());
+      expect(under('live-safe-to')).toBe('');
+      expect(byId('live-safe-to')).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it('a change of Amount takes its red words: typed, Max and another asset, which empties it', async () => {
+    await form();
+    for (const change of [
+      () => type('live-safe-amount', '0.5'),
+      () => tap('live-safe-max'),
+      () => tap('live-safe-asset-1'),
+    ]) {
+      press(PAYEE, '9999');
+      expect(under('live-safe-amount')).toBe(TOO_MUCH);
+      change();
+      expect(under('live-safe-amount')).toBe('');
+      expect(byId('live-safe-amount')).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it("a change of one box leaves the other box's words", async () => {
+    vi.stubGlobal('__NATIVE__', true);
+    await form();
+    press(PAYEE, '9999');
+    type('live-safe-to', 'abc');
+    expect(under('live-safe-amount')).toBe(TOO_MUCH);
+    await act(async () => void tap('live-safe-scan'));
+    type('live-safe-amount', '0.1');
+    expect(under('live-safe-to')).toBe('The scanner could not start.');
   });
 
   it('makes a token payment from what the form shows, and it then waits', async () => {

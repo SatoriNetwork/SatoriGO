@@ -921,6 +921,16 @@ function PayForm({ banner, typed, go }: { banner: ReactNode; typed?: Typed; go(v
   const mine = walletsOnChain(wallets, `evm:${chain.key}`).filter((w) => w.address);
   const contacts = addressBook.filter((c) => EVM_ADDRESS_RE.test(c.address));
 
+  // A box's red words are from the last press: a change of that box takes them.
+  const fillRecipient = (addr: string) => {
+    setTo(addr);
+    setToError('');
+  };
+  const putAmount = (val: string) => {
+    setAmount(val);
+    setAmountError('');
+  };
+
   const review = () => {
     setToError('');
     setAmountError('');
@@ -951,7 +961,7 @@ function PayForm({ banner, typed, go }: { banner: ReactNode; typed?: Typed; go(v
             data-testid={`live-safe-asset-${i}`}
             onClick={() => {
               setToken(h.token);
-              setAmount('');
+              putAmount('');
             }}
             style={{ cursor: 'pointer' }}
           >
@@ -965,27 +975,27 @@ function PayForm({ banner, typed, go }: { banner: ReactNode; typed?: Typed; go(v
         label="Recipient address"
         placeholder="0x..."
         value={to}
-        onChange={(e) => setTo(e.target.value)}
+        onChange={(e) => fillRecipient(e.target.value)}
         testId="live-safe-to"
         error={toError || undefined}
-        onScan={setTo}
+        onScan={fillRecipient}
         onError={setToError}
         scanTestId="live-safe-scan"
       />
-      <MyWalletsPicker wallets={mine} current={trimmed} onPick={setTo} testIdPrefix="live-safe" noun="accounts" shortLen={6} caseInsensitive />
-      <ContactsPicker contacts={contacts} onPick={setTo} testIdPrefix="live-safe" shortLen={10} />
+      <MyWalletsPicker wallets={mine} current={trimmed} onPick={fillRecipient} testIdPrefix="live-safe" noun="accounts" shortLen={6} caseInsensitive />
+      <ContactsPicker contacts={contacts} onPick={fillRecipient} testIdPrefix="live-safe" shortLen={10} />
       <TextField
         label={`Amount (${label})`}
         placeholder="0.00"
         inputMode="decimal"
         value={amount}
-        onChange={(e) => setAmount(e.target.value)}
+        onChange={(e) => putAmount(e.target.value)}
         testId="live-safe-amount"
         error={amountError || undefined}
       />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, margin: '6px 0 14px' }}>
         <span className="text-dim" style={{ fontSize: 12, overflowWrap: 'anywhere' }}>In the shared wallet: {amountOf(picked.amount, picked.token)}</span>
-        <button type="button" className="chip neutral" data-testid="live-safe-max" onClick={() => setAmount(formatAmount(picked.amount, decimals))} style={{ cursor: 'pointer' }}>
+        <button type="button" className="chip neutral" data-testid="live-safe-max" onClick={() => putAmount(formatAmount(picked.amount, decimals))} style={{ cursor: 'pointer' }}>
           Max
         </button>
       </div>
