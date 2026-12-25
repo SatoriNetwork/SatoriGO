@@ -206,6 +206,30 @@ describe('a yes takes no press in its first second', () => {
     await pass(1000);
     expect(takesNoPress()).toBe(false);
   });
+
+  it('for one already armed when the app was left, a new second starts when the app is back', async () => {
+    const turns = async (to: DocumentVisibilityState) => {
+      visibility = to;
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    render(app());
+    await page.says('c', 'eth_requestAccounts');
+    await drawn('dapp-approve');
+    await pass(1000);
+    expect(takesNoPress()).toBe(false);
+    await turns('hidden');
+    await turns('visible');
+    expect(takesNoPress()).toBe(true);
+    await press('dapp-approve');
+    await pass(999);
+    expect(takesNoPress()).toBe(true);
+    expect(page.heard).toEqual([]);
+    await pass(1);
+    await press('dapp-approve');
+    await answers(1);
+    expect(page.heard).toEqual([expect.objectContaining({ id: 'c' })]);
+    expect(page.heard).not.toContainEqual(expect.objectContaining({ error: expect.anything() }));
+  });
 });
 
 describe('typed data asks the password where a send asks it', () => {
