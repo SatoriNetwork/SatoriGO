@@ -276,4 +276,42 @@ describe('a token send where two listed tokens share a name', () => {
     }
     expect(node.estimates).toHaveLength(0);
   }, 30_000);
+
+  it('6. a found token the wallet vouches for is one the store sends, and a namesake of an added one', async () => {
+    const node = await wallet({ [DAI_6]: ['DAI', 6, units(9, 6)], [DAI_18]: ['DAI', 18, units(9, 18)] }, [DAI_18]);
+    mod.useLiveStore.setState({
+      evmTokens: { ...state().evmTokens, discovered: [{ address: DAI_6, symbol: 'DAI', decimals: 6, trusted: true }] },
+      assets: state().assets.filter((a) => a.name !== 'DAI'),
+    });
+    await readWithout(node, DAI_18);
+    // The premise: one row of the name, and it is the found token's.
+    expect(state().assets.filter((a) => a.name === 'DAI').map((a) => a.decimals)).toEqual([6]);
+    expect((await state().quoteEvmSend({ to: TO, amountText: '1.5', assetId: DAI_18 }))?.amountBase).toBe(units(15, 17));
+    expect((await state().quoteEvmSend({ to: TO, amountText: '1.5', assetId: DAI_6 }))?.amountBase).toBe(units(15, 5));
+  }, 30_000);
+
+  it.each([
+    { real: 'USDC (6)', decimals: 6, copy: USDC_18, copyDecimals: 18, name: 'USDC' },
+    { real: 'SATORI (18)', decimals: 18, copy: SATORI_6, copyDecimals: 6, name: 'SATORI' },
+  ])("7. an added token under the name of the chain's $real goes at its own decimals", async ({ decimals, copy, copyDecimals, name }) => {
+    const node = await wallet(
+      { [USDC]: ['USDC', 6, units(5, 6)], [SATORI]: ['SATORI', 18, units(5, 18)], [copy]: [name, copyDecimals, units(9, copyDecimals)] },
+      [copy],
+    );
+    // The premise: the first row of the name is the chain's own.
+    expect(state().assets.find((a) => a.name === name)!.decimals).toBe(decimals);
+    await state().quoteEvmSend({ to: TO, amountText: '1.5', assetId: copy });
+    expect(state().error).toBe(null);
+    expect(node.estimates.at(-1)!.to.toLowerCase()).toBe(copy);
+    expect(BigInt('0x' + node.estimates.at(-1)!.data.slice(-64))).toBe(units(15, copyDecimals - 1));
+  }, 30_000);
+
+  it.each([
+    { differ: 'in capitals', name: 'usdc' },
+    { differ: 'in spaces at their ends', name: ' USDC ' },
+  ])('8. names that differ only $differ are one name: Review names the contract that leaves', async ({ name }) => {
+    await wallet({ [USDC]: ['USDC', 6, units(5, 6)], [USDC_18]: [name, 18, units(9, 18)] }, [USDC_18]);
+    await review('USDC', '1');
+    expect(screen.getByTestId('live-review-contract')).toHaveTextContent(`Token contract${USDC}`);
+  }, 30_000);
 });

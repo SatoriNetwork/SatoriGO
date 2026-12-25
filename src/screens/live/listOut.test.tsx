@@ -221,6 +221,20 @@ describe('a token that arrives while the token list is out of reach', () => {
     expect(screen.getByTestId('live-tx-detail').querySelector('.row-icon')).toHaveClass('neutral');
   }, 60_000);
 
+  it('is not drawn as money received when put back on Home', async () => {
+    await arrive();
+    activity();
+    fireEvent.click(note()!);
+    const icon = () => row(1)!.querySelector('svg')!.parentElement!.style.color;
+    expect(icon()).toBe('var(--text-dim)');
+    cleanup();
+    // The same row once the list answers is money received, and green.
+    world.listUp = true;
+    await nextRefresh();
+    activity();
+    expect(icon()).toBe('var(--success)');
+  }, 60_000);
+
   it('is said among other hidden rows as some not checked yet', async () => {
     await arrive({ values: ['5000000000000000000', '0'] });
     // A second reason to fold: a "sent" row of a contract the wallet holds nowhere, that moved nothing.
