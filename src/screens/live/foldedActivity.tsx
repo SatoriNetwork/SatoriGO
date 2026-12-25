@@ -14,10 +14,11 @@ import { activeEvmChain, countUnread, nativeTickerFor, useLiveStore } from '../.
 import type { LiveTransaction } from '../../services/chain/electrumProvider';
 import { displaySymbol } from '../../services/displaySymbol';
 
-/** 'unlisted': an arrival of a token the wallet does not vouch for. 'empty': a
- *  token row that moved nothing. 'unvouched': a "sent" row of a token the
- *  wallet does not vouch for and the person did not add. */
-export type Folded = 'unlisted' | 'empty' | 'unvouched';
+/** 'unlisted': an arrival of a token the wallet does not vouch for. 'unchecked':
+ *  one of a token it holds and has no verdict on yet (the token list or the mark
+ *  did not answer). 'empty': a token row that moved nothing. 'unvouched': a
+ *  "sent" row of a token the wallet does not vouch for and the person did not add. */
+export type Folded = 'unlisted' | 'unchecked' | 'empty' | 'unvouched';
 
 /** Contracts are lower case, as rows carry them. */
 interface FoldRule {
@@ -27,6 +28,8 @@ interface FoldRule {
   keptOut: ReadonlySet<string>;
   /** Those and the ones judged unlisted. */
   judged: ReadonlySet<string>;
+  /** Added or found ones with no verdict yet: asked about again at each refresh. */
+  waiting: ReadonlySet<string>;
   /** The names the coin and the vouched tokens are drawn by. */
   vouchedNames: ReadonlySet<string>;
 }
@@ -51,8 +54,9 @@ function foldRule(
   const vouched = new Set(contracts(listed));
   const keptOut = new Set([...vouched, ...contracts(tokens.tracked)]);
   const judged = new Set([...vouched, ...contracts(all.filter((t) => t.trusted === false))]);
+  const waiting = new Set(contracts(all).filter((c) => !judged.has(c)));
   const vouchedNames = new Set([nativeTicker, ...listed.map((t) => t.symbol ?? '')].map(drawnName));
-  return { vouched, keptOut, judged, vouchedNames };
+  return { vouched, keptOut, judged, waiting, vouchedNames };
 }
 
 export function useFoldRule(): FoldRule {
@@ -93,7 +97,10 @@ export function usePaidAddresses(): string[] {
 
 /** Why Home's Activity folds a row, or null. */
 export function foldReason(tx: LiveTransaction, rule: FoldRule): Folded | null {
-  if (tx.contractAddress && tx.direction === 'in' && !rule.vouched.has(tx.contractAddress)) return 'unlisted';
+  if (tx.contractAddress && tx.direction === 'in' && !rule.vouched.has(tx.contractAddress)) {
+    // A copy of a vouched name is not that token, checked or not.
+    return rule.waiting.has(tx.contractAddress) && !isCopy(tx, rule) ? 'unchecked' : 'unlisted';
+  }
   return notAPayment(tx, rule);
 }
 
@@ -114,7 +121,8 @@ export const unjudgedMark = (tx: LiveTransaction, rule: FoldRule): Folded | null
   tx.contractAddress && !rule.judged.has(tx.contractAddress) ? foldReason(tx, rule) : null;
 
 /** The word a marked row carries. */
-export const markWord = (mark: Folded) => (mark === 'empty' ? 'nothing moved' : 'unlisted');
+export const markWord = (mark: Folded) =>
+  mark === 'empty' ? 'nothing moved' : mark === 'unchecked' ? 'not checked yet' : 'unlisted';
 
 /** What the Activity tab's badge says: the store's count less the rows the list
  *  folds away, read again when a token is judged. With one folded it is the
@@ -139,6 +147,14 @@ function foldSentence(folded: readonly Folded[], showing: boolean): string {
   const n = folded.length;
   const transfers = n === 1 ? 'transfer' : 'transfers';
   const only = (why: Folded) => folded.every((f) => f === why);
+  if (only('unchecked')) {
+    return showing
+      ? `Showing ${n} incoming ${transfers} of ${n === 1 ? 'a token' : 'tokens'} not checked yet. Hide`
+      : `${n} incoming ${transfers} hidden: ${n === 1 ? 'token' : 'tokens'} not checked yet. Show`;
+  }
+  if (folded.includes('unchecked')) {
+    return showing ? `Showing ${n} ${transfers}, some not checked yet. Hide` : `${n} ${transfers} hidden, some not checked yet. Show`;
+  }
   if (only('unlisted') || only('empty')) {
     const what = only('unlisted') ? `${n} incoming ${transfers} of unlisted tokens` : `${n} ${transfers} that moved nothing`;
     return showing ? `Showing ${what}. Hide` : `${what} hidden. Show`;

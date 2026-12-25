@@ -307,7 +307,7 @@ describe('Activity: unlisted arrivals and the counterparty line (1.6.3)', () => 
     renderActivity();
 
     const note = screen.getByTestId('live-activity-unlisted-note');
-    expect(note).toHaveTextContent('2 incoming transfers of unlisted tokens hidden. Show');
+    expect(note).toHaveTextContent('2 transfers hidden, some not checked yet. Show');
     expect(screen.queryByText('Received SPAM')).toBeNull();
     expect(screen.getByText('Sent SPAM')).toBeInTheDocument();
     expect(screen.queryByText('Received NEWCOIN')).toBeNull();

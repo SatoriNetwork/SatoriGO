@@ -16,7 +16,7 @@ import { LiveNav } from './LiveNav';
 import { stakingRowLabel, validatorName } from './stakingRowLabel';
 import { satoriClaimRowTitle } from '../../store/satoriRewards';
 import { displaySymbol } from '../../services/displaySymbol';
-import { notAPayment, rowMark, useFoldRule } from './foldedActivity';
+import { markWord, notAPayment, rowMark, useFoldRule } from './foldedActivity';
 import { notNothing } from './rowFigure';
 
 interface LiveTxDetailProps {
@@ -124,7 +124,9 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
   // Somebody else's token log (foldedActivity.tsx): never "Sent" or "Received",
   // and no address offered to copy.
   const notOurs = notAPayment(tx, fold);
-  const unlisted = rowMark(tx, fold) === 'unlisted';
+  const mark = rowMark(tx, fold);
+  // A token with no verdict is no more vouched for than an unlisted one.
+  const unvouched = mark === 'unlisted' || mark === 'unchecked' ? mark : null;
   // An asset this wallet made: nobody sent it, coin was destroyed for it, and the fee was ours.
   const destroyed = tx.destroyedNative;
   // A staking transaction is the user's own bookkeeping, never a payment from a
@@ -132,7 +134,7 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
   // coins moved (out to the module, back for a claim).
   const arrowIn = staking ? staking.incoming : incoming;
   const statusChip = tx.status === 'confirmed' ? 'success' : 'warning';
-  const heroTone = notOurs ? 'warning' : statusChip === 'success' ? (staking || destroyed || unlisted ? 'neutral' : incoming ? 'success' : 'neutral') : statusChip;
+  const heroTone = notOurs ? 'warning' : statusChip === 'success' ? (staking || destroyed || unvouched ? 'neutral' : incoming ? 'success' : 'neutral') : statusChip;
   const icon = notOurs ? (
       <AlertTriangle size={26} />
     ) : tx.status === 'pending' ? (
@@ -199,9 +201,9 @@ export function LiveTxDetail({ txid, onBack }: LiveTxDetailProps) {
               <span className="sum-key">Asset</span>
               <span className="sum-val">
                 {shownAsset}
-                {unlisted && (
+                {unvouched && (
                   <span className="asset-badge warning" style={{ fontSize: 10, marginLeft: 6 }} data-testid="live-tx-copy">
-                    unlisted
+                    {markWord(unvouched)}
                   </span>
                 )}
               </span>

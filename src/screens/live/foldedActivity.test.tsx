@@ -262,7 +262,7 @@ describe("Home's Activity", () => {
     renderHome();
     const rows = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'b1', 'b2'];
     expect(rows.map(shows)).toEqual([false, false, false, false, false, false, true, true]);
-    expect(note()).toHaveTextContent('6 transfers hidden: unlisted tokens, or nothing moved. Show');
+    expect(note()).toHaveTextContent('6 transfers hidden, some not checked yet. Show');
     fireEvent.click(note()!);
     const drawn = (n: string) => {
       const el = screen.getByTestId(`live-tx-row-${id(n)}`);
@@ -379,7 +379,8 @@ describe("an asset's own list", () => {
       txs: [row('d1', { ...of(fresh), direction: 'in', amount: 5 }), row('d2', { ...of(fresh), amount: 5 })],
     });
     renderAsset('FRESH');
-    expect(['d1', 'd2'].map(drawn)).toEqual([['0.6', true], ['', false]]);
+    expect(['d1', 'd2'].map(drawn)).toEqual([['0.6', false], ['', false]]);
+    expect(screen.getByTestId(`live-tx-row-${id('d1')}`)).toHaveTextContent('not checked yet');
   }, 60_000);
 
   it('holds no row of a copy of its name, judged or not', async () => {
