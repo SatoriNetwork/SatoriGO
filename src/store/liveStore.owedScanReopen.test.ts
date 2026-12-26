@@ -397,3 +397,139 @@ describe('words brought in on a chain that the one-time look was not owed on', (
     expect(drawn).toEqual([WHOLE]);
   }, 90_000);
 });
+
+const totalOf = (app: App) => Number(app.getState().assets.reduce((n, a) => n + a.amountBase, 0n));
+
+/** Every state the store is set to from here on that gives the part for the total: the wallet read as
+ *  online, no look marked owed, and the first address's coins alone. */
+function partsAsTotal(app: App): number[] {
+  const set: number[] = [];
+  app.subscribe((s) => {
+    if (!s.offline && !s.addressScan.owed && totalOf(app) === PART) set.push(PART);
+  });
+  return set;
+}
+
+/** The look has ended, whole or not, and nothing of it runs on. */
+const lookEnded = (app: App) =>
+  until(() => {
+    expect(app.getState().addressScan.result).not.toBeNull();
+    expect(app.getState().addressScan.owed).toBeUndefined();
+  });
+
+/** The look has ended and all the coins are on screen. */
+const allOnScreen = (app: App) =>
+  until(() => {
+    expect(totalOf(app)).toBe(WHOLE);
+    expect(app.getState().addressScan.owed).toBeUndefined();
+    expect(app.getState().addressScan.scanning).toBe(false);
+  });
+
+/** Words brought in on Evrmore and the app closed before the look had ended: the disk it left. */
+async function closedMidLook() {
+  await fundBoth(EVRMORE_MAINNET);
+  // Held where the later coins are: nothing of them is stored yet.
+  hoisted.held.add(scriptHashOf(await addressOf(EVRMORE_MAINNET, 1)));
+  const { disk, app } = await install();
+  await app.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+  await until(() => expect(hoisted.waiting).toBeGreaterThan(0));
+  hoisted.held.clear();
+  return disk;
+}
+
+describe('a wallet still owed the look, once a server answers again', () => {
+  it('is never read as its first address by the read that ends an offline spell', async () => {
+    const disk = await closedMidLook();
+    hoisted.outOfReach = true;
+    const again = await startApp(disk);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await lookEnded(again);
+    expect(again.getState().offline).toBe(true);
+
+    const asTotal = partsAsTotal(again);
+    hoisted.outOfReach = false;
+    await again.getState().refresh({ silent: true });
+    await allOnScreen(again);
+
+    expect(asTotal).toEqual([]);
+  }, 90_000);
+
+  it('is never read as its first address on Zcash either', async () => {
+    // Coins on the first address, and more past the last one watched from the start.
+    const keys = await zcashKeysFromBip39(WORDS);
+    hoisted.zecLater = zcashAddressAt(keys, 0, 20);
+    hoisted.zecUsed.add(zcashAddressAt(keys, 0, 19)).add(hoisted.zecLater);
+    hoisted.zecTip = 500_000; // one span of history: the paced look ends in seconds
+    const { disk, app: first } = await install();
+    await first.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+    await lookEnded(first);
+    expect(await first.getState().enableChain('zec:mainnet', PASSWORD)).toEqual({ ok: true });
+    await until(() => expect(hoisted.zecWaiting).toBeGreaterThan(0));
+
+    // The app is closed here, its look not ended, and opened again with no server.
+    hoisted.zecLook = Promise.resolve();
+    hoisted.outOfReach = true;
+    const again = await startApp(disk);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await lookEnded(again);
+    expect(again.getState().offline).toBe(true);
+
+    const asTotal = partsAsTotal(again);
+    hoisted.outOfReach = false;
+    await again.getState().refresh({ silent: true });
+    expect(asTotal).toEqual([]);
+    await allOnScreen(again);
+
+    expect(asTotal).toEqual([]);
+  }, 90_000);
+
+  it('is never read as its first address where the look runs through the offline spell and ends short', async () => {
+    const disk = await closedMidLook();
+    // The next open's look waits on the address the later coins are on, and fails there when let go.
+    const history = `blockchain.scripthash.get_history ${scriptHashOf(await addressOf(EVRMORE_MAINNET, 1))}`;
+    let fail = () => {};
+    hoisted.gates.set(history, new Promise<void>((_, reject) => (fail = () => reject(new Error('no answer')))));
+    const again = await startApp(disk);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await until(() => expect(hoisted.gates.has(history)).toBe(false));
+    hoisted.outOfReach = true;
+    await again.getState().refresh({ silent: true });
+    hoisted.outOfReach = false;
+    await again.getState().refresh({ silent: true });
+
+    const asTotal = partsAsTotal(again);
+    fail();
+    await until(() => expect(again.getState().addressScan.owed).toBeUndefined());
+    expect(asTotal).toEqual([]);
+    await allOnScreen(again);
+
+    expect(asTotal).toEqual([]);
+  }, 90_000);
+
+  it('is never read as its first address by a poll while an added Zcash wallet is still opening', async () => {
+    const { app } = await install();
+    await app.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+    await lookEnded(app);
+    // The added wallet's open is held between its landing and its first read.
+    const assets = gate();
+    const load = app.getState().loadWalletAssets;
+    let held = false;
+    app.setState({
+      loadWalletAssets: async () => {
+        held = true;
+        await assets.wait;
+        await load();
+      },
+    });
+    const adding = app.getState().enableChain('zec:mainnet', PASSWORD);
+    await until(() => expect(held).toBe(true));
+
+    const asTotal = partsAsTotal(app);
+    await app.getState().refresh({ silent: true });
+    expect(totalOf(app)).toBe(PART);
+    expect(asTotal).toEqual([]);
+
+    assets.open();
+    expect(await adding).toEqual({ ok: true });
+  }, 90_000);
+});

@@ -289,6 +289,8 @@ function rewardKeysRotate(): boolean {
  *  it uses that up, so an address the server never answers is not asked at every poll. Only ever
  *  the open wallet's own scan, so a lock or another wallet leaves nothing to take back. */
 let owedScanMayRun = false;
+/** Refreshes that could not read the balances, counted: did one fail while a look ran (whileOwed)? */
+let failedReadsSeen = 0;
 
 /** The latest refreshSatoriAllotments: an earlier one still at it stops there. */
 let allotmentsRun: object | null = null;
@@ -305,8 +307,14 @@ async function whileOwed(run: (claim: { latest: () => boolean; release: () => vo
     if (useLiveStore.getState().addressScan.owed === owed) say(undefined);
   };
   say(owed);
+  const failedBefore = failedReadsSeen;
   try {
     await run({ latest: () => latestClaim === owed, release });
+    // The server went and came back while it ran: one that ended short is run again now, not a
+    // poll later, under a claim of its own.
+    if (latestClaim === owed && failedReadsSeen !== failedBefore && !useLiveStore.getState().offline) {
+      await scanStillOwed(true, await readIsPart(), useLiveStore.getState);
+    }
   } finally {
     release();
   }
@@ -346,16 +354,23 @@ async function scanOnUnlock(read: () => Promise<unknown>, get: LiveGet): Promise
   });
 }
 
-/** Told by each refresh whether it read the balances (owedScanMayRun). */
-async function scanStillOwed(read: boolean, get: LiveGet): Promise<void> {
-  if (!read) owedScanMayRun = true;
+/** Told by each refresh whether it read the balances (owedScanMayRun) and whether what it read is a
+ *  part (readIsPart), BEFORE it puts them on screen: a look run again is claimed at once, so no
+ *  state gives the part for the total. */
+async function scanStillOwed(read: boolean, part: boolean, get: LiveGet): Promise<void> {
+  if (!read) {
+    owedScanMayRun = true;
+    failedReadsSeen++;
+  }
   // A scan of this open ended short. No result while one runs, nor after a lock or another wallet.
-  else if (owedScanMayRun && get().addressScan.result?.complete === false) {
+  else if (part && owedScanMayRun && get().addressScan.result?.complete === false) {
     owedScanMayRun = false;
     const { address } = get();
-    if ((await svc.needsWiderScan()) && get().address === address) {
-      await whileOwed(() => get().scanForUsedAddresses({ accounts: true, byItself: true }));
-    }
+    await whileOwed(async () => {
+      if ((await svc.needsWiderScan()) && get().address === address) {
+        await get().scanForUsedAddresses({ accounts: true, byItself: true });
+      }
+    });
   }
 }
 
@@ -4989,11 +5004,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       ...emptiedOfWallet(),
       syncing: 'idle',
     });
-    await get().loadWallets();
-    await get().loadWalletAssets();
+    const loaded = get().loadWallets().then(() => get().loadWalletAssets());
     // See scanOnUnlock: the words of an added Zcash wallet may have been used by
-    // another wallet. A no-op for the other families that land here.
-    void scanOnUnlock(() => get().refresh(), get);
+    // another wallet. A no-op for the other families that land here. Claimed before
+    // the lists are waited for, so a poll meanwhile gives no part for the total.
+    void scanOnUnlock(() => loaded.then(() => get().refresh()), get);
+    await loaded;
   },
 
   // --- reveal secrets (password-gated; never logged or persisted) -----------
@@ -5149,7 +5165,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       }));
       try {
         const result = await refreshZcashWallet(walletId);
+        const owes = await part;
         if (!stillCurrent()) return;
+        void scanStillOwed(true, owes, get);
         set((s) => ({
           loadingRefresh: false,
           offline: false,
@@ -5166,11 +5184,12 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           zcash: { ...s.zcash, snapshot: result.snapshot, status: 'ready', error: null },
           lastSyncAt: Date.now(),
         }));
-        void part.then((p) => (p ? undefined : saveBalanceCache(balanceCacheChain, address, result.assets)));
+        if (!owes) void saveBalanceCache(balanceCacheChain, address, result.assets);
       } catch (err) {
         if (!stillCurrent()) return;
         const message = err instanceof Error && err.message ? err.message : 'Could not reach Zcash through the gateway.';
         // The last snapshot stays: a failed read is not an empty wallet.
+        void scanStillOwed(false, false, get);
         set((s) => ({
           loadingRefresh: false,
           offline: true,
@@ -5536,6 +5555,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         // Per-address balances fetched in parallel, then summed per asset name.
         Promise.all(addrs.map((a) => provider.getAllAssetBalances(a))).then(mergeAssetBalances),
       ]);
+      const owes = await part;
 
       // A wallet or chain switch mid-flight must not clobber the new one's state
       // with the previous one's stale results.
@@ -5551,6 +5571,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // Not from a read that comes back after the wallet found more addresses: its sum is a part.
       const whole = assets.status === 'fulfilled' && addrs.length >= get().addresses.length;
       const nextAssets = whole ? assets.value : get().assets;
+      void scanStillOwed(assets.status === 'fulfilled', owes, get);
       set({
         loadingRefresh: false,
         // A balances rejection still marks the wallet offline (as before); a
@@ -5560,8 +5581,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         assets: nextAssets,
       });
       // Saved for the next cold open, exactly as on the EVM path above.
-      if (whole) void part.then((p) => (p ? undefined : saveBalanceCache(balanceCacheChain, address, nextAssets)));
-      void scanStillOwed(assets.status === 'fulfilled', get);
+      if (whole && !owes) void saveBalanceCache(balanceCacheChain, address, nextAssets);
     } catch {
       clearInitial();
       if (get().address !== address) return;
