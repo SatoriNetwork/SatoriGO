@@ -452,8 +452,8 @@ describe('A Satori page asked for again while still on its way, on Android', () 
   });
 
   it('takes no answer from arrived() for a marked document', () => {
-    expect(source('SatoriPageView')).toMatch(
-      /evaluateJavascript\(SatoriPageRules\.IS_ERROR\) \{ error ->\s*if \(error != "null"\) happened\(if \(error == "true"\) Event\.FAILED else Event\.ARRIVED\)/,
-    );
+    // Asked in what every view of the site shares (SiteWeb), taken by the tab's view.
+    expect(source('SiteWeb')).toMatch(/evaluateJavascript\(SatoriPageRules\.IS_ERROR\) \{ error -> if \(error != "null"\) told\(error == "true"\) \}/);
+    expect(source('SatoriPageView')).toMatch(/whatArrived\(view\) \{ error -> happened\(if \(error\) Event\.FAILED else Event\.ARRIVED\) \}/);
   });
 });

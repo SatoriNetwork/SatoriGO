@@ -11,15 +11,10 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
-import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -28,23 +23,23 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
+import com.satori.wallet.daily.Daily
+import com.satori.wallet.daily.Tab
 import com.satori.wallet.satoripage.SatoriPageRules.Bar
 import com.satori.wallet.satoripage.SatoriPageRules.Event
 import com.satori.wallet.satoripage.SatoriPageRules.Load
 import com.satori.wallet.satoripage.SatoriPageRules.Sight
-import com.satori.wallet.satoripage.SatoriPageRules.Where
-import java.io.ByteArrayInputStream
 import kotlin.math.roundToInt
 
 /**
  * The web view of the Satori site, its own: no bridge of the app's in it, no files, no mixed
- * content, nothing shared with the app's page. The wallet is reached by one object the web view
+ * content (SiteWeb), nothing shared with the app's page. The wallet is reached by one object the web view
  * itself puts in the site's pages and hears with its own word on who spoke. The scripts that
  * make a wallet of it are the app's own assets (public/). What it decides is SatoriPageRules'.
+ * While it lives, the site's daily run ([daily]) is asked of its page and of no other.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-class SatoriPageView(private val activity: ComponentActivity, private val app: Events) {
+class SatoriPageView(private val activity: ComponentActivity, private val app: Events, private val daily: Daily) : Tab {
     interface Events {
         /** A message of the site's own page, and the web view's word on its origin. */
         fun said(text: String, origin: String)
@@ -67,9 +62,12 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     private var dark: Boolean? = null
     private var choosing: ValueCallback<Array<Uri>>? = null
     private var camera: PermissionRequest? = null
-    private val scripts by lazy {
-        SCRIPTS.map { name -> activity.assets.open("public/$name").bufferedReader().use { it.readText() } }
-    }
+    private val scripts by lazy { SCRIPTS.map { SiteWeb.script(activity, it) } }
+    private val questions = SatoriPageRules.Questions(
+        ask = { run -> view.evaluateJavascript(SatoriPageRules.ask(run), null) },
+        again = { reload() },
+        failed = { daily.failed() },
+    )
 
     private val files = activity.activityResultRegistry.register(
         "satoriPageFiles", ActivityResultContracts.StartActivityForResult(),
@@ -91,18 +89,10 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     }
 
     /** Whether this phone's web view can do what the wallet's side rests on. */
-    private val able = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
-        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    private val able = SiteWeb.able
 
     init {
-        view.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            setGeolocationEnabled(false)
-        }
+        SiteWeb.settle(view)
         view.visibility = View.GONE
         view.webViewClient = Client()
         view.webChromeClient = Chrome()
@@ -129,8 +119,13 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
                     }
                 }
             }
+            // The daily run's port, apart from the wallet's: nothing said on it reaches the wallet.
+            SiteWeb.hear(view, SatoriPageRules.JOB_PORT) { text, _, _ -> daily.said(text) }
+            daily.opened(this)
         }
     }
+
+    override fun ask(run: Boolean) = questions.put(run, sight.load)
 
     /** Onto the app's tab, between [top] and [bottom] CSS px from the screen's edges. */
     fun show(top: Double, bottom: Double, dark: Boolean) {
@@ -142,7 +137,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         val first = this.dark == null
         if (able && this.dark != dark) {
             atStart?.remove()
-            atStart = WebViewCompat.addDocumentStartJavaScript(view, SatoriPageRules.atStart(dark, scripts), setOf(SatoriPageRules.ORIGIN))
+            atStart = SiteWeb.atStart(view, SatoriPageRules.atStart(dark, scripts))
             if (!first) view.evaluateJavascript(SatoriPageRules.themeChange(dark), null)
         }
         this.dark = dark
@@ -172,6 +167,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
 
     fun destroy() {
         app.secret(false)
+        daily.closed(this)
         choosing?.onReceiveValue(null)
         files.unregister()
         cameraAnswer.unregister()
@@ -188,6 +184,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         view.visibility = if (next.visible) View.VISIBLE else View.GONE
         if (next.running != was.running) if (next.running) view.onResume() else view.onPause()
         back.isEnabled = next.visible && view.canGoBack()
+        if (was.tab && !next.tab || was.front && !next.front) daily.left()
     }
 
     private fun happened(event: Event) {
@@ -200,25 +197,16 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         val moved = next.load != sight.load || next.ownBar != sight.ownBar
         see(next)
         if (moved) app.stands(next.load, next.ownBar)
+        questions.stands(next.load)
     }
 
-    private inner class Client : WebViewClient() {
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val where = SatoriPageRules.opens(request.url.toString(), request.isForMainFrame)
-            if (where == Where.IN_BROWSER) {
-                try {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, request.url))
-                } catch (e: ActivityNotFoundException) {
-                    // No browser on the phone: the address opens nowhere.
-                }
+    private inner class Client : SiteClient() {
+        override fun elsewhere(address: Uri) {
+            try {
+                activity.startActivity(Intent(Intent.ACTION_VIEW, address))
+            } catch (e: ActivityNotFoundException) {
+                // No browser on the phone: the address opens nowhere.
             }
-            return where != Where.IN_VIEW
-        }
-
-        // A page posted to (a form) is not asked above: it is refused here.
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (SatoriPageRules.opens(request.url.toString(), request.isForMainFrame) == Where.IN_VIEW) return null
-            return WebResourceResponse("text/plain", "utf-8", 403, "Not here", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) = happened(Event.STARTED)
@@ -234,29 +222,16 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
 
         private fun arrived() {
             if (sight.load != Load.LOADING) return
-            view.evaluateJavascript(SatoriPageRules.IS_ERROR) { error ->
-                if (error != "null") happened(if (error == "true") Event.FAILED else Event.ARRIVED)
-            }
+            whatArrived(view) { error -> happened(if (error) Event.FAILED else Event.ARRIVED) }
         }
 
-        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) = failed(request)
-
-        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, answer: WebResourceResponse) =
-            failed(request)
-
-        private fun failed(request: WebResourceRequest) {
-            if (SatoriPageRules.isSitesPage(request.url.toString(), request.isForMainFrame)) happened(Event.FAILED)
-        }
+        override fun failed() = happened(Event.FAILED)
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             back.isEnabled = sight.visible && view.canGoBack()
         }
 
-        // Unanswered, a lost renderer ends the whole app.
-        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            app.lost()
-            return true
-        }
+        override fun lost() = app.lost()
     }
 
     private inner class Chrome : WebChromeClient() {
@@ -290,6 +265,6 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     private companion object {
         /** The object in the site's page (public/satori-page-relay.js). */
         const val PORT = "satoriGoPort"
-        val SCRIPTS = listOf("satori-page-relay.js", "inpage-evm.js", "satori-page-setup.js")
+        val SCRIPTS = listOf("satori-page-relay.js", "inpage-evm.js", "satori-page-setup.js", SatoriPageRules.DAILY_SCRIPT)
     }
 }

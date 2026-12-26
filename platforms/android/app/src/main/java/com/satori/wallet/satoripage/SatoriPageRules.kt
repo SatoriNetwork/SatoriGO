@@ -48,6 +48,37 @@ object SatoriPageRules {
         else -> null
     }
 
+    /**
+     * The daily run's script (public/), put into every page of the site the app has; the port it answers
+     * on; and the call that asks it, for the day's run or only for when the next would start.
+     */
+    const val DAILY_SCRIPT = "satori-page-daily.js"
+    const val JOB_PORT = "satoriGoJobPort"
+    fun ask(run: Boolean) = "window.satoriGoAsk?.($run)"
+
+    /**
+     * The daily run's questions to a page that may not be there. One that is there is asked at once. A run
+     * waits for a page on its way, and one that failed is asked for [again], as the person's Try again does;
+     * what stands is asked only of a page there is.
+     */
+    class Questions(private val ask: (run: Boolean) -> Unit, private val again: () -> Unit, private val failed: () -> Unit) {
+        private var owed = false
+
+        fun put(run: Boolean, load: Load) {
+            if (load == Load.SHOWN) return ask(run)
+            if (!run) return
+            owed = true
+            if (load == Load.FAILED) again()
+        }
+
+        /** How the page stands now. */
+        fun stands(load: Load) {
+            if (!owed || load == Load.LOADING) return
+            owed = false
+            if (load == Load.SHOWN) ask(true) else failed()
+        }
+    }
+
     /** The site as the wallet knows it: the origin as a browser writes one, with no root. */
     fun origin(sourceOrigin: String) = sourceOrigin.removeSuffix("/")
 

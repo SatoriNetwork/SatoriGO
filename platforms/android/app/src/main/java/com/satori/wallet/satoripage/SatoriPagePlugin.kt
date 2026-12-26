@@ -6,11 +6,17 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.satori.wallet.MainActivity
+import com.satori.wallet.daily.DailyPhone
 
 /** `SatoriPage` in src/platform/native.ts: the app's page tells the Satori view where to be and what the wallet answers. */
 @CapacitorPlugin(name = "SatoriPage")
 class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     private var page: SatoriPageView? = null
+
+    // The daily run's job, set again where a force stop had taken it.
+    override fun load() {
+        DailyPhone.daily(context).appStarted()
+    }
 
     /** `{top, bottom, dark}`: onto the tab. The first time makes the view and loads the site, but not
      *  one whose process was lost: a phone too small for it would lose the process at every loading,
@@ -18,7 +24,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     @PluginMethod
     fun show(call: PluginCall) = onScreen(call) {
         if (stopped) return@onScreen stands(SatoriPageRules.Load.STOPPED, false)
-        val made = page ?: SatoriPageView(activity, this).also {
+        val made = page ?: SatoriPageView(activity, this, DailyPhone.daily(context)).also {
             page = it
             (activity as MainActivity).addUnderCover(it.view)
         }

@@ -6,7 +6,7 @@ sealed with a key in the Android Keystore), `FileSavePlugin` (backup and CSV thr
 save dialog), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
 in), `MagicRecordsPlugin` (its channels and multisigs, read back), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
 location, below), `AlertsPlugin` (money received, told
-while the app is closed, below), `SecureWindowPlugin` (a secret on the screen is kept out of
+while the app is closed, below), the Satori site's daily run (below), `SecureWindowPlugin` (a secret on the screen is kept out of
 screenshots and recordings, below), `MainActivity`. Kotlin tests run on the JVM.
 
 Capacitor writes nothing to the phone's log, in a debug build either (`loggingBehavior: 'none'` in
@@ -83,6 +83,32 @@ them, and `src/platform/androidAlerts.test.ts` reads the settings of theirs that
 Its screen is Settings > Notifications (`src/screens/live/LiveAlerts.tsx`). In `npm run dev`,
 `?native=36,24&alerts=<state>` stands a fake phone behind it (`src/platform/native.dev.ts`, the
 states listed there).
+
+## The Satori site's daily run
+
+Every wallet of the Satori site's predicts once a day. The site runs it, keeps which wallets are
+done (a run cut off goes on with the rest) and says when the next would start; the app starts it
+then, open or not. Its switch is the site's, in the site's own Settings. The app puts
+`public/satori-page-daily.js` in every page of the site it shows: `window.satoriGoDaily`, without
+which the site runs nothing, and the two questions the app asks over `satoriGoJobPort`, a port
+apart from the wallet's: start the run (`window.satori.runDaily()`), and when is the next
+(`window.satori.status().daily.next`, the one thing of the status that leaves the page).
+
+There is one job, 7303 (`daily/DailyJob`), set for the next start the site says: it waits for a
+network and is kept over a restart of the phone, and where the site says none (off, or no
+prediction made yet) there is none. The next start is read when the Satori tab or the app is left
+and after each run. After a force stop the app sets the job again when it is opened.
+
+The run is asked of the Satori tab's web view while that is alive, and else of `DailyPage`, a web
+view drawn nowhere, on the site, in the same web view profile, with none of the wallet's scripts:
+the phone's wallet does not answer there, so nothing is asked of the person. Never of two at once.
+A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is
+run again by Android's backoff (30 seconds, doubled each time, up to 5 hours). There is no
+foreground service and no notice. A run's log: `adb logcat -s Daily`.
+
+`Daily` has no Android in it and is tested on the JVM; `DailyJob`, `DailyPhone` and `DailyPage`
+are Android around it, and `src/platform/androidDaily.test.ts` reads what no JVM test sees. To run
+a job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
 
 ## What differs from iOS
 

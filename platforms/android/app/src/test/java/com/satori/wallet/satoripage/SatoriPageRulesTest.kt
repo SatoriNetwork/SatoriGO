@@ -1,6 +1,7 @@
 package com.satori.wallet.satoripage
 
 import com.satori.wallet.satoripage.SatoriPageRules.Bar
+import com.satori.wallet.satoripage.SatoriPageRules.Questions
 import com.satori.wallet.satoripage.SatoriPageRules.Event
 import com.satori.wallet.satoripage.SatoriPageRules.Load
 import com.satori.wallet.satoripage.SatoriPageRules.Sight
@@ -272,5 +273,64 @@ class SatoriPageRulesTest {
         assertTrue(SatoriPageRules.isSitesPage("https://app.satorinet.io/streams", true))
         assertFalse(SatoriPageRules.isSitesPage("https://app.satorinet.io/assets/logo.png", false))
         assertFalse(SatoriPageRules.isSitesPage("https://elsewhere.example/", true))
+    }
+
+    /** What a page was asked, anew or not, as [Questions] have it done. */
+    private val done = mutableListOf<String>()
+    private val questions = Questions(
+        ask = { run -> done.add(if (run) "run" else "status") },
+        again = { done.add("again") },
+        failed = { done.add("failed") },
+    )
+
+    @Test
+    fun aPageThatIsThereIsAskedAtOnce() {
+        questions.put(true, Load.SHOWN)
+        questions.put(false, Load.SHOWN)
+        assertEquals(listOf("run", "status"), done)
+    }
+
+    @Test
+    fun aRunAskedOfAPageOnItsWayIsAskedOnceItIsThereAndOnce() {
+        questions.put(true, Load.LOADING)
+        questions.stands(Load.LOADING)
+        assertEquals(emptyList<String>(), done)
+        questions.stands(Load.SHOWN)
+        questions.stands(Load.SHOWN)
+        assertEquals(listOf("run"), done)
+    }
+
+    // "Satori could not be reached" would else stand, and nothing be predicted, for as long as the app lives.
+    @Test
+    fun aRunAskedOfAPageThatFailedAsksForThePageAnew() {
+        questions.put(true, Load.FAILED)
+        assertEquals(listOf("again"), done)
+        questions.stands(Load.LOADING)
+        questions.stands(Load.SHOWN)
+        assertEquals(listOf("again", "run"), done)
+    }
+
+    @Test
+    fun aRunWhosePageDoesNotComeHasFailed() {
+        questions.put(true, Load.LOADING)
+        questions.stands(Load.FAILED)
+        questions.stands(Load.SHOWN)
+        assertEquals(listOf("failed"), done)
+    }
+
+    @Test
+    fun aPageNotThereIsNotAskedWhatStandsNorAskedForAnew() {
+        questions.put(false, Load.LOADING)
+        questions.put(false, Load.FAILED)
+        questions.stands(Load.SHOWN)
+        assertEquals(emptyList<String>(), done)
+    }
+
+    @Test
+    fun aRunOwedIsNotLostToALaterQuestionOfWhatStands() {
+        questions.put(true, Load.LOADING)
+        questions.put(false, Load.LOADING)
+        questions.stands(Load.SHOWN)
+        assertEquals(listOf("run"), done)
     }
 }
