@@ -274,6 +274,70 @@ describe('EVM chains in the store', () => {
     expect(state().swapStatus).toBeNull();
   }, 60_000);
 
+  /** What the screens have read and planned for the wallet in use: its pool, stake, claim, swap form and a send. */
+  function readAll() {
+    const { address, staking, evmStaking, satoriRewards, swap } = state();
+    mod.useLiveStore.setState({
+      staking: { ...staking, loaded: true, addressStatuses: [{ address, poolAddress: 'Epool', unknown: false }] },
+      evmStaking: { ...evmStaking, snapshot: { chainKey: 'epix' } as never },
+      satoriRewards: { ...satoriRewards, loading: true },
+      swap: { ...swap, permitAsk: true },
+      swapStatus: { chainKey: 'epix' } as never,
+      evmSend: { chainKey: 'epix' } as never,
+    });
+  }
+  function expectNoneOfIt() {
+    expect(state().staking.loaded).toBe(false);
+    expect(state().staking.addressStatuses).toEqual([]);
+    expect(state().evmStaking.snapshot).toBeNull();
+    expect(state().satoriRewards.loading).toBe(false);
+    expect(state().swap.permitAsk).toBe(false);
+    expect(state().swapStatus).toBeNull();
+    expect(state().evmSend).toBeNull();
+  }
+
+  it('6d. a new wallet made after one that was read lands with nothing of it, its recovery phrase still to be shown', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'EVM', 'evm:epix');
+    readAll();
+    await state().createWallet(PW, 'New', 'evm:epix');
+    expect(state().phase).toBe('onboarding');
+    expect(state().pendingMnemonic?.split(' ')).toHaveLength(12);
+    expectNoneOfIt();
+  }, 60_000);
+
+  it.each([
+    ['a recovery phrase', () => state().importWallet('legal winner thank year wave sausage worth useful legal winner thank yellow', PW, 'Typed', 'evm:epix')],
+    ['a private key', () => state().importPrivateKeyWallet('0'.repeat(63) + '1', PW, 'Key', 'evm:epix')],
+  ])('6e. %s typed in lands with nothing read for the wallet before it', async (_what, typeIn) => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'EVM', 'evm:epix');
+    readAll();
+    await typeIn();
+    expectNoneOfIt();
+  }, 60_000);
+
+  it('6f. the wallet in use removed: nothing of it is left, on the lock screen or once the next one is open', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'First', 'evm:epix');
+    await state().importPrivateKeyWallet('0'.repeat(63) + '1', PW, 'Second', 'evm:epix');
+    await state().loadWallets();
+    readAll();
+    await state().removeWallet(state().activeWalletId!);
+    expect(state().phase).toBe('locked');
+    expectNoneOfIt();
+    expect(await state().unlock(PW)).toBe(true);
+    expectNoneOfIt();
+  }, 60_000);
+
+  it('6g. the last wallet removed: nothing of it is left, then or on a new one', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'Only', 'evm:epix');
+    await state().loadWallets();
+    readAll();
+    await state().removeWallet(state().activeWalletId!);
+    expect(state().phase).toBe('onboarding');
+    expectNoneOfIt();
+    await state().createWallet(PW, 'New', 'evm:epix');
+    expectNoneOfIt();
+  }, 60_000);
+
   it('7. quoteEvmSend on a UTXO wallet refuses; confirmEvmSend with nothing to send refuses; both leave the gate closed', async () => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'Main', 'mainnet');
     await state().loadWallets();

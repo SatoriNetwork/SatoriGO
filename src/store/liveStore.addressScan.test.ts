@@ -537,6 +537,38 @@ describe('liveStore — when the scan runs by itself', () => {
     await vi.waitFor(() => expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1));
   });
 
+  // Zcash added while the unlock's first read is still out: what the unlock owed was of the wallet left.
+  it('does not start an unlock’s owed scan on a wallet added before its first read ended', async () => {
+    hoisted.unlock.mockResolvedValue(true);
+    hoisted.needsWiderScan.mockResolvedValue(true);
+    hoisted.listWallets.mockReturnValue([{ id: 'w1', name: 'Wallet 1', kind: 'seed', passwordless: true }]);
+    hoisted.listAddresses.mockResolvedValue(addressList(1));
+    hoisted.discoverUsedAddresses.mockResolvedValue(scanResult({}));
+    const { refresh, loadWalletAssets } = state();
+    const firstRead = deferred<void>();
+    const landing = deferred<void>();
+    const read = vi.fn(async () => {}).mockReturnValueOnce(firstRead.promise);
+    const lists = vi.fn(() => landing.promise);
+    useLiveStore.setState({ refresh: read, loadWalletAssets: lists });
+    try {
+      expect(await state().unlock('pw')).toBe(true);
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      const added = state().enableChain('zec:mainnet', '');
+      // The added wallet is on screen, its lists still loading.
+      await vi.waitFor(() => expect(lists).toHaveBeenCalledTimes(2));
+      firstRead.resolve();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(hoisted.discoverUsedAddresses).not.toHaveBeenCalled();
+
+      // Its own open still looks.
+      landing.resolve();
+      expect(await added).toEqual({ ok: true });
+      await vi.waitFor(() => expect(hoisted.discoverUsedAddresses).toHaveBeenCalledTimes(1));
+    } finally {
+      useLiveStore.setState({ refresh, loadWalletAssets });
+    }
+  });
+
   it('does NOT scan on unlock on a chain whose rewards go to a chosen address', async () => {
     hoisted.unlock.mockResolvedValue(true);
     hoisted.listAddresses.mockResolvedValue(addressList(1));

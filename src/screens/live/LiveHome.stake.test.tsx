@@ -249,6 +249,32 @@ describe('LiveHome: the Stake action on a chain with native staking', () => {
     await waitFor(() => expect(readFor).toEqual([state().address]));
   }, 30_000);
 
+  it('a key typed in after a wallet staked in a SATORI pool: the new one’s pool is read, and it is not said to be staked', async () => {
+    await importEvm('evm:base');
+    const satori = { name: 'SATORI', amountBase: 5n * ONE, scale: 18, decimals: 18, isNative: false };
+    const realRefreshStaking = state().refreshStaking;
+    const readFor: string[] = [];
+    storeMod.useLiveStore.setState((s) => ({
+      refreshStaking: async () => void readFor.push(state().address),
+      assets: [satori],
+      staking: { ...s.staking, loaded: true, addressStatuses: [{ address: s.address, poolAddress: 'EPoolOfTheFirstWallet', unknown: false }] },
+    }));
+    try {
+      renderHome();
+      expect(screen.getByTestId('staked-asset-pill')).toBeInTheDocument();
+
+      await act(() => state().importPrivateKeyWallet('11'.repeat(32), PW, 'Key', 'evm:base'));
+      // Its own balance read finds SATORI too.
+      act(() => storeMod.useLiveStore.setState({ assets: [satori] }));
+
+      expect(screen.getByTestId('live-asset-row-SATORI')).toBeInTheDocument();
+      expect(screen.queryByTestId('staked-asset-pill')).toBeNull();
+      await waitFor(() => expect(readFor).toEqual([state().address]));
+    } finally {
+      storeMod.useLiveStore.setState({ refreshStaking: realRefreshStaking });
+    }
+  }, 30_000);
+
   it('never shows another chain’s snapshot: a stale one is ignored', async () => {
     await importEvm('evm:epix');
     storeMod.useLiveStore.setState({
