@@ -23,9 +23,12 @@ confirmed on mainnet (item 7). Nothing below is marketing.
    limit how long it is good for.
 4. **Passwordless wallets** are a deliberate convenience trade-off: they
    auto-unlock, and sends and signatures require only click-throughs. Opt-in,
-   behind an explicit acknowledgement. Their vault is AES-GCM under an **empty**
-   passphrase, so anyone with access to the browser profile on disk can decrypt
-   it without a password.
+   behind an explicit acknowledgement, but for the wallets the Android app
+   brings over from its old version: those start this way with nothing ticked.
+   Their vault is AES-GCM under an **empty** passphrase, so anyone with access
+   to the browser profile on disk can decrypt it without a password. In the
+   Android app they open after the phone's own lock, and with nothing asked on
+   a phone with no screen lock.
 5. **Clipboard clearing is best-effort.** Copying a secret schedules a clear
    within 30 seconds, and leaving the screen that revealed it now clears it
    immediately rather than waiting the timer out. What remains: the timer runs
