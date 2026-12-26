@@ -311,6 +311,20 @@ class DailyTest {
         assertEquals(listOf(true), app.finished)
     }
 
+    // An activity's view can be destroyed after the next activity's is made: Android promises no order.
+    @Test
+    fun anotherViewClosingLeavesTheTabsViewAskedAndItsRunGoing() {
+        app.daily.opened(app.tab)
+        app.start()
+        app.daily.closed(Tab {})
+        assertEquals(emptyList<Boolean>(), app.finished)
+        app.daily.said(phone.ran(600))
+        app.start()
+        app.next()
+        assertEquals(listOf("run", "run"), app.tabAsked)
+        assertEquals(0, app.made)
+    }
+
     // A read set now would stop the run going: its own end sets the job.
     @Test
     fun whileARunGoesTheTabLeftReadsNothing() {
