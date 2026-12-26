@@ -33,7 +33,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         if (stopped) return@onScreen stands(SatoriPageRules.Load.STOPPED)
         val made = page ?: SatoriPageView(activity, this, DailyPhone.daily(context)).also {
             page = it
-            (activity as MainActivity).addUnderCover(it.view)
+            (activity as MainActivity).addUnderCover(it.holder)
         }
         fun at(name: String) = call.getDouble(name) ?: 0.0
         made.show(at("top"), at("bottom"), at("edge"), call.getBoolean("dark") != false)

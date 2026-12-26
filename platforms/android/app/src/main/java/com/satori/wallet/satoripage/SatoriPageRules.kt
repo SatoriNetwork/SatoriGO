@@ -156,6 +156,10 @@ object SatoriPageRules {
         val heard: Boolean = false,
         val bar: Boolean = false,
         val heardBar: Boolean = false,
+        /** The page's bar is in what the view draws next: the web view has said so since the page's word of it. */
+        val drawn: Boolean = false,
+        /** Goes on at each word of a bar and each new load: a drawing asked for before then says nothing now. */
+        val turn: Int = 0,
     ) {
         val visible get() = tab && !covered && load == Load.SHOWN
         val running get() = tab && front
@@ -163,8 +167,20 @@ object SatoriPageRules {
         /** Whether the window is to be secure for the page. One not seen asks nothing, and its word is kept. */
         val secure get() = secret && visible
 
-        /** Whether the page's own bar stands for the app's: it said it draws one, and it is a page that is shown. */
-        val ownBar get() = bar && load == Load.SHOWN
+        /** Whether the page's own bar stands for the app's: it is drawn, and of a page that is shown. */
+        val ownBar get() = drawn && load == Load.SHOWN
+
+        /**
+         * Whether the view waits to hear that the page's bar is drawn: the page says it when the bar is laid
+         * out, before it is on the screen. Asked only of a view that is seen, which alone can be counted on to draw.
+         */
+        val awaitsBar get() = bar && !drawn && visible && front
+
+        /** Whether that is to be asked now, coming from [was]: once for each word, and again when seen again. */
+        fun asksAnew(was: Sight) = awaitsBar && (!was.awaitsBar || turn != was.turn)
+
+        /** The web view's answer to what was asked at [at]: its next drawing has the bar. */
+        fun draws(at: Int) = if (at == turn && bar) copy(drawn = true) else this
 
         /**
          * How far above the screen's lower edge the view ends, in CSS px: [overBar], on top of the app's bottom
@@ -178,22 +194,44 @@ object SatoriPageRules {
         /** The page's word: a secret came on its screen, or left it. */
         fun hears(secret: Boolean) = copy(secret = secret, heard = true)
 
-        /** The page's word: a bar of its own is drawn, or is not. */
-        fun hearsBar(drawn: Boolean) = copy(bar = drawn, heardBar = true)
+        /**
+         * The page's word: a bar of its own is there, or is not. Gone, it is gone at once. Come, it has still to
+         * be drawn, unless it is the same page saying again what was drawn.
+         */
+        fun hearsBar(there: Boolean) =
+            copy(bar = there, heardBar = true, drawn = there && heardBar && drawn, turn = turn + 1)
 
         /**
          * A word, of a secret or a bar, goes when a new page takes the screen (COMMITTED), not when a load
          * starts: one that ends with the old page still there shows it as it was. A word heard since the load
          * started is the new page's own, said before the web view told of the page, and stays.
          */
-        fun after(event: Event) = copy(
-            load = SatoriPageRules.after(load, event),
-            secret = secret && (event != Event.COMMITTED || heard),
-            heard = heard && event != Event.ASKED && event != Event.STARTED,
-            bar = bar && (event != Event.COMMITTED || heardBar),
-            heardBar = heardBar && event != Event.ASKED && event != Event.STARTED,
-        )
+        fun after(event: Event): Sight {
+            val anew = event == Event.ASKED || event == Event.STARTED
+            val kept = bar && (event != Event.COMMITTED || heardBar)
+            return copy(
+                load = SatoriPageRules.after(load, event),
+                secret = secret && (event != Event.COMMITTED || heard),
+                heard = heard && !anew,
+                bar = kept,
+                heardBar = heardBar && !anew,
+                drawn = drawn && kept,
+                turn = if (anew) turn + 1 else turn,
+            )
+        }
     }
+
+    /**
+     * How far the web view runs on under its holder's lower edge, in px, where it is hidden: from [floor], the
+     * holder's end, to [edge], the phone's own room. So its size stays through a change of bars, and the page has
+     * nothing to lay out again. None under the keys: a box typed in would be brought into view behind the app's
+     * bar, which stands above them.
+     */
+    fun under(floor: Int, edge: Int, keys: Boolean) = if (keys) 0 else (floor - edge).coerceAtLeast(0)
+
+    /** Keeps that much room, in CSS px, at the page's foot: its last lines are not left under the app's bar. */
+    fun room(px: Double) =
+        "document.documentElement&&(document.documentElement.style.paddingBottom='${if (px > 0) "${px}px" else ""}')"
 
     /**
      * What is asked of the view and waits for the app's page to draw what it changed, only the last asking

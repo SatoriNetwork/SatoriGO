@@ -164,49 +164,124 @@ class SatoriPageRulesTest {
         }
     }
 
+    /** The page's word of a bar, and the web view's answer that it is drawn. */
+    private fun Sight.up() = hearsBar(true).let { it.draws(it.turn) }
+
     @Test
     fun thePagesBarStandsOnlyWhileThePageItIsOfIsShown() {
         val shown = Sight(tab = true, load = Load.SHOWN)
         assertFalse(shown.ownBar)
-        assertTrue(shown.hearsBar(true).ownBar)
-        assertFalse(shown.hearsBar(true).hearsBar(false).ownBar)
-        assertFalse(shown.hearsBar(true).copy(load = Load.FAILED).ownBar)
+        assertTrue(shown.up().ownBar)
+        assertFalse(shown.up().hearsBar(false).ownBar)
+        assertFalse(shown.up().copy(load = Load.FAILED).ownBar)
         // Left and come back to, or under an approval, the page says nothing again: its word stands.
-        assertTrue(shown.hearsBar(true).copy(tab = false, covered = true).ownBar)
+        assertTrue(shown.up().copy(tab = false, covered = true).ownBar)
 
         // A new load: while it lasts there is none, and the new page has its own word to give.
-        val anew = shown.hearsBar(true).after(Event.STARTED)
+        val anew = shown.up().after(Event.STARTED)
         assertFalse(anew.ownBar)
         assertFalse(anew.after(Event.COMMITTED).after(Event.ARRIVED).ownBar)
         // Said before the web view told of the page, it is the new page's and stays.
-        assertTrue(anew.hearsBar(true).after(Event.COMMITTED).after(Event.ARRIVED).ownBar)
+        assertTrue(anew.up().after(Event.COMMITTED).after(Event.ARRIVED).ownBar)
         // A load that ends with the old page still there shows it as it was.
         assertTrue(anew.after(Event.ARRIVED).ownBar)
         // A new page says first that it draws none (before its Home), and then that it does: both are heard.
         val none = anew.hearsBar(false).after(Event.COMMITTED).after(Event.ARRIVED)
         assertFalse(none.ownBar)
-        assertTrue(none.hearsBar(true).ownBar)
+        assertTrue(none.up().ownBar)
     }
 
     @Test
     fun theViewEndsAboveTheAppsBarUnlessThePageDrawsItsOwnAndThenAtThePhonesEdge() {
         val shown = Sight(tab = true, load = Load.SHOWN)
         assertEquals(70.0, shown.floor(overBar = 70.0, edge = 34.0), 0.0)
-        assertEquals(34.0, shown.hearsBar(true).floor(overBar = 70.0, edge = 34.0), 0.0)
-        assertEquals(70.0, shown.hearsBar(true).hearsBar(false).floor(overBar = 70.0, edge = 34.0), 0.0)
+        assertEquals(34.0, shown.up().floor(overBar = 70.0, edge = 34.0), 0.0)
+        assertEquals(70.0, shown.up().hearsBar(false).floor(overBar = 70.0, edge = 34.0), 0.0)
         // Left, it keeps its room for the way back; loading anew, it has the app's bar under it again.
-        assertEquals(34.0, shown.hearsBar(true).copy(tab = false).floor(overBar = 70.0, edge = 34.0), 0.0)
-        assertEquals(70.0, shown.hearsBar(true).after(Event.STARTED).floor(overBar = 70.0, edge = 34.0), 0.0)
+        assertEquals(34.0, shown.up().copy(tab = false).floor(overBar = 70.0, edge = 34.0), 0.0)
+        assertEquals(70.0, shown.up().after(Event.STARTED).floor(overBar = 70.0, edge = 34.0), 0.0)
     }
 
     @Test
     fun theAppsPageIsUnderTheViewWholeOnlyWhileItIsSeenWithABarOfItsOwn() {
         val shown = Sight(tab = true, load = Load.SHOWN)
         assertFalse(shown.coversAll) // the app's bar shows under it
-        val own = shown.hearsBar(true)
+        val own = shown.up()
         assertTrue(own.coversAll)
         assertFalse(own.copy(covered = true).coversAll)
         assertFalse(own.copy(tab = false).coversAll)
+    }
+
+    @Test
+    fun theViewGoesDownOnlyOnTheWebViewsAnswerNeverAtThePagesWord() {
+        val asked = Sight(tab = true, load = Load.SHOWN).hearsBar(true)
+        assertFalse(asked.ownBar)
+        assertFalse(asked.coversAll)
+        assertEquals(70.0, asked.floor(overBar = 70.0, edge = 34.0), 0.0)
+        assertTrue(asked.awaitsBar)
+
+        val answered = asked.draws(asked.turn)
+        assertEquals(34.0, answered.floor(overBar = 70.0, edge = 34.0), 0.0)
+        assertFalse(answered.awaitsBar)
+        // The word of no bar waits for nothing: the app's bar is back at once.
+        assertEquals(70.0, answered.hearsBar(false).floor(overBar = 70.0, edge = 34.0), 0.0)
+    }
+
+    @Test
+    fun anAnswerAfterTheBarWentOrANewLoadMovesNothing() {
+        val asked = Sight(tab = true, load = Load.SHOWN).hearsBar(true)
+        for (since in listOf(asked.hearsBar(false), asked.after(Event.ASKED), asked.after(Event.STARTED))) {
+            assertEquals(since, since.draws(asked.turn))
+            assertFalse(since.after(Event.ARRIVED).ownBar)
+        }
+        // Gone and come again: the first word's answer is not the second's.
+        val again = asked.hearsBar(false).hearsBar(true)
+        assertFalse(again.draws(asked.turn).ownBar)
+        assertTrue(again.draws(again.turn).ownBar)
+        // Asked of a page that is then found gone, its word with it: a new page that has said nothing has no bar.
+        val leaving = asked.after(Event.STARTED).after(Event.ARRIVED)
+        assertFalse(leaving.after(Event.COMMITTED).draws(leaving.turn).ownBar)
+    }
+
+    @Test
+    fun aNewPagesBarHasToBeDrawnAnewAndTheSamePagesWordTwiceDoesNotLiftTheView() {
+        val shown = Sight(tab = true, load = Load.SHOWN)
+        assertTrue(shown.up().hearsBar(true).ownBar)
+        val next = shown.up().after(Event.STARTED).hearsBar(true).after(Event.COMMITTED).after(Event.ARRIVED)
+        assertFalse(next.ownBar)
+        assertTrue(next.awaitsBar)
+    }
+
+    @Test
+    fun theAnswerIsAskedOfASeenViewOnceForEachWordAndAgainWhenItIsSeenAgain() {
+        val loading = Sight(tab = true, load = Load.LOADING).hearsBar(true)
+        assertFalse(loading.awaitsBar) // not seen: it may draw nothing
+        val arrived = loading.after(Event.ARRIVED)
+        assertTrue(arrived.asksAnew(loading))
+        assertFalse(arrived.asksAnew(arrived))
+        assertFalse(arrived.hears(true).asksAnew(arrived)) // another word changes nothing
+        assertTrue(arrived.hearsBar(true).asksAnew(arrived))
+        for (unseen in listOf(arrived.copy(covered = true), arrived.copy(tab = false), arrived.copy(front = false))) {
+            assertFalse(unseen.asksAnew(arrived))
+            assertTrue(arrived.asksAnew(unseen))
+        }
+        assertFalse(arrived.draws(arrived.turn).asksAnew(arrived))
+    }
+
+    @Test
+    fun theWebViewRunsOnUnderItsHolderByWhatTheHolderEndsAboveThePhonesRoomAndNotUnderTheKeys() {
+        // The holder's end less what runs on under it is the phone's own room, with the app's bar or without.
+        assertEquals(62, SatoriPageRules.under(floor = 122, edge = 60, keys = false))
+        assertEquals(0, SatoriPageRules.under(floor = 60, edge = 60, keys = false))
+        assertEquals(0, SatoriPageRules.under(floor = 122, edge = 60, keys = true))
+        assertEquals(0, SatoriPageRules.under(floor = 0, edge = 60, keys = false))
+    }
+
+    @Test
+    fun thePageKeepsAsMuchRoomAtItsFootAsIsHiddenThere() {
+        val set = "document.documentElement&&(document.documentElement.style.paddingBottom="
+        assertEquals("$set'57.0px')", SatoriPageRules.room(57.0))
+        assertEquals("$set'')", SatoriPageRules.room(0.0))
     }
 
     // The plugin's two ways of waiting, held by hand: each draw it would be told of, and each bound.

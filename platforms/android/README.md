@@ -153,10 +153,14 @@ a job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
 - The Satori tab has one bar at a time. The app puts `window.satoriAppBar` in the site's page at its
   start, and only then does the site's bar get a Wallet button; the page says over the same object
   `bar:on` or `bar:off` for its own bar (which at its first look, then at each change) and
-  `bar:wallet` for that button, which opens the Wallet tab. While the page that said `bar:on` is
-  shown, the view itself goes down to the phone's edge, over the app's bottom bar: with a page that
-  says nothing, one still loading or one that failed, it ends on top of that bar. The view does this
-  at the page's word, and while it stands so the app's page is not offered to a screen reader. It is
+  `bar:wallet` for that button, which opens the Wallet tab. Once the page has said `bar:on` the view
+  goes down to the phone's edge, over the app's bottom bar: with a page that says nothing, one still
+  loading or one that failed, it ends on top of that bar, and `bar:off` takes it back there at once.
+  It goes down only when the web view answers that the page's bar is drawn (the word is said before
+  that is on the screen). The web view keeps its size through this, so the page has nothing to lay out
+  again: a holder around it moves, and what runs on under the holder's end is cut off there, the page
+  given that much room at its foot. Under the keyboard the web view ends where its holder does. While
+  the view stands over the whole of the app's page, that page is not offered to a screen reader. It is
   hidden, covered and uncovered once the app's page has drawn what changed, since that page is drawn
   by the same process as the site's and may wait its turn, and after a second where no draw is told.
 - While one of the app's own such screens is up, the keyboard is asked to learn nothing typed in any

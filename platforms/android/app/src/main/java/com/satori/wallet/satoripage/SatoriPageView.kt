@@ -10,6 +10,7 @@ import android.net.Uri
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -20,6 +21,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
@@ -58,6 +61,14 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     }
 
     val view = WebView(activity)
+    // What is put on the screen. It ends where the view is to be seen to end, and the view runs on under it,
+    // cut off there (lay): a change of bars moves the holder alone.
+    val holder = FrameLayout(activity).apply {
+        addView(view)
+        // Cut off by its own bounds, not its parent's word: the launch screen has the parents draw unclipped.
+        outlineProvider = ViewOutlineProvider.BOUNDS
+        clipToOutline = true
+    }
     private var sight = Sight()
     // Where the app put the view, in CSS px from the screen's edges (show).
     private var top = 0.0
@@ -100,6 +111,10 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
     init {
         SiteWeb.settle(view)
         view.visibility = View.GONE
+        // The keys take their room from the whole window (Capacitor's SystemBars): the holder shrinks with it.
+        holder.addOnLayoutChangeListener { _, _, top, _, bottom, _, wasTop, _, wasBottom ->
+            if (bottom - top != wasBottom - wasTop) holder.post { if (view.parent != null) lay() }
+        }
         view.webViewClient = Client()
         view.webChromeClient = Chrome()
         view.setOnTouchListener { _, e ->
@@ -176,11 +191,13 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         app.secret(false)
         daily.closed(this)
         app.covers(false)
+        sight = sight.hearsBar(false) // what the web view was asked says nothing now
         choosing?.onReceiveValue(null)
         files.unregister()
         cameraAnswer.unregister()
         back.remove()
-        (view.parent as? ViewGroup)?.removeView(view)
+        (holder.parent as? ViewGroup)?.removeView(holder)
+        holder.removeView(view)
         view.destroy()
     }
 
@@ -194,17 +211,40 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         view.visibility = if (next.visible) View.VISIBLE else View.GONE
         if (next.running != was.running) if (next.running) view.onResume() else view.onPause()
         back.isEnabled = next.visible && view.canGoBack()
+        if (next.asksAnew(was)) awaitBar(next.turn)
         if (was.tab && !next.tab || was.front && !next.front) daily.left()
     }
 
-    // Here, at the page's word, and not by the app's page: that one is drawn by the same process as the
-    // site's and waits its turn behind it, so both bars would show meanwhile.
+    // The view goes down over the app's bar only in the web view's answer, never at the page's word: at the
+    // word the screen still shows what was there before, with no bar of the page's at its foot. Asked in a
+    // turn of its own, after the layout this one asked for: a view just made visible has its size by then.
+    private fun awaitBar(turn: Int) = view.post {
+        if (view.parent == null) return@post
+        view.postVisualStateCallback(turn.toLong(), object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                val next = sight.draws(requestId.toInt())
+                if (next != sight) see(next)
+            }
+        })
+    }
+
+    // Here, and not by the app's page: that one is drawn by the same process as the site's and waits its
+    // turn behind it, so both bars would show meanwhile. The web view keeps its size through a change of
+    // bars: it ends at the phone's own room, under the holder's end where that is higher.
     private fun lay() {
         val density = activity.resources.displayMetrics.density
-        view.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            topMargin = (top * density).roundToInt()
-            bottomMargin = (sight.floor(overBar, edge) * density).roundToInt()
+        fun px(css: Double) = (css * density).roundToInt()
+        val floor = px(sight.floor(overBar, edge))
+        val keys = ViewCompat.getRootWindowInsets(holder)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        val under = SatoriPageRules.under(floor, px(edge), keys)
+        holder.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            topMargin = px(top)
+            bottomMargin = floor
         }
+        view.layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            bottomMargin = -under
+        }
+        view.evaluateJavascript(SatoriPageRules.room((under / density).toDouble()), null)
     }
 
     private fun happened(event: Event) {

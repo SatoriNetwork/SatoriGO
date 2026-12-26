@@ -184,14 +184,51 @@ describe('The Satori page’s own bar on Android', () => {
   const view = () =>
     readFileSync(new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPageView.kt', import.meta.url), 'utf8');
 
-  it('takes the room down to the phone’s edge at the site’s word, in the view itself and before it is seen', () => {
+  it('lays the view out itself at each change, before it is seen, and tells the app’s page how it stands', () => {
     expect(view()).toMatch(/fun see\(next: Sight\) \{\s*val was = sight\s*sight = next\s*lay\(\)/);
-    expect(view()).toMatch(/bottomMargin = \(sight\.floor\(overBar, edge\) \* density\)\.roundToInt\(\)/);
     expect(view()).toMatch(/fun show\(top: Double, overBar: Double, edge: Double, dark: Boolean\)/);
     expect(satoriPlugin).toMatch(/made\.show\(at\("top"\), at\("bottom"\), at\("edge"\), /);
     // The app's page is told how the page stands, not of the bar: it has nothing to do about it.
     expect(view()).toMatch(/val moved = next\.load != sight\.load\s*see\(next\)\s*if \(moved\) app\.stands\(next\.load\)/);
     expect(satoriPlugin).toMatch(/notifyListeners\("load", JSObject\(\)\.put\("state", load\.name\.lowercase\(\)\)\)/);
+  });
+
+  // At the site's word its bar is laid out and not yet on the screen. What makes the word count, and what
+  // makes an answer too late, is SatoriPageRulesTest's: here, that the view asks its web view and only the
+  // answer marks the bar drawn.
+  it('goes down over the app’s bar only in the web view’s answer that the site’s is drawn', () => {
+    expect(view()).toMatch(/bar != null -> standing\(sight\.hearsBar\(bar == Bar\.ON\)\)/);
+    expect(view()).toMatch(/view\.visibility = if \(next\.visible\)[\s\S]*?if \(next\.asksAnew\(was\)\) awaitBar\(next\.turn\)/);
+    expect(view()).toMatch(
+      /private fun awaitBar\(turn: Int\) = view\.post \{\s*if \(view\.parent == null\) return@post\s*view\.postVisualStateCallback\(turn\.toLong\(\), object : WebView\.VisualStateCallback\(\) \{\s*override fun onComplete\(requestId: Long\) \{\s*val next = sight\.draws\(requestId\.toInt\(\)\)\s*if \(next != sight\) see\(next\)/,
+    );
+    expect(view().match(/\.draws\(/g)).toHaveLength(1);
+    expect(view()).toMatch(/fun destroy\(\) \{[^}]*sight = sight\.hearsBar\(false\)[^}]*view\.destroy\(\)/);
+  });
+
+  // A web view made shorter or taller lays its page out again, and until it has, the site's bar stands over a
+  // strip: the holder alone moves, and what of the view is under its end is cut off there, touches with it.
+  it('moves a holder around the web view, which keeps its size, and puts the holder on the screen', () => {
+    expect(view()).toMatch(/val holder = FrameLayout\(activity\)\.apply \{\s*addView\(view\)\s*(\/\/.*\s*)?outlineProvider = ViewOutlineProvider\.BOUNDS\s*clipToOutline = true\s*\}/);
+    expect(satoriPlugin).toMatch(/addUnderCover\(it\.holder\)/);
+    expect(view()).toMatch(/val floor = px\(sight\.floor\(overBar, edge\)\)/);
+    expect(view()).toMatch(/holder\.layoutParams = [^{]*\{\s*topMargin = px\(top\)\s*bottomMargin = floor\s*\}/);
+    expect(view()).toMatch(/view\.layoutParams = [^{]*\{\s*bottomMargin = -under\s*\}/);
+    expect(view().match(/view\.layoutParams =/g)).toHaveLength(1);
+  });
+
+  // The keys take their room from the whole window: under them the web view ends where its holder does, or a box
+  // typed in would be brought into view behind the app's bar, which stands above the keys.
+  it('ends the web view with its holder under the keys, and lays it out again as they come and go', () => {
+    expect(view()).toMatch(/val keys = ViewCompat\.getRootWindowInsets\(holder\)\?\.isVisible\(WindowInsetsCompat\.Type\.ime\(\)\) == true/);
+    expect(view()).toMatch(/val under = SatoriPageRules\.under\(floor, px\(edge\), keys\)/);
+    expect(view()).toMatch(
+      /holder\.addOnLayoutChangeListener \{[^}]*->\s*if \(bottom - top != wasBottom - wasTop\) holder\.post \{ if \(view\.parent != null\) lay\(\) \}/,
+    );
+  });
+
+  it('keeps room at the page’s foot for what is hidden there, set in the site’s page by the app', () => {
+    expect(view()).toMatch(/view\.evaluateJavascript\(SatoriPageRules\.room\(\(under \/ density\)\.toDouble\(\)\), null\)/);
   });
 
   // Done at once, the view would uncover the frame drawn before: the tab's own waiting words on the way to the
