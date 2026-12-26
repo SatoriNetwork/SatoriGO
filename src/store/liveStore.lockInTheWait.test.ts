@@ -970,6 +970,25 @@ describe('after a lock, the old work says nothing on the lock screen, or over a 
   });
 
   it.each([
+    ['zec:mainnet', 'addZcashAccount'],
+    ['tao:mainnet', 'addSubstrateAccount'],
+    ['neb:mainnet', 'addNebAccount'],
+    ['xmr:mainnet', 'addMoneroAccount'],
+  ] as const)('"add %s" that writes its wallet and then fails, after a lock: the list is read again', async (network, door) => {
+    const at = await open('own');
+    await enginesLoaded();
+    const real = (liveService()[door] as (...args: unknown[]) => Promise<unknown>).bind(liveService());
+    vi.spyOn(liveService(), door).mockImplementationOnce((async (...args: unknown[]) => {
+      await real(...args);
+      await lockAndFail();
+    }) as never);
+    const answer = await store().enableChain(network, 'Walk-pw', { moneroRestoreHeight: 3_800_000 });
+    expect(await stands(answer)).toEqual({ ...shut, answer: false, phase: 'locked' });
+    expect(await names(at)).toHaveLength(2);
+    expect(store().wallets).toHaveLength(2);
+  });
+
+  it.each([
     ['utxo', 'addUtxoAccount'],
     ['evm', 'addEvmAccount'],
   ] as const)('an account added (%s) that then fails, after a lock: the list is read again', async (family, door) => {

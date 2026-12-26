@@ -4332,28 +4332,36 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // sibling does not lend its name to the next chain added from it.
     const name = siblingName(siblingBaseName(wallets, active), targetInfo.family === 'evm' ? 'EVM' : targetInfo.displayName);
 
-    // "ADD MONERO" (the Monero engine design notes §9, §10): a vault-copy
-    // sibling of the ACTIVE seed wallet, keys re-derived from its phrase, no
-    // secret retyped and none re-encrypted. The service derives from the seed
-    // in memory, or from the vault where the open wallet keeps none (Zcash,
-    // Bittensor, NEB), so no plaintext passes through here at all; the
-    // password is still checked first, because enabling a chain is the same
-    // deliberate act on every row of the switcher. The new wallet lands active
-    // and unlocked, exactly as an import does, and the first refresh opens it.
-    if (targetInfo.family === 'monero') {
-      if (!get().monero.chain) return { ok: false, error: 'This build does not carry Monero.' };
-      if (activeFamily() === 'monero') return { ok: false, error: 'You already have a Monero wallet.' };
+    // "ADD" MONERO, ZCASH, BITTENSOR or NEB (each engine's design notes): a vault-copy sibling of the ACTIVE
+    // seed wallet, keys re-derived from its phrase, no secret retyped and none re-encrypted. The service derives
+    // from the seed in memory, or from the vault where the open wallet keeps none, so no plaintext passes through
+    // here at all (Bittensor needs the words: the service decrypts the source vault and drops them at once). The
+    // password is still checked first, because enabling a chain is the same deliberate act on every row of the
+    // switcher. In session mode `pw` is '': a source vault opens with the proven key, and one gone stale since
+    // the check fails as 'wrong-password', handled below. The new wallet lands active and unlocked, exactly as an
+    // import does, and the first refresh opens it.
+    const { family: kind, displayName: noun } = targetInfo;
+    if (kind !== 'utxo' && kind !== 'evm') {
+      if (kind === 'monero' && !get().monero.chain) return { ok: false, error: 'This build does not carry Monero.' };
+      if (activeFamily() === kind) return { ok: false, error: `You already have a ${noun} wallet.` };
       if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
         return { ok: false, error: 'Incorrect password.' };
       }
       if (locked()) return { ok: false };
+      const addAccount = {
+        monero: () =>
+          svc.addMoneroAccount(active.id, name, {
+            usedBefore: opts?.moneroUsedBefore,
+            restoreHeight: opts?.moneroRestoreHeight,
+            password: pw,
+          }),
+        zcash: () => svc.addZcashAccount(active.id, name, { password: pw }),
+        substrate: () => svc.addSubstrateAccount(active.id, pw, name),
+        neb: () => svc.addNebAccount(active.id, name, { password: pw }),
+      }[kind];
       let added: string;
       try {
-        ({ id: added } = await svc.addMoneroAccount(active.id, name, {
-          usedBefore: opts?.moneroUsedBefore,
-          restoreHeight: opts?.moneroRestoreHeight,
-          password: pw,
-        }));
+        ({ id: added } = await addAccount());
       } catch (err) {
         if (locked()) return left();
         const msg = err instanceof Error ? err.message : String(err);
@@ -4361,119 +4369,14 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
-            ? 'Unlock this wallet before adding Monero.'
+            ? `Unlock this wallet before adding ${noun}.`
             : msg === 'already-added'
-              ? 'You already have a Monero wallet for this recovery phrase.'
+              ? `You already have a ${noun} wallet for this recovery phrase.`
               : msg === 'wrong-password'
                 ? 'Incorrect password.'
                 : msg;
         return { ok: false, error };
       }
-      if (locked()) return left();
-      await get().openAddedMoneroWallet(added);
-      return { ok: true };
-    }
-
-    // "ADD ZCASH" (the Zcash engine design notes §9, §10): a vault-copy
-    // sibling, keys re-derived from the seed already in memory (or, when the
-    // active wallet is itself a Monero or Bittensor sibling that kept no seed,
-    // from the vault with the password checked just below). Same landing as
-    // Monero: active, unlocked, first refresh reads the balance.
-    if (targetInfo.family === 'zcash') {
-      if (activeFamily() === 'zcash') return { ok: false, error: 'You already have a Zcash wallet.' };
-      if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
-        return { ok: false, error: 'Incorrect password.' };
-      }
-      if (locked()) return { ok: false };
-      let added: string;
-      try {
-        // In session mode `pw` is '': the source vault (read only when no seed
-        // is in memory) opens with the proven master key, and a key that went
-        // stale since the check fails as 'wrong-password', handled below.
-        ({ id: added } = await svc.addZcashAccount(active.id, name, { password: pw }));
-      } catch (err) {
-        if (locked()) return left();
-        const msg = err instanceof Error ? err.message : String(err);
-        if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
-        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: true };
-        const error =
-          msg === 'locked'
-            ? 'Unlock this wallet before adding Zcash.'
-            : msg === 'already-added'
-              ? 'You already have a Zcash wallet for this recovery phrase.'
-              : msg === 'wrong-password'
-                ? 'Incorrect password.'
-                : msg;
-        return { ok: false, error };
-      }
-      if (locked()) return left();
-      await get().openAddedMoneroWallet(added);
-      return { ok: true };
-    }
-
-    // "ADD BITTENSOR" (the Bittensor engine design notes §9, §10): the same
-    // vault-copy sibling, but the account needs the WORDS (entropy route), so
-    // the service decrypts the source vault with the password the switcher
-    // collected and drops the words at once.
-    if (targetInfo.family === 'substrate') {
-      if (activeFamily() === 'substrate') return { ok: false, error: 'You already have a Bittensor wallet.' };
-      if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
-        return { ok: false, error: 'Incorrect password.' };
-      }
-      if (locked()) return { ok: false };
-      let added: string;
-      try {
-        // Same as Zcash: '' in session mode, the vault opens with the proven key.
-        ({ id: added } = await svc.addSubstrateAccount(active.id, pw, name));
-      } catch (err) {
-        if (locked()) return left();
-        const msg = err instanceof Error ? err.message : String(err);
-        if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
-        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: true };
-        const error =
-          msg === 'locked'
-            ? 'Unlock this wallet before adding Bittensor.'
-            : msg === 'already-added'
-              ? 'You already have a Bittensor wallet for this recovery phrase.'
-              : msg === 'wrong-password'
-                ? 'Incorrect password.'
-                : msg;
-        return { ok: false, error };
-      }
-      if (locked()) return left();
-      await get().openAddedMoneroWallet(added);
-      return { ok: true };
-    }
-
-    // "ADD NEB" (docs/design/neb-engine.md §8): the Zcash shape. A vault-copy
-    // sibling; the one Ed25519 account is derived from the seed in memory, or
-    // from the vault with the password checked just below when the active
-    // wallet is a sibling that kept no seed.
-    if (targetInfo.family === 'neb') {
-      if (activeFamily() === 'neb') return { ok: false, error: 'You already have a NEB wallet.' };
-      if (!active.passwordless && !sessionKey && !(await passwordOpens(active, pw))) {
-        return { ok: false, error: 'Incorrect password.' };
-      }
-      if (locked()) return { ok: false };
-      let added: string;
-      try {
-        ({ id: added } = await svc.addNebAccount(active.id, name, { password: pw }));
-      } catch (err) {
-        if (locked()) return left();
-        const msg = err instanceof Error ? err.message : String(err);
-        if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
-        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: true };
-        const error =
-          msg === 'locked'
-            ? 'Unlock this wallet before adding NEB.'
-            : msg === 'already-added'
-              ? 'You already have a NEB wallet for this recovery phrase.'
-              : msg === 'wrong-password'
-                ? 'Incorrect password.'
-                : msg;
-        return { ok: false, error };
-      }
-      if (locked()) return left();
       await get().openAddedMoneroWallet(added);
       return { ok: true };
     }
