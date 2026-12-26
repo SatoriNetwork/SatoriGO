@@ -163,6 +163,8 @@ a job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
   the view stands over the whole of the app's page, that page is not offered to a screen reader. It is
   hidden, covered and uncovered once the app's page has drawn what changed, since that page is drawn
   by the same process as the site's and may wait its turn, and after a second where no draw is told.
+  What the app asks over the tab ends above the app's bar until the shell, taking the view away for it,
+  lifts that: the bar does not go from under a site's page that has none.
 - While one of the app's own such screens is up, the keyboard is asked to learn nothing typed in any
   box of that screen, and to show no suggestions over a box that asks for none itself
   (`autocomplete="off"`: the phrase, key and code boxes, not a wallet's name), which is then told it

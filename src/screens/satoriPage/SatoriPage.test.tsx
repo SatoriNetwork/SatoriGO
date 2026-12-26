@@ -181,6 +181,17 @@ describe('the page itself', () => {
   });
 });
 
+// The view may end above the app's bar, the site having none: a sheet drawn over that bar before the view has
+// gone would leave the site's page with neither under it.
+describe('what is asked over the tab', () => {
+  it('ends above the app’s bar until the shell, taking the view away, lifts it', async () => {
+    show();
+    await page.says('1', 'eth_requestAccounts');
+    await waitFor(() => expect(approval()).not.toBeNull());
+    expect(screen.getByTestId('dapp-host-overlay').style.bottom).toBe('var(--satori-sheet-floor, var(--satori-bar-room, 0px))');
+  });
+});
+
 describe('the Satori site’s keys', () => {
   it('are answered from the wallet as it is now: open, locked, open again', async () => {
     await getStorage().set('dappEvmApprovedOrigins', [{ origin: ORIGIN, walletId: 'w1', chainKey: 'base' }]);

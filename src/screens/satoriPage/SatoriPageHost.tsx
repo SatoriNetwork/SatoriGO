@@ -70,7 +70,8 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
         session={session}
         settle={(outcome) => bridge.settle(pending.id, outcome)}
         onSendOut={setSending}
-        frame={(children) => hostedFrame(pending.id, children)}
+        // Above the app's bar until the shell has the view go, and lifts this as it does.
+        frame={(children) => hostedFrame(pending.id, children, 'var(--satori-sheet-floor, var(--satori-bar-room, 0px))')}
       />
     </div>
   );

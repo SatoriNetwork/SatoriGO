@@ -200,6 +200,12 @@ describe('one bar', () => {
     expect(page.show).toHaveBeenLastCalledWith({ top: 0, bottom: BAR, edge: SAFE, dark: true });
   });
 
+  it('tells what is asked over the tab how much room its bar takes', () => {
+    document.documentElement.removeAttribute('style');
+    render(wallet('network'));
+    expect(document.documentElement.style.getPropertyValue('--satori-bar-room')).toBe(`${BAR}px`);
+  });
+
   it('with no bar to measure, ends the page above the phone’s own room', () => {
     render(tab());
     expect(page.show).toHaveBeenLastCalledWith({ top: 0, bottom: SAFE, edge: SAFE, dark: true });

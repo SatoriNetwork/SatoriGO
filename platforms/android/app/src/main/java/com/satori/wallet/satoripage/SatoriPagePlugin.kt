@@ -48,6 +48,8 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     @PluginMethod
     fun cover(call: PluginCall) = onScreen(call) {
         val on = call.getBoolean("on") == true
+        // Before the draw waited for: the app's sheet takes its bar's room in the draw the view goes in.
+        bridge.webView.evaluateJavascript(SatoriPageRules.sheetFloor(on), null)
         cover.once { page?.cover(on) }
     }
 

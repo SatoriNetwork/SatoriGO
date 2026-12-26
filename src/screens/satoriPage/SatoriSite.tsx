@@ -66,7 +66,10 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
 
   const put = useCallback(() => {
     const dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-    page.show({ ...place(), dark });
+    const at = place();
+    // What is asked over the tab ends above the bar until the view is out of its way (SatoriPageHost).
+    document.documentElement.style.setProperty('--satori-bar-room', `${at.bottom}px`);
+    page.show({ ...at, dark });
   }, [page, theme]);
 
   useEffect(() => {

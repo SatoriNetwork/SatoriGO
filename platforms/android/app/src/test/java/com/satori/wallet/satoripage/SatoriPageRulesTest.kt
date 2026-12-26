@@ -146,6 +146,12 @@ class SatoriPageRulesTest {
     }
 
     @Test
+    fun whatIsAskedOverTheTabTakesTheBarsRoomOnlyWhileTheViewIsAskedOutOfItsWay() {
+        assertEquals("document.documentElement.style.setProperty('--satori-sheet-floor', '0px')", SatoriPageRules.sheetFloor(true))
+        assertEquals("document.documentElement.style.removeProperty('--satori-sheet-floor')", SatoriPageRules.sheetFloor(false))
+    }
+
+    @Test
     fun thePageSaysOfASecretThatItIsThereOrGoneAndNothingElse() {
         assertEquals(true, SatoriPageRules.secretSaid("secret:on"))
         assertEquals(false, SatoriPageRules.secretSaid("secret:off"))

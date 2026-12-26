@@ -105,6 +105,15 @@ object SatoriPageRules {
             "document.documentElement.dataset.theme = '$it'"
     }
 
+    /**
+     * Put into the app's page as it asks for the view out of its way, or back. What it asks over the tab ends
+     * above the app's bar (src/screens/satoriPage/SatoriPageHost.tsx) until [lifted]: drawn over the bar while
+     * the view still ends above it, it would leave the site's page with no bar, the site having none.
+     */
+    fun sheetFloor(lifted: Boolean) =
+        if (lifted) "document.documentElement.style.setProperty('--satori-sheet-floor', '0px')"
+        else "document.documentElement.style.removeProperty('--satori-sheet-floor')"
+
     /** How the page stands. STOPPED: its process was lost, and no view is made until it is asked for. */
     enum class Load { LOADING, SHOWN, FAILED, STOPPED }
 

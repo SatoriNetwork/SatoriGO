@@ -238,11 +238,23 @@ describe('The Satori page’s own bar on Android', () => {
     expect(satoriPlugin).toMatch(/private val tab = Asked\(::atDraw, ::later\)\s*private val cover = Asked\(::atDraw, ::later\)/);
     expect(satoriPlugin).toMatch(/fun show\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.drop\(\)/);
     expect(satoriPlugin).toMatch(/fun hide\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.once \{ page\?\.hide\(\) \}/);
-    expect(satoriPlugin).toMatch(/val on = call\.getBoolean\("on"\) == true\s*cover\.once \{ page\?\.cover\(on\) \}/);
+    // The sheet's limit is changed before the draw is waited for: it takes the bar's room in that draw.
+    expect(satoriPlugin).toMatch(
+      /val on = call\.getBoolean\("on"\) == true\s*(?:\/\/.*\s*)*bridge\.webView\.evaluateJavascript\(SatoriPageRules\.sheetFloor\(on\), null\)\s*cover\.once \{ page\?\.cover\(on\) \}/,
+    );
     expect(satoriPlugin).toMatch(
       /private fun atDraw\(then: Runnable\) =\s*bridge\.webView\.postVisualStateCallback\(0, object : WebView\.VisualStateCallback\(\) \{\s*override fun onComplete\(requestId: Long\) = then\.run\(\)/,
     );
     expect(satoriPlugin).toMatch(/private fun later\(ms: Long, then: Runnable\) \{\s*bridge\.webView\.postDelayed\(then, ms\)/);
+  });
+
+  // The sheet reads in the app's page what the shell sets there: one name on both sides.
+  it('lifts the limit of what is asked over the tab by the name that sheet goes by', () => {
+    const file = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    const [, floor] = file('../screens/satoriPage/SatoriPageHost.tsx').match(/var\((--[a-z-]+), var\(--satori-bar-room/) ?? [];
+    const rules = file('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPageRules.kt');
+    expect(rules).toContain(`setProperty('${floor}', '0px')`);
+    expect(rules).toContain(`removeProperty('${floor}')`);
   });
 
   // The app's bar is drawn under the view: not seen, it is not to be had by a screen reader either.
