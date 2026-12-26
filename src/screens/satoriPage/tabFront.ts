@@ -22,7 +22,7 @@ function flag() {
       on = next;
       for (const fn of [...listeners]) fn();
     },
-    use: () => useSyncExternalStore(subscribe, () => on),
+    use: () => useSyncExternalStore(subscribe, () => on, () => on),
   };
 }
 
