@@ -167,12 +167,16 @@ class Daily(
     }
 
     private fun set(at: Long) {
-        val after = (at - now()).coerceAtLeast(0)
+        // The site's next start is never more than a day off, an hour more where the clocks change: further
+        // is the phone's clock having moved, and would leave days with no run.
+        val after = (at - now()).coerceIn(0, FURTHEST_MS)
         log("next run in ${after / 60_000} min")
         jobs.set(after)
     }
 
     companion object {
+        const val FURTHEST_MS = 25 * 60 * 60_000L
+
         /**
          * A run is cut off here, and the job run again goes on with the wallets left. Android stops a job at
          * 10 minutes where the phone needs its resources (JobScheduler's documentation), and in the less used

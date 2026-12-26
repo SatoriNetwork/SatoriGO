@@ -120,6 +120,15 @@ class DailyTest {
         assertEquals(0, app.made)
     }
 
+    // The phone's clock put back since the start was written down, say.
+    @Test
+    fun aStartMoreThanADayAndAnHourAheadIsSetNoLaterThanThat() {
+        app.daily.said(phone.next(5 * 1440))
+        phone.pending = false
+        Process(phone).daily.appStarted()
+        assertEquals(listOf("set 1500", "set 1500"), phone.asked)
+    }
+
     // Which view is asked.
 
     @Test

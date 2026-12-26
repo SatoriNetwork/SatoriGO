@@ -82,6 +82,12 @@ describe('The hidden page of the daily run', () => {
     expect(web()).toMatch(/fun onRenderProcessGone\([^)]*\): Boolean \{\s*lost\(\)\s*return true/);
   });
 
+  // Never a second page beside the tab's, not for one task.
+  it('is taken down at once, its words posted so that none closes it from inside its own callback', () => {
+    expect(hidden()).toMatch(/override fun close\(\) \{\s*web\?\.destroy\(\)\s*web = null\s*\}/);
+    expect(hidden()).toMatch(/private fun tell\(word: \(\) -> Unit\) \{\s*main\.post \{ if \(web != null\) word\(\) \}\s*\}/);
+  });
+
   it('takes a word from the site’s own page alone', () => {
     expect(web()).toMatch(/if \(text != null && SatoriPageRules\.reachesWallet\(origin, isMainFrame\)\) heard\(/);
     expect(hidden()).toMatch(/SiteWeb\.hear\(this, SatoriPageRules\.JOB_PORT\) \{ text, _, _ -> tell \{ daily\.said\(text\) \} \}/);
@@ -115,6 +121,6 @@ describe('The Satori tab’s view and the daily run', () => {
     expect(file).toBe('satori-page-daily.js');
     expect(script()).toContain(`window.${port};`);
     expect(rules()).toContain('fun ask(run: Boolean) = "window.satoriGoAsk?.($run)"');
-    expect(script()).toContain('window.satoriGoAsk = async (run) =>');
+    expect(script()).toContain('window.satoriGoAsk = (run) =>');
   });
 });

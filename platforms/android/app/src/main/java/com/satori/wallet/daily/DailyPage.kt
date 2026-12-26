@@ -15,6 +15,7 @@ import com.satori.wallet.satoripage.SiteWeb
  * person is asked nothing and the site's wallets stay as they are.
  */
 class DailyPage(context: Context, private val daily: Daily) : Page {
+    private val main = Handler(Looper.getMainLooper())
     private var web: WebView? = WebView(context)
 
     init {
@@ -35,15 +36,15 @@ class DailyPage(context: Context, private val daily: Daily) : Page {
         }
     }
 
-    /** A page closed has nothing more to say. */
+    // What the page says is taken in a task of its own, so that nothing closes it from inside one of its
+    // callbacks. A page closed has nothing more to say.
     private fun tell(word: () -> Unit) {
-        if (web != null) word()
+        main.post { if (web != null) word() }
     }
 
-    // Closed from within its own callbacks too: taken down in a task of its own.
+    // At once: the tab's view may be about to load the site, and the two are never to stand together.
     override fun close() {
-        val view = web ?: return
+        web?.destroy()
         web = null
-        Handler(Looper.getMainLooper()).post { view.destroy() }
     }
 }

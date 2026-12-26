@@ -97,7 +97,9 @@ apart from the wallet's: start the run (`window.satori.runDaily()`), and when is
 There is one job, 7303 (`daily/DailyJob`), set for the next start the site says: it waits for a
 network and is kept over a restart of the phone, and where the site says none (off, or no
 prediction made yet) there is none. The next start is read when the Satori tab or the app is left
-and after each run. After a force stop the app sets the job again when it is opened.
+and after each run; a page just set up
+is waited on for up to 5 minutes, for the time its first prediction saves. The job is never set more
+than 25 hours ahead. After a force stop the app sets the job again when it is opened.
 
 The run is asked of the Satori tab's web view while that is alive, and else of `DailyPage`, a web
 view drawn nowhere, on the site, in the same web view profile, with none of the wallet's scripts:

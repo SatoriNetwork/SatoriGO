@@ -97,6 +97,65 @@ describe('asked for the day’s run', () => {
   });
 });
 
+describe('asked again while it goes', () => {
+  it('starts no run beside the one going and answers once; the next question has its own answer', async () => {
+    const { page, sent } = load();
+    const satori = site();
+    let end!: (ran: Record<string, unknown>) => void;
+    satori.runDaily.mockImplementation(() => new Promise((r) => void (end = r)));
+    page.satori = satori;
+    const first = page.satoriGoAsk!(true);
+    const second = page.satoriGoAsk!(true);
+    await new Promise((r) => setTimeout(r, 5));
+    end({ ran: true, left: 0 });
+    await Promise.all([first, second]);
+    expect(satori.runDaily).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([{ ran: true, left: 0, next: NEXT }]);
+    const third = page.satoriGoAsk!(true);
+    await new Promise((r) => setTimeout(r, 5));
+    end({ ran: false, why: 'not due' });
+    await third;
+    expect(sent).toHaveLength(2);
+  });
+});
+
+describe('asked what stands on a page just set up', () => {
+  const none = { screen: 'home', daily: { on: true, minute: null, next: null } };
+  const saved = { screen: 'home', daily: { on: true, minute: 600, next: NEXT } };
+
+  it('waits for the time of day, which the first prediction sent saves', async () => {
+    const { page, sent } = load();
+    const satori = site();
+    satori.status.mockResolvedValueOnce(none).mockResolvedValueOnce(none).mockResolvedValue(saved);
+    page.satori = satori;
+    await page.satoriGoAsk!(false);
+    expect(sent).toEqual([{ next: NEXT }]);
+  });
+
+  it('gives the wait up where no prediction is sent, and says there is no next start', async () => {
+    const { page, sent } = load();
+    const satori = site();
+    satori.status.mockResolvedValue(none);
+    page.satori = satori;
+    await page.satoriGoAsk!(false);
+    expect(sent).toEqual([{ next: null }]);
+    expect(satori.status).toHaveBeenCalledTimes(21);
+  });
+
+  it.each([
+    ['nobody is set up yet', false, { ...none, screen: 'setup' }],
+    ['the run is off', false, { ...none, daily: { ...none.daily, on: false } }],
+    ['a run has just answered', true, none],
+  ])('does not wait where %s', async (_why, run, status) => {
+    const { page } = load();
+    const satori = site();
+    satori.status.mockResolvedValue(status);
+    page.satori = satori;
+    await page.satoriGoAsk!(run);
+    expect(satori.status).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('asked what stands', () => {
   it('reads the site’s status and starts nothing', async () => {
     const { page, sent } = load();
