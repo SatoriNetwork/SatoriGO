@@ -3906,8 +3906,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const locks = svc.lockCount();
       const ok = await svc.unlock(password, opts);
       // A lock since wins, the store's or one the service made itself (a restore that replaces the wallets): the
-      // service kept nothing, and no password was refused.
-      if (lockGeneration !== generation || (!ok && svc.lockCount() !== locks)) return false;
+      // service kept nothing, and no password was refused. The wallet may have moved under the app password before
+      // it came, so the list is read again.
+      if (lockGeneration !== generation || (!ok && svc.lockCount() !== locks)) return (void get().loadWallets(), false);
       if (ok) {
         const address = svc.getAddress(0);
         set({
@@ -8233,6 +8234,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     try {
       const ok = await svc.changePassword(oldPassword, newPassword);
       if (ok) await forgetSavedPasswords();
+      if (ok) await get().loadWallets(); // the card, the lock screen and the sends go by the list
       return { ok };
     } catch (err) {
       // The password screen renders a bare failure as "Current password is
