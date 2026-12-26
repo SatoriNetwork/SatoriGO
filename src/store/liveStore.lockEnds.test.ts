@@ -21,6 +21,19 @@ vi.mock('@noble/hashes/scrypt', async (original) => {
   };
 });
 vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
+/** What an unlock learns of a wallet's words, its answer held where a case says so. */
+const learned = vi.hoisted(() => ({ held: async () => {} }));
+vi.mock('../services/chain/seedId', async (original) => {
+  const actual = await original<typeof import('../services/chain/seedId')>();
+  return {
+    ...actual,
+    marksFromUnlock: async (...args: Parameters<typeof actual.marksFromUnlock>) => {
+      const marks = await actual.marksFromUnlock(...args);
+      await learned.held();
+      return marks;
+    },
+  };
+});
 /** The Android app: a wallet with no password opens by the phone's own lock, which passes at once. */
 const phone = vi.hoisted(() => ({ asked: 0 }));
 vi.mock('#platform-native', async (original) => ({
@@ -107,6 +120,7 @@ async function boot(world: keyof typeof worlds) {
 
 beforeEach(() => {
   gate.armed = false;
+  learned.held = async () => {};
   vi.stubGlobal(
     'WebSocket',
     class {
@@ -163,6 +177,28 @@ function slowWrite(at: MemoryStorageAdapter, when: 'before it lands' | 'once it 
   });
   return wait;
 }
+/** What the next unlock learned, held. */
+function holdingMarks() {
+  const wait = latch();
+  learned.held = async () => {
+    learned.held = async () => {};
+    wait.reach();
+    await wait.held;
+  };
+  return wait;
+}
+/** The next write the service asks for, held before it takes its turn behind a write under way. */
+function holdingServiceWrite() {
+  const wait = latch();
+  const its = liveService() as unknown as { updateStore: (mutate: unknown) => Promise<unknown> };
+  const write = its.updateStore.bind(its);
+  vi.spyOn(its, 'updateStore').mockImplementationOnce(async (mutate) => {
+    wait.reach();
+    await wait.held;
+    return write(mutate);
+  });
+  return wait;
+}
 /** The next password being turned into its key, held. */
 function slowDerivation() {
   const wait = latch();
@@ -214,6 +250,39 @@ async function read(file: keyof typeof files) {
   expect((await liveService().readBackupFile(files[file], 'file password')).ok).toBe(true);
 }
 const names = () => store().wallets.map((w) => w.name);
+/** The wallet's mark of its words taken off the record, as on an entry from before the marks. */
+async function unmark(at: MemoryStorageAdapter) {
+  await (liveService() as unknown as { seedIds: Promise<unknown> }).seedIds;
+  const record = (await at.get<{ wallets: { seedId?: string }[] }>('liveWallets'))!;
+  delete record.wallets[0].seedId;
+  await at.set('liveWallets', record);
+}
+/** `app` read and its replace begun, the write held before it lands. */
+async function restoringSlowly(at: MemoryStorageAdapter) {
+  await read('app');
+  const write = slowWrite(at, 'before it lands');
+  const done = store().applyRestore('replace', { password: APP_PW });
+  await write.reached;
+  return { write, done };
+}
+/** The file's write lands while `wait` holds the end of `unlock`: no words, the app's lock, nothing open, and the
+ *  app password opens what the file brought. */
+async function landsIn(
+  restore: Awaited<ReturnType<typeof restoringSlowly>>,
+  wait: ReturnType<typeof latch>,
+  unlock: () => Promise<boolean>,
+) {
+  const unlocking = storeOpened(unlock());
+  await wait.reached;
+  restore.write.release();
+  expect(await restore.done).toEqual({ ok: true });
+  wait.release();
+  expect(await unlocking).toBe('failed');
+  expect(await stands()).toMatchObject({ ...shut, phase: 'app-locked' });
+  expect(await store().unlockApp(APP_PW)).toBe(true);
+  expect(await stands()).toMatchObject({ phase: 'ready', error: null, walletOpen: true });
+  expect(names()).toEqual(['Walk', 'Letter']);
+}
 const idOf = (name: string) => store().wallets.find((w) => w.name === name)!.id;
 /** Holds `hold` of the old work, comes back after a lock by `back`, lets it end: what stood before is what stands. */
 async function changesNothing(wait: ReturnType<typeof latch>, done: Promise<unknown>, back: () => Promise<unknown> = lockAndBack) {
@@ -316,6 +385,35 @@ describe('a backup that replaces the wallets, ending after a lock', () => {
     derivation.release();
     expect(await unlocking).toBe('failed');
     expect(await stands()).toMatchObject({ ...shut, phase: 'app-locked' });
+  });
+
+  // The same overlap, later in the unlock: the password has opened the wallet, so the service answers that it did,
+  // and the file's write shuts it before the store goes on.
+  it.each([
+    ['what it learned of the words is worked out', holdingMarks],
+    ['a seed mark the wallet lacked is written', holdingServiceWrite],
+  ])('says nothing where the file lands as %s', async (_n, hold) => {
+    const at = await open('own');
+    await unmark(at);
+    const restore = await restoringSlowly(at);
+    store().lock();
+    await landsIn(restore, hold(), () => store().unlock('Walk-pw'));
+  });
+
+  it('says nothing where the file lands as a wallet with a password of its own moves to the app key', async () => {
+    const at = await open('mixed');
+    await store().switchWallet(idOf('Letter'));
+    const restore = await restoringSlowly(at);
+    store().lock();
+    expect(await store().unlockApp(APP_PW)).toBe(true);
+    await landsIn(restore, holdingServiceWrite(), () => store().unlock('Letter-pw'));
+  });
+
+  it("leaves the app's lock screen standing where the file lands as the app password's answer is on its way", async () => {
+    const at = await open('app');
+    const restore = await restoringSlowly(at);
+    store().lock();
+    await landsIn(restore, holding(liveService(), 'unlockApp'), () => store().unlockApp(APP_PW));
   });
 
   it('shuts the page on a session opened before the write landed', async () => {

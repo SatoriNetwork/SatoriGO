@@ -3905,10 +3905,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       generation = lockGeneration;
       const locks = svc.lockCount();
       const ok = await svc.unlock(password, opts);
-      // A lock since wins, the store's or one the service made itself (a restore that replaces the wallets): the
-      // service kept nothing, and no password was refused. The wallet may have moved under the app password before
-      // it came, so the list is read again.
-      if (lockGeneration !== generation || (!ok && svc.lockCount() !== locks)) return (void get().loadWallets(), false);
+      // A lock since wins, whatever the answer: the store's, or one the service made itself (a restore that replaces
+      // the wallets). A yes is then of a wallet shut since, and a no refused no password. The wallet may have moved
+      // under the app password before the lock came, so the list is read again.
+      if (lockGeneration !== generation || svc.lockCount() !== locks) return (void get().loadWallets(), false);
       if (ok) {
         const address = svc.getAddress(0);
         set({
@@ -7921,7 +7921,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const locks = svc.lockCount();
       const ok = await svc.unlockApp(password);
       // As in unlock().
-      if (lockGeneration !== generation || (!ok && svc.lockCount() !== locks)) return false;
+      if (lockGeneration !== generation || svc.lockCount() !== locks) return false;
       if (!ok) {
         set({ error: WRONG_PASSWORD });
         return false;

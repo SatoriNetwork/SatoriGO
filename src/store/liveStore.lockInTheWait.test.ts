@@ -880,6 +880,42 @@ describe('after a lock, the old work says nothing on the lock screen, or over a 
     return { reached, release: () => (release(), useLiveStore.setState({ closeMoneroHost: real })) };
   }
 
+  /** `two`, open on Walk whatever wallet the test before left the service on. Returns the other one's id. */
+  async function openOnWalk() {
+    await boot('two');
+    expect(await store().unlockApp(APP_PW)).toBe(true);
+    const id = (name: string) => store().wallets.find((w) => w.name === name)!.id;
+    await store().switchWallet(id('Walk'));
+    if (store().phase !== 'ready') expect(await store().unlock('Walk-pw')).toBe(true);
+    return id('Letter');
+  }
+
+  it('a wallet picked, the app opened again before the pick is heard of: the Monero worker opened since stays', async () => {
+    const letter = await openOnWalk();
+    const wait = holding(liveService(), 'switchWallet');
+    const done = store().switchWallet(letter);
+    await wait.reached;
+    store().lock();
+    expect(await store().unlockApp(APP_PW)).toBe(true);
+    expect(await store().unlock('Letter-pw', { migrate: false })).toBe(true);
+    const host = { walletId: 'since', close: vi.fn(async () => {}) };
+    useLiveStore.setState((s) => ({ monero: { ...s.monero, host: host as never, status: 'synced' } }));
+    wait.release();
+    await done;
+    expect(host.close).not.toHaveBeenCalled();
+    expect(store().monero.host).toBe(host);
+  });
+
+  it("a wallet picked, locked while the Monero worker of the one left is closed: the app's lock screen stays", async () => {
+    const letter = await openOnWalk();
+    const slow = slowClose();
+    const done = store().switchWallet(letter);
+    await slow.reached;
+    store().lock();
+    slow.release();
+    expect(await stands(await done)).toEqual({ ...shut, answer: undefined, phase: 'app-locked' });
+  });
+
   it.each(['zec:mainnet', 'tao:mainnet', 'neb:mainnet', 'xmr:mainnet'])('"add %s", locked while its new wallet is opened: written, and the answer is no', async (network) => {
     const at = await open('own');
     await enginesLoaded();
