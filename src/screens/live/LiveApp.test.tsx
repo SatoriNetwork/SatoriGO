@@ -270,6 +270,7 @@ describe('LiveApp with the Satori tab open', () => {
       cover: vi.fn(),
       reload: vi.fn(),
       onLoad: vi.fn(() => () => undefined),
+      onWallet: vi.fn(() => () => undefined),
     };
     home.draws = () => <SatoriSite page={page} />;
     render(<LiveApp />);

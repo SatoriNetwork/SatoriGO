@@ -255,8 +255,11 @@ export interface NativeSatoriPage {
   hide(): void;
   /** Out of the way while the wallet asks the person something over the app. */
   cover(on: boolean): void;
-  /** How the page stands, told at each change. Returns the way to stop. */
-  onLoad(listener: (load: SatoriPageLoad) => void): () => void;
+  /** How the page stands, told at each change, and whether it draws a bar of its own, which the app's bottom bar
+   *  then stands aside for. Returns the way to stop. */
+  onLoad(listener: (load: SatoriPageLoad, ownBar: boolean) => void): () => void;
+  /** The Wallet button in the page's bar was pressed. Returns the way to stop. */
+  onWallet(listener: () => void): () => void;
   /** Once more, after it could not be had. */
   reload(): void;
 }

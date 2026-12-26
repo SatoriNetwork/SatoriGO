@@ -1,5 +1,6 @@
 package com.satori.wallet.satoripage
 
+import com.satori.wallet.satoripage.SatoriPageRules.Bar
 import com.satori.wallet.satoripage.SatoriPageRules.Event
 import com.satori.wallet.satoripage.SatoriPageRules.Load
 import com.satori.wallet.satoripage.SatoriPageRules.Sight
@@ -107,6 +108,8 @@ class SatoriPageRulesTest {
         assertTrue(script.indexOf("relay();") < script.indexOf("provider();"))
         // On lines of their own: a script that ends in a comment does not take the next with it.
         assertTrue(script.contains("// last words\nsetup();"))
+        // Said before anything of the site's runs: the site's bar may then stand for the app's.
+        assertTrue(script.indexOf("window.satoriAppBar = true;") in 0 until script.indexOf("relay();"))
         assertTrue(SatoriPageRules.atStart(dark = false, scripts = emptyList()).contains("'light'"))
     }
 
@@ -147,6 +150,36 @@ class SatoriPageRulesTest {
         for (other in listOf("secret", "secret:", "SECRET:ON", "secret:on ", "{\"id\":\"1\",\"method\":\"secret:on\"}", "")) {
             assertEquals(other, null, SatoriPageRules.secretSaid(other))
         }
+    }
+
+    @Test
+    fun thePageSaysOfItsBarThatItIsDrawnOrNotOrThatItsWalletButtonWasPressedAndNothingElse() {
+        assertEquals(Bar.ON, SatoriPageRules.barSaid("bar:on"))
+        assertEquals(Bar.OFF, SatoriPageRules.barSaid("bar:off"))
+        assertEquals(Bar.WALLET, SatoriPageRules.barSaid("bar:wallet"))
+        for (other in listOf("bar", "bar:", "BAR:ON", "bar:on ", "secret:on", "{\"id\":\"1\",\"method\":\"bar:wallet\"}", "")) {
+            assertEquals(other, null, SatoriPageRules.barSaid(other))
+        }
+    }
+
+    @Test
+    fun thePagesBarStandsOnlyWhileThePageItIsOfIsShown() {
+        val shown = Sight(tab = true, load = Load.SHOWN)
+        assertFalse(shown.ownBar)
+        assertTrue(shown.hearsBar(true).ownBar)
+        assertFalse(shown.hearsBar(true).hearsBar(false).ownBar)
+        assertFalse(shown.hearsBar(true).copy(load = Load.FAILED).ownBar)
+        // Left and come back to, or under an approval, the page says nothing again: its word stands.
+        assertTrue(shown.hearsBar(true).copy(tab = false, covered = true).ownBar)
+
+        // A new load: while it lasts there is none, and the new page has its own word to give.
+        val anew = shown.hearsBar(true).after(Event.STARTED)
+        assertFalse(anew.ownBar)
+        assertFalse(anew.after(Event.COMMITTED).after(Event.ARRIVED).ownBar)
+        // Said before the web view told of the page, it is the new page's and stays.
+        assertTrue(anew.hearsBar(true).after(Event.COMMITTED).after(Event.ARRIVED).ownBar)
+        // A load that ends with the old page still there shows it as it was.
+        assertTrue(anew.after(Event.ARRIVED).ownBar)
     }
 
     @Test

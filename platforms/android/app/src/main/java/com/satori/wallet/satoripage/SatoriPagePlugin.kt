@@ -17,7 +17,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
      *  so that one waits to be asked for. */
     @PluginMethod
     fun show(call: PluginCall) = onScreen(call) {
-        if (stopped) return@onScreen stands(SatoriPageRules.Load.STOPPED)
+        if (stopped) return@onScreen stands(SatoriPageRules.Load.STOPPED, false)
         val made = page ?: SatoriPageView(activity, this).also {
             page = it
             (activity as MainActivity).addUnderCover(it.view)
@@ -61,8 +61,11 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
 
     override fun secret(shown: Boolean) = (activity as MainActivity).secretOnPage(shown)
 
-    override fun stands(load: SatoriPageRules.Load) =
-        notifyListeners("load", JSObject().put("state", load.name.lowercase()))
+    override fun stands(load: SatoriPageRules.Load, ownBar: Boolean) =
+        notifyListeners("load", JSObject().put("state", load.name.lowercase()).put("bar", ownBar))
+
+    // Not kept: a press is for the tab it was made on.
+    override fun walletAsked() = notifyListeners("wallet", JSObject())
 
     // The app's own idle lock counts a touch of its page; this one is such a touch.
     override fun touched() {

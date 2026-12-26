@@ -55,6 +55,7 @@ const seam: NativeSatoriPage = {
   hide: () => undefined,
   reload: () => undefined,
   onLoad: () => () => undefined,
+  onWallet: () => () => undefined,
 };
 
 /** The site: on Home with the first account connected, and no wallet of its own for the second. */

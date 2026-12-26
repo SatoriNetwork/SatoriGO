@@ -221,6 +221,7 @@ export const nativeSatoriPage: NativeSatoriPage | null = fake && {
   hide: () => undefined,
   cover: () => undefined,
   onLoad: () => () => undefined,
+  onWallet: () => () => undefined,
   reload: () => undefined,
 };
 

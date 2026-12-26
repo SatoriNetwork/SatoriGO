@@ -8,14 +8,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
-import { NavProvider } from '../live/LiveNav';
+import { LiveNav, NavProvider, type HomeTab } from '../live/LiveNav';
 import { SatoriSite, satoriSiteTab } from './SatoriSite';
 
 // A shell with the site's view, as the Android app is: the tests' own platform has none.
 const shellView = vi.hoisted(() => ({}));
 vi.mock('#platform-native', async (original) => ({ ...(await original<object>()), nativeSatoriPage: shellView }));
 
-let tell: (load: SatoriPageLoad) => void;
+let tell: (load: SatoriPageLoad, ownBar?: boolean) => void;
+let asksWallet: () => void;
 const openTab = vi.fn();
 const page = {
   onMessage: vi.fn(),
@@ -24,8 +25,12 @@ const page = {
   hide: vi.fn(),
   cover: vi.fn(),
   reload: vi.fn(),
-  onLoad: vi.fn((listener: (load: SatoriPageLoad) => void) => {
-    tell = listener;
+  onLoad: vi.fn((listener: (load: SatoriPageLoad, ownBar: boolean) => void) => {
+    tell = (load, ownBar = false) => listener(load, ownBar);
+    return () => undefined;
+  }),
+  onWallet: vi.fn((listener: () => void) => {
+    asksWallet = listener;
     return () => undefined;
   }),
 } satisfies NativeSatoriPage;
@@ -159,6 +164,95 @@ describe('the Satori tab as the site', () => {
 
   it('is open: where the shell has the site’s view, the tab is the site', () => {
     expect(satoriSiteTab).toBe(shellView);
+  });
+});
+
+// The site draws a bar of its own on its Home, Game and the rest (and none on Setup, or while it loads):
+// there is one bar at a time, and the site's has the way back.
+describe('one bar', () => {
+  const SAFE = 34;
+  const BAR = 70;
+  let resized: () => void;
+
+  // The phone's insets and the bar's height, which jsdom does not lay out.
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(told: () => void) {
+          resized = told;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('bottom-nav')) return rect(window.innerHeight - BAR, BAR)();
+      return rect(0, this.getAttribute('style')?.includes('--safe-bottom') ? SAFE : 0)();
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const wallet = (on: HomeTab) => (
+    <NavProvider value={{ tab: on, section: 'home', openTab, openSettings: vi.fn() }}>
+      <div className="app-frame">
+        <div>{on === 'network' && <SatoriSite page={page} />}</div>
+        <LiveNav />
+      </div>
+    </NavProvider>
+  );
+  const appBar = () => screen.queryByRole('tablist');
+  const put = () => page.show.mock.lastCall![0].bottom;
+  // As the phone does it: told, then the room the tab has changes and is measured again.
+  const stands = (load: SatoriPageLoad, ownBar: boolean) => {
+    act(() => tell(load, ownBar));
+    act(() => resized());
+  };
+
+  it('the site’s bar up: the app’s goes, and the page reaches down to the phone’s own edge; gone again: it is back', () => {
+    render(wallet('network'));
+    expect(appBar()).not.toBeNull();
+    expect(put()).toBe(BAR);
+
+    stands('shown', true);
+    expect(appBar()).toBeNull();
+    expect(put()).toBe(SAFE);
+
+    stands('loading', false);
+    expect(appBar()).not.toBeNull();
+    expect(put()).toBe(BAR);
+  });
+
+  it('keeps the app’s bar on a site that says nothing of one', () => {
+    render(wallet('network'));
+    act(() => tell('shown'));
+    expect(appBar()).not.toBeNull();
+    expect(put()).toBe(BAR);
+  });
+
+  it('takes the app’s bar from its Satori tab alone, and draws none on the way back to it', () => {
+    const view = render(wallet('network'));
+    stands('shown', true);
+
+    view.rerender(wallet('assets'));
+    expect(appBar()).not.toBeNull();
+
+    page.show.mockClear();
+    view.rerender(wallet('network'));
+    expect(appBar()).toBeNull();
+    // Put with the whole room from the first: never above a bar that is not there.
+    expect(page.show.mock.calls.map(([at]) => at.bottom)).toEqual([SAFE]);
+    stands('shown', false);
+  });
+
+  it('the site’s Wallet button opens the Wallet tab', () => {
+    render(wallet('network'));
+    stands('shown', true);
+    expect(openTab).not.toHaveBeenCalled();
+    act(() => asksWallet());
+    expect(openTab).toHaveBeenCalledTimes(1);
+    expect(openTab).toHaveBeenCalledWith('assets');
+    stands('shown', false);
   });
 });
 

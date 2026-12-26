@@ -13,6 +13,7 @@ import { AlertTriangle, History, Settings, Wallet } from 'lucide-react';
 import { BrandLogo } from '../../components/BrandLogo';
 import { backHeld } from '../../services/phoneGestures';
 import { useLiveStore } from '../../store/liveStore';
+import { useSiteBar } from '../satoriPage/tabFront';
 import { useShownUnread } from './foldedActivity';
 
 /** Which of the home screen's inner tabs is showing. */
@@ -51,10 +52,13 @@ export function LiveNav({ onSettings }: { onSettings?(): void }) {
   // the tab bar, so it reaches the user from every screen the bar appears on
   // rather than only from the one tab that happens to show the list.
   const historyIssue = useLiveStore((s) => s.historyIssue);
+  const siteBar = useSiteBar();
 
   // A tab is only "current" while we are actually on the home screen; from Settings,
   // no home tab is selected.
   const onHome = section === 'home';
+  // The Satori site draws a bar of its own on the Satori tab, with the way back to the wallet: one bar at a time.
+  if (siteBar && onHome && tab === 'network') return null;
 
   // A screen that waits for the answer to what it sent disables its Back: a tab does not leave it either.
   const unlessHeld = (go: () => void) => () => {

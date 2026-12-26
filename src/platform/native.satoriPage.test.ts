@@ -52,10 +52,14 @@ describe('the Satori page’s adapter', () => {
     const loaded = vi.fn();
     const stop = page.onMessage(said);
     page.onLoad(loaded);
+    const wallet = vi.fn();
+    page.onWallet(wallet);
     listeners.get('message')!({ text: 't', origin: 'https://app.satorinet.io' });
-    listeners.get('load')!({ state: 'failed' });
+    listeners.get('load')!({ state: 'shown', bar: true });
+    listeners.get('wallet')!({});
     expect(said).toHaveBeenCalledWith('t', 'https://app.satorinet.io');
-    expect(loaded).toHaveBeenCalledWith('failed');
+    expect(loaded).toHaveBeenCalledWith('shown', true);
+    expect(wallet).toHaveBeenCalledTimes(1);
     stop();
     await vi.waitFor(() => expect(removed).toHaveBeenCalledWith('message'));
   });

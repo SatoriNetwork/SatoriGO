@@ -1,7 +1,9 @@
 // The Satori tab as the Satori site itself, in the shell's web view of its own
 // (Android): where that view is put (under the status bar, above the app's
-// bottom bar), what the app says while it opens or cannot, and Back. The site
-// draws everything else; its requests of the wallet are SatoriPageHost's.
+// bottom bar, or, where the site draws a bar of its own, down to the phone's
+// edge in its place), what the app says while it opens or cannot, Back, and
+// the site's way back to the wallet. The site draws everything else; its
+// requests of the wallet are SatoriPageHost's.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nativeSatoriPage } from '#platform-native';
@@ -10,7 +12,7 @@ import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useShownFor } from '../dapp/useFirstSecond';
 import { useNav } from '../live/LiveNav';
-import { useStandsInFront } from './tabFront';
+import { setSiteBar, useStandsInFront } from './tabFront';
 
 /** Whether the app's Satori tab is the site, where the shell has the view for it. */
 export const SATORI_SITE_IN_TAB = true;
@@ -21,15 +23,22 @@ export const satoriSiteTab: NativeSatoriPage | null = SATORI_SITE_IN_TAB ? nativ
  *  keeps their mind on a wait (Nielsen's limit). */
 const SLOW_MS = 10_000;
 
-/** Where the page goes, in CSS px: below the status bar's room, above the bottom bar (and above the
- *  strip that rides on it, when there is one). */
-function place(): { top: number; bottom: number } {
+/** One of the phone's insets (global.css), in CSS px. */
+function inset(name: '--safe-top' | '--safe-bottom'): number {
   const probe = document.body.appendChild(document.createElement('div'));
-  probe.style.cssText = 'position:fixed;top:0;height:var(--safe-top, 0px)';
-  const top = probe.getBoundingClientRect().height || 0;
+  probe.style.cssText = `position:fixed;top:0;height:var(${name}, 0px)`;
+  const height = probe.getBoundingClientRect().height || 0;
   probe.remove();
+  return height;
+}
+
+/** Where the page goes, in CSS px: below the status bar's room, above the bottom bar (and above the
+ *  strip that rides on it, when there is one). With no bar of the app's, down to the phone's own room
+ *  at the bottom. */
+function place(): { top: number; bottom: number } {
+  const top = inset('--safe-top');
   const floor = document.querySelector('[data-testid="live-history-warning"]') ?? document.querySelector('.bottom-nav');
-  if (!floor) return { top, bottom: 0 };
+  if (!floor) return { top, bottom: inset('--safe-bottom') };
   // Measured within the screen it stands on, which fills the window and may still be sliding in
   // (.screen-enter, after an unlock among others): where the bar is in it is where it comes to rest.
   const slid = floor.closest('.app-frame')?.getBoundingClientRect().top ?? 0;
@@ -47,7 +56,19 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
 
   useStandsInFront();
 
-  useEffect(() => page.onLoad(setLoad), [page]);
+  useEffect(
+    () =>
+      page.onLoad((next, ownBar) => {
+        setLoad(next);
+        setSiteBar(ownBar);
+      }),
+    [page],
+  );
+
+  // `openTab` is new at each drawing of the app: the page is listened to once.
+  const open = useRef(openTab);
+  useEffect(() => void (open.current = openTab), [openTab]);
+  useEffect(() => page.onWallet(() => open.current('assets')), [page]);
 
   const put = useCallback(() => {
     const dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -57,8 +78,8 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
   useEffect(() => {
     put();
     window.addEventListener('resize', put);
-    // The warning above the bar (LiveNav) comes and goes while the tab is open, and the room the
-    // screen leaves the tab changes with it.
+    // The bar (LiveNav) and the warning above it come and go while the tab is open, and the room the
+    // screen leaves the tab changes with them.
     const room = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(put);
     if (behind.current?.parentElement) room?.observe(behind.current.parentElement);
     return () => {

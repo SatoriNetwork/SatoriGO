@@ -151,7 +151,7 @@ describe("A secret on the Satori page's screen on Android", () => {
 
   it('is heard from the site alone, and never passed to the wallet', () => {
     expect(view()).toMatch(
-      /if \(text != null && SatoriPageRules\.reachesWallet\(origin, isMainFrame\)\) \{\s*val secret = SatoriPageRules\.secretSaid\(text\)\s*if \(secret != null\) \{\s*see\(sight\.hears\(secret\)\)\s*\} else \{\s*reply = proxy\s*app\.said\(/,
+      /if \(text != null && SatoriPageRules\.reachesWallet\(origin, isMainFrame\)\) \{\s*val secret = SatoriPageRules\.secretSaid\(text\)\s*val bar = SatoriPageRules\.barSaid\(text\)\s*when \{\s*secret != null -> see\(sight\.hears\(secret\)\)\s*bar == Bar\.WALLET -> app\.walletAsked\(\)\s*bar != null -> standing\(sight\.hearsBar\(bar == Bar\.ON\)\)\s*else -> \{\s*reply = proxy\s*app\.said\(/,
     );
     expect(view().match(/secret = |hears\(/g)).toEqual(['secret = ', 'hears(']); // the word read, and heard once
   });
@@ -177,6 +177,19 @@ describe("A secret on the Satori page's screen on Android", () => {
   });
 });
 
+// The site draws a bar of its own, and the app's then stands aside; what its words do is SatoriPageRulesTest's.
+describe('The Satori page’s own bar on Android', () => {
+  const view = () =>
+    readFileSync(new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPageView.kt', import.meta.url), 'utf8');
+
+  it('is told to the app at each showing and change, and its Wallet button as a press that is not kept', () => {
+    expect(view()).toMatch(/if \(first && able\) view\.loadUrl\(SatoriPageRules\.START\)\s*app\.stands\(sight\.load, sight\.ownBar\)/);
+    expect(view()).toMatch(/val moved = next\.load != sight\.load \|\| next\.ownBar != sight\.ownBar\s*see\(next\)\s*if \(moved\) app\.stands\(next\.load, next\.ownBar\)/);
+    expect(satoriPlugin).toMatch(/\.put\("state", load\.name\.lowercase\(\)\)\.put\("bar", ownBar\)/);
+    expect(satoriPlugin).toMatch(/override fun walletAsked\(\) = notifyListeners\("wallet", JSObject\(\)\)/);
+  });
+});
+
 // The web view's process can be taken by Android for its memory, or crash, and every web view of the
 // app is drawn by the one process. A lost web view is dead: the activity is made anew, which opens the
 // wallet at its lock. Unanswered (false), Android ends the whole app.
@@ -191,7 +204,7 @@ describe('A lost web view process on Android', () => {
 describe("The Satori page after its view's process was lost, on Android", () => {
   it('is not made again by being shown, which says it stopped', () => {
     expect(satoriPlugin).toMatch(
-      /fun show\(call: PluginCall\) = onScreen\(call\) \{\s*if \(stopped\) return@onScreen stands\(SatoriPageRules\.Load\.STOPPED\)/,
+      /fun show\(call: PluginCall\) = onScreen\(call\) \{\s*if \(stopped\) return@onScreen stands\(SatoriPageRules\.Load\.STOPPED, false\)/,
     );
     expect(satoriPlugin).toMatch(/override fun lost\(\) \{\s*stopped = true/);
     expect(satoriPlugin).toMatch(/private companion object \{[^}]*var stopped = false\s*\}/);

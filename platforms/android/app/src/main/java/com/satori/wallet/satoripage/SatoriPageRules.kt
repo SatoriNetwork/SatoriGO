@@ -34,6 +34,20 @@ object SatoriPageRules {
         else -> null
     }
 
+    /** What the site's page says of a bar of its own. */
+    enum class Bar { ON, OFF, WALLET }
+
+    /**
+     * Also said by the site's page (its src/ui/appbar.js): that its own bar is drawn, or is not, or that the
+     * Wallet button in it was pressed. Null: [text] is not that.
+     */
+    fun barSaid(text: String): Bar? = when (text) {
+        "bar:on" -> Bar.ON
+        "bar:off" -> Bar.OFF
+        "bar:wallet" -> Bar.WALLET
+        else -> null
+    }
+
     /** The site as the wallet knows it: the origin as a browser writes one, with no root. */
     fun origin(sourceOrigin: String) = sourceOrigin.removeSuffix("/")
 
@@ -45,12 +59,14 @@ object SatoriPageRules {
     private fun theme(dark: Boolean) = if (dark) "dark" else "light"
 
     /**
-     * What is put into the site's page as it starts: the app's light or dark, then [scripts] in
-     * their order, each on lines of its own. In the main frame alone: a frame inside, even the
-     * site's own, would get a wallet whose requests nothing answers.
+     * What is put into the site's page as it starts: the app's light or dark; that the app takes its own
+     * bottom bar out while the site draws one, so the site puts its way back to the wallet in it and says
+     * when it is drawn ([barSaid]); then [scripts] in their order, each on lines of its own. In the main
+     * frame alone: a frame inside, even the site's own, would get a wallet whose requests nothing answers.
      */
     fun atStart(dark: Boolean, scripts: List<String>) =
-        "if (window === window.top) {\nwindow.satoriAppTheme = '${theme(dark)}';\n${scripts.joinToString("\n")}\n}"
+        "if (window === window.top) {\nwindow.satoriAppTheme = '${theme(dark)}';\nwindow.satoriAppBar = true;\n" +
+            "${scripts.joinToString("\n")}\n}"
 
     /** The app's light or dark changed under a page already there. */
     fun themeChange(dark: Boolean) = theme(dark).let {
@@ -98,7 +114,7 @@ object SatoriPageRules {
      * Whether the page is on the screen and whether it goes on. [tab]: the app is on its tab;
      * [front]: the app is the one in use; [covered]: the wallet asks the person something over it;
      * [secret]: the page last said a secret is on its screen; [heard]: it has said so, or that none is, since
-     * the last load started.
+     * the last load started. [bar] and [heardBar]: the same of a bar of its own.
      */
     data class Sight(
         val tab: Boolean = false,
@@ -107,6 +123,8 @@ object SatoriPageRules {
         val load: Load = Load.LOADING,
         val secret: Boolean = false,
         val heard: Boolean = false,
+        val bar: Boolean = false,
+        val heardBar: Boolean = false,
     ) {
         val visible get() = tab && !covered && load == Load.SHOWN
         val running get() = tab && front
@@ -114,18 +132,26 @@ object SatoriPageRules {
         /** Whether the window is to be secure for the page. One not seen asks nothing, and its word is kept. */
         val secure get() = secret && visible
 
+        /** Whether the app's bottom bar stands aside: the page said it draws one, and it is a page that is shown. */
+        val ownBar get() = bar && load == Load.SHOWN
+
         /** The page's word: a secret came on its screen, or left it. */
         fun hears(secret: Boolean) = copy(secret = secret, heard = true)
 
+        /** The page's word: a bar of its own is drawn, or is not. */
+        fun hearsBar(drawn: Boolean) = copy(bar = drawn, heardBar = true)
+
         /**
-         * The word goes when a new page takes the screen (COMMITTED), not when a load starts: one that ends
-         * with the old page still there shows it as it was. A word [heard] since the load started is the new
-         * page's own, said before the web view told of the page, and stays.
+         * A word, of a secret or a bar, goes when a new page takes the screen (COMMITTED), not when a load
+         * starts: one that ends with the old page still there shows it as it was. A word heard since the load
+         * started is the new page's own, said before the web view told of the page, and stays.
          */
         fun after(event: Event) = copy(
             load = SatoriPageRules.after(load, event),
             secret = secret && (event != Event.COMMITTED || heard),
             heard = heard && event != Event.ASKED && event != Event.STARTED,
+            bar = bar && (event != Event.COMMITTED || heardBar),
+            heardBar = heardBar && event != Event.ASKED && event != Event.STARTED,
         )
     }
 

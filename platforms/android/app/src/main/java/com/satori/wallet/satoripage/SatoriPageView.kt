@@ -29,6 +29,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.satori.wallet.satoripage.SatoriPageRules.Bar
 import com.satori.wallet.satoripage.SatoriPageRules.Event
 import com.satori.wallet.satoripage.SatoriPageRules.Load
 import com.satori.wallet.satoripage.SatoriPageRules.Sight
@@ -49,7 +50,10 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         fun said(text: String, origin: String)
         /** Whether the window is to be secure for what the page shows. */
         fun secret(shown: Boolean)
-        fun stands(load: Load)
+        /** How the page stands, and whether a bar of its own is there for the app's to stand aside for. */
+        fun stands(load: Load, ownBar: Boolean)
+        /** The Wallet button in the page's own bar was pressed. */
+        fun walletAsked()
         /** A finger on the page: the app is in use. */
         fun touched()
         /** The page's process is gone: this view is done with. */
@@ -113,11 +117,15 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
                 val text = message.data
                 if (text != null && SatoriPageRules.reachesWallet(origin, isMainFrame)) {
                     val secret = SatoriPageRules.secretSaid(text)
-                    if (secret != null) {
-                        see(sight.hears(secret))
-                    } else {
-                        reply = proxy
-                        app.said(text, SatoriPageRules.origin(origin))
+                    val bar = SatoriPageRules.barSaid(text)
+                    when {
+                        secret != null -> see(sight.hears(secret))
+                        bar == Bar.WALLET -> app.walletAsked()
+                        bar != null -> standing(sight.hearsBar(bar == Bar.ON))
+                        else -> {
+                            reply = proxy
+                            app.said(text, SatoriPageRules.origin(origin))
+                        }
                     }
                 }
             }
@@ -140,7 +148,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         this.dark = dark
         see(sight.copy(tab = true, load = if (able) sight.load else Load.FAILED))
         if (first && able) view.loadUrl(SatoriPageRules.START)
-        app.stands(sight.load)
+        app.stands(sight.load, sight.ownBar)
     }
 
     fun hide() = see(sight.copy(tab = false))
@@ -184,10 +192,14 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
 
     private fun happened(event: Event) {
         val next = sight.after(event)
-        if (next == sight) return
-        val moved = next.load != sight.load
+        if (next != sight) standing(next)
+    }
+
+    /** Takes [next] in, and tells the app where that changes how the page stands. */
+    private fun standing(next: Sight) {
+        val moved = next.load != sight.load || next.ownBar != sight.ownBar
         see(next)
-        if (moved) app.stands(next.load)
+        if (moved) app.stands(next.load, next.ownBar)
     }
 
     private inner class Client : WebViewClient() {

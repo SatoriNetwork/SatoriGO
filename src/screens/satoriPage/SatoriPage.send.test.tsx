@@ -94,6 +94,7 @@ function fakePage() {
     hide: () => undefined,
     reload: () => undefined,
     onLoad: () => () => undefined,
+    onWallet: () => () => undefined,
   };
   return {
     seam,

@@ -328,7 +328,8 @@ export const nativeSatoriPage: NativeSatoriPage | null = isAndroid
       show: (place) => void SatoriPage.show(place),
       hide: () => void SatoriPage.hide(),
       cover: (on) => void SatoriPage.cover({ on }),
-      onLoad: (listener) => satoriPageHeard<{ state: SatoriPageLoad }>('load', (e) => listener(e.state)),
+      onLoad: (listener) => satoriPageHeard<{ state: SatoriPageLoad; bar: boolean }>('load', (e) => listener(e.state, e.bar)),
+      onWallet: (listener) => satoriPageHeard('wallet', () => listener()),
       reload: () => void SatoriPage.reload(),
     }
   : null;
