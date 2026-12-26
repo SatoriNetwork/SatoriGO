@@ -437,6 +437,21 @@ async function closedMidLook() {
   return disk;
 }
 
+/** Words brought in, Zcash added to them, and the app closed before its look had ended: the disk it left.
+ *  Coins on the first address, and more past the last one watched from the start. */
+async function closedMidZcashLook() {
+  const keys = await zcashKeysFromBip39(WORDS);
+  hoisted.zecLater = zcashAddressAt(keys, 0, 20);
+  hoisted.zecUsed.add(zcashAddressAt(keys, 0, 19)).add(hoisted.zecLater);
+  hoisted.zecTip = 500_000; // one span of history: the paced look ends in seconds
+  const { disk, app } = await install();
+  await app.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+  await lookEnded(app);
+  expect(await app.getState().enableChain('zec:mainnet', PASSWORD)).toEqual({ ok: true });
+  await until(() => expect(hoisted.zecWaiting).toBeGreaterThan(0));
+  return disk;
+}
+
 describe('a wallet still owed the look, once a server answers again', () => {
   it('is never read as its first address by the read that ends an offline spell', async () => {
     const disk = await closedMidLook();
@@ -455,18 +470,8 @@ describe('a wallet still owed the look, once a server answers again', () => {
   }, 90_000);
 
   it('is never read as its first address on Zcash either', async () => {
-    // Coins on the first address, and more past the last one watched from the start.
-    const keys = await zcashKeysFromBip39(WORDS);
-    hoisted.zecLater = zcashAddressAt(keys, 0, 20);
-    hoisted.zecUsed.add(zcashAddressAt(keys, 0, 19)).add(hoisted.zecLater);
-    hoisted.zecTip = 500_000; // one span of history: the paced look ends in seconds
-    const { disk, app: first } = await install();
-    await first.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
-    await lookEnded(first);
-    expect(await first.getState().enableChain('zec:mainnet', PASSWORD)).toEqual({ ok: true });
-    await until(() => expect(hoisted.zecWaiting).toBeGreaterThan(0));
-
-    // The app is closed here, its look not ended, and opened again with no server.
+    const disk = await closedMidZcashLook();
+    // Opened again with no server.
     hoisted.zecLook = Promise.resolve();
     hoisted.outOfReach = true;
     const again = await startApp(disk);
@@ -480,6 +485,38 @@ describe('a wallet still owed the look, once a server answers again', () => {
     expect(asTotal).toEqual([]);
     await allOnScreen(again);
 
+    expect(asTotal).toEqual([]);
+  }, 90_000);
+
+  it('is looked for again on Zcash after a failed read, though it was looked for once more and ended short', async () => {
+    const disk = await closedMidZcashLook();
+    // Opened again with the look's reads of history refused, the balance answered.
+    const refused = Promise.reject(new Error('no answer'));
+    refused.catch(() => {});
+    hoisted.zecLook = refused;
+    const again = await startApp(disk);
+    const { liveService } = await import('./liveStore');
+    const looks = vi.spyOn(liveService(), 'discoverUsedAddresses');
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await lookEnded(again);
+    // The one more look a poll is allowed ends short too.
+    await again.getState().refresh({ silent: true });
+    await lookEnded(again);
+    expect(looks).toHaveBeenCalledTimes(2);
+    expect(again.getState().addressScan.result?.complete).toBe(false);
+
+    // A read fails, and the gateway then answers everything.
+    hoisted.outOfReach = true;
+    await again.getState().refresh({ silent: true });
+    expect(again.getState().offline).toBe(true);
+    hoisted.zecLook = Promise.resolve();
+    hoisted.outOfReach = false;
+    const asTotal = partsAsTotal(again);
+    await again.getState().refresh({ silent: true });
+    expect(asTotal).toEqual([]);
+    await allOnScreen(again);
+
+    expect(looks).toHaveBeenCalledTimes(3);
     expect(asTotal).toEqual([]);
   }, 90_000);
 
