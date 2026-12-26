@@ -363,6 +363,29 @@ describe('review fixes: ordering, binding, and a lock during the write', () => {
     }
   }, 120_000);
 
+  // These four ask the service, which opens the source vault only where the open wallet keeps no seed (Bittensor
+  // from any): so each is added from an account that keeps none.
+  it.each([
+    ['xmr:mainnet', 'tao:mainnet'],
+    ['zec:mainnet', 'tao:mainnet'],
+    ['tao:mainnet', 'zec:mainnet'],
+    ['neb:mainnet', 'tao:mainnet'],
+  ])(
+    'M1: a key that goes stale after the check, adding %s from %s, asks for the password and writes nothing',
+    async (chain, from) => {
+      await openAppProtectedWallet();
+      expect(await state().enableChain(from, '')).toEqual({ ok: true });
+      vi.spyOn(LiveWalletService.prototype, 'sessionKeyOpensActive').mockResolvedValue(true);
+      const other = new LiveWalletService(offlineClient);
+      expect(await other.unlockApp(APP_PW)).toBe(true);
+      expect(await other.changeAppPassword(APP_PW, NEW_APP_PW)).toEqual({ ok: true });
+      const before = await rawStore();
+      expect(await state().enableChain(chain, '')).toEqual({ ok: false, error: ENTER_PW, needsPassword: true });
+      expect(await rawStore()).toEqual(before);
+    },
+    120_000,
+  );
+
   it('M1: a key that goes stale between prepare and the write reopens the Monero worker and asks for the password', async () => {
     await openAppProtectedWallet();
     let beforeCommit: unknown = null;

@@ -614,11 +614,17 @@ describe('work begun before a lock, ending after the app was unlocked again, cha
     expect(await names(at)).toHaveLength(2);
   });
 
-  it('Monero words imported on slow storage, then its screen lands', async () => {
+  it('Monero words imported on slow storage, then its screen lands: the engine opened since stays, with what it shows', async () => {
     const at = await open('app');
     const slow = slowWrite(at);
     const done = liveService().importMoneroWallet(XMR_WORDS, 3_800_000, 'X').then((w) => store().openAddedMoneroWallet(w.id));
-    await endsAfterUnlockAgain(slow, done);
+    // A stand-in for the engine of the wallet opened since and what is shown of it, up before the old work ends.
+    const host = { walletId: 'since', close: vi.fn(async () => {}) };
+    const up = () => useLiveStore.setState((s) => ({ monero: { ...s.monero, host: host as never, status: 'synced' } }));
+    await endsAfterUnlockAgain({ reached: slow.reached, release: () => (up(), slow.release()) }, done);
+    expect(host.close).not.toHaveBeenCalled();
+    expect(store().monero.host).toBe(host);
+    expect(store().monero.status).toBe('synced');
     expect(await names(at)).toContain('X');
   });
 
