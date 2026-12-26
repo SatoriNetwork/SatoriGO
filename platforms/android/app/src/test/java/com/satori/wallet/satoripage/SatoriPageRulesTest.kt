@@ -181,8 +181,13 @@ class SatoriPageRulesTest {
         val anew = shown.up().after(Event.STARTED)
         assertFalse(anew.ownBar)
         assertFalse(anew.after(Event.COMMITTED).after(Event.ARRIVED).ownBar)
-        // Said before the web view told of the page, it is the new page's and stays.
-        assertTrue(anew.up().after(Event.COMMITTED).after(Event.ARRIVED).ownBar)
+        // Said before the web view told of the page, it is the new page's and stays: asked about on arrival.
+        val said = anew.hearsBar(true).after(Event.COMMITTED)
+        val there = said.after(Event.ARRIVED)
+        assertTrue(there.bar)
+        assertFalse(there.ownBar)
+        assertTrue(there.asksAnew(said))
+        assertTrue(there.draws(there.turn).ownBar)
         // A load that ends with the old page still there shows it as it was.
         assertTrue(anew.after(Event.ARRIVED).ownBar)
         // A new page says first that it draws none (before its Home), and then that it does: both are heard.
@@ -233,6 +238,8 @@ class SatoriPageRulesTest {
         for (since in listOf(asked.hearsBar(false), asked.after(Event.ASKED), asked.after(Event.STARTED))) {
             assertEquals(since, since.draws(asked.turn))
             assertFalse(since.after(Event.ARRIVED).ownBar)
+            // Nor once a load has arrived: the answer is to what was asked before it.
+            assertFalse(since.after(Event.ARRIVED).draws(asked.turn).ownBar)
         }
         // Gone and come again: the first word's answer is not the second's.
         val again = asked.hearsBar(false).hearsBar(true)
@@ -285,6 +292,25 @@ class SatoriPageRulesTest {
             val seen = said.copy(tab = true, front = true, covered = false, load = Load.SHOWN)
             assertTrue(seen.asksAnew(said))
             assertFalse(seen.asksAnew(seen))
+        }
+    }
+
+    @Test
+    fun anAnswerToAViewHiddenSinceItWasAskedMovesNothingAndItIsAskedAgainWhenSeen() {
+        val asked = Sight(tab = true, load = Load.SHOWN).hearsBar(true)
+        // Each way of being hidden that leaves what was asked as it was: a load begun since would not.
+        val hidden = listOf(
+            asked.copy(covered = true),
+            asked.copy(tab = false),
+            asked.copy(front = false),
+            asked.after(Event.FAILED),
+        )
+        assertEquals(hidden, hidden.map { it.draws(asked.turn) })
+        for (since in hidden) {
+            val seen = since.draws(asked.turn).copy(tab = true, front = true, covered = false, load = Load.SHOWN)
+            assertTrue(seen.asksAnew(since))
+            assertFalse(seen.asksAnew(seen))
+            assertEquals(34.0, seen.draws(seen.turn).floor(overBar = 70.0, edge = 34.0), 0.0)
         }
     }
 

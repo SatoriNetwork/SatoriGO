@@ -179,8 +179,11 @@ object SatoriPageRules {
         /** Whether that is to be asked now, coming from [was]: once for each word, and again when seen again. */
         fun asksAnew(was: Sight) = awaitsBar && (!was.awaitsBar || turn != was.turn)
 
-        /** The web view's answer to what was asked at [at]: its next drawing has the bar. */
-        fun draws(at: Int) = if (at == turn && bar) copy(drawn = true) else this
+        /**
+         * The web view's answer to what was asked at [at]: its next drawing has the bar. Not taken for a view
+         * hidden since, which is asked again when seen.
+         */
+        fun draws(at: Int) = if (at == turn && awaitsBar) copy(drawn = true) else this
 
         /**
          * How far above the screen's lower edge the view ends, in CSS px: [overBar], on top of the app's bottom
