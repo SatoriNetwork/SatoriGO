@@ -22,7 +22,7 @@
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
 
 const hoisted = vi.hoisted(() => ({ evmEnabled: true }));
 
@@ -231,6 +231,22 @@ describe('LiveHome: the Stake action on a chain with native staking', () => {
 
     expect(screen.queryByTestId('live-stake-summary')).toBeNull();
     expect(screen.queryByText(/could not be read/)).toBeNull();
+  }, 30_000);
+
+  it('a private key typed in on the same chain: the last account’s stake is not drawn, and the new one’s is read', async () => {
+    await importEvm('evm:epix');
+    storeMod.useLiveStore.setState({ assets: [EPIX_ROW], evmStaking: { snapshot: snapshot(), loading: false, plan: null, planning: false } });
+    const readFor: string[] = [];
+    refreshEvmStaking.mockImplementation(async () => void readFor.push(state().address));
+    renderHome();
+    expect(screen.getByTestId('live-stake-summary')).toHaveTextContent('Staked 5 EPIX');
+    const before = state().address;
+
+    await act(() => state().importPrivateKeyWallet('11'.repeat(32), PW, 'Key', 'evm:epix'));
+
+    expect(state().address).not.toBe(before);
+    expect(screen.queryByTestId('live-stake-summary')).toBeNull();
+    await waitFor(() => expect(readFor).toEqual([state().address]));
   }, 30_000);
 
   it('never shows another chain’s snapshot: a stale one is ignored', async () => {

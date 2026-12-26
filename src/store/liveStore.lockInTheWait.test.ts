@@ -988,6 +988,7 @@ describe('after a lock, the old work says nothing on the lock screen, or over a 
   it.each([
     ['a recovery phrase', () => store().importWallet(LETTER, 'the new one')],
     ['a private key', () => store().importPrivateKeyWallet('11'.repeat(32), 'the new one')],
+    ['a NEB key', () => store().importNebKeyWallet('11'.repeat(32), 'the new one')],
   ])('%s typed in, not yet handed to the service when the app was locked and unlocked again', async (_what, act) => {
     const at = await open('own');
     useLiveStore.setState({ phase: 'onboarding', addingWallet: true });
@@ -1057,6 +1058,7 @@ describe('after a lock, the old work says nothing on the lock screen, or over a 
     ['create', () => store().createWallet('the new one')],
     ['import', () => store().importWallet(LETTER, 'the new one')],
     ['importPrivateKey', () => store().importPrivateKeyWallet('11'.repeat(32), 'the new one')],
+    ['importNebKey', () => store().importNebKeyWallet('11'.repeat(32), 'the new one')],
     ['switchWallet', () => store().switchWallet('another')],
     ['addEvmAccount', () => store().addEvmAccount()],
     ['addUtxoAccount', () => store().addUtxoAccount()],

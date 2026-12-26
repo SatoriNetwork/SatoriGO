@@ -160,6 +160,38 @@ describe('enableChain with no password: an open app-protected wallet', () => {
     expect(await state().revealMnemonic(APP_PW)).toBe(VECTOR_MNEMONIC);
   }, 120_000);
 
+  it.each([
+    ['words', () => state().importWallet(VECTOR_MNEMONIC, PW, 'Main', 'mainnet'), 1],
+    ['a single key', () => state().importPrivateKeyWallet('0'.repeat(63) + '1', PW, 'Key', 'mainnet'), 0],
+  ] as const)('from %s: what is looked for past the first read, after a coin and after EVM', async (_what, bring, times) => {
+    await bring();
+    expect((await state().setAppPassword(APP_PW)).ok).toBe(true);
+    state().lock();
+    expect(await state().unlockApp(APP_PW)).toBe(true);
+    expect(await state().unlock(PW)).toBe(true);
+    await state().loadWallets();
+    // The unlock's own scan has ended: what is counted below is the two adds'.
+    await vi.waitFor(() => expect(state().addressScan.owed).toBeUndefined(), { timeout: 20_000 });
+    await settle();
+    const { refresh, scanForUsedAddresses, discoverEvmAccounts } = state();
+    const read = vi.fn(async () => {});
+    const addresses = vi.fn(async () => ({ ok: true }) as never);
+    const accounts = vi.fn(async () => ({ ok: true, added: 0 }));
+    mod.useLiveStore.setState({ refresh: read, scanForUsedAddresses: addresses, discoverEvmAccounts: accounts });
+    try {
+      for (const chain of ['litecoin-mainnet', 'evm:base']) {
+        read.mockClear();
+        expect(await state().enableChain(chain, '')).toEqual({ ok: true });
+        await vi.waitFor(() => expect(read).toHaveBeenCalled());
+        await settle();
+      }
+      expect(addresses).toHaveBeenCalledTimes(times);
+      expect(accounts).toHaveBeenCalledTimes(times);
+    } finally {
+      mod.useLiveStore.setState({ refresh, scanForUsedAddresses, discoverEvmAccounts });
+    }
+  }, 120_000);
+
   it('EVM: one account, app-protected, opens again with the app password', async () => {
     await openAppProtectedWallet();
     expect(await state().enableChain('evm:base', '')).toEqual({ ok: true });

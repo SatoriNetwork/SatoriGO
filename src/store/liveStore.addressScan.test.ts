@@ -438,6 +438,27 @@ describe('liveStore — when the scan runs by itself', () => {
     useLiveStore.setState({ refresh, discoverEvmAccounts });
   });
 
+  it.each([
+    ['mainnet', 'utxo'],
+    ['evm:base', 'evm'],
+  ] as const)('looks for no more and claims nothing after a KEY import (%s)', async (network, family) => {
+    const { refresh, discoverEvmAccounts } = state();
+    const read = vi.fn(async () => {});
+    const accounts = vi.fn(async () => ({ ok: true, added: 0 }));
+    useLiveStore.setState({ refresh: read, discoverEvmAccounts: accounts });
+    hoisted.family.mockReturnValue(family);
+    hoisted.listAddresses.mockResolvedValue(addressList(1));
+
+    await state().importPrivateKeyWallet('key', 'pw', undefined, network);
+
+    expect(state().addressScan.owed).toBeUndefined();
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    await new Promise((done) => setTimeout(done, 0));
+    expect(hoisted.discoverUsedAddresses).not.toHaveBeenCalled();
+    expect(accounts).not.toHaveBeenCalled();
+    useLiveStore.setState({ refresh, discoverEvmAccounts });
+  });
+
   it('does NOT scan after CREATE — a freshly generated seed has no history to find', async () => {
     hoisted.create.mockResolvedValue({ mnemonic: VECTOR_MNEMONIC });
     hoisted.listAddresses.mockResolvedValue(addressList(1));

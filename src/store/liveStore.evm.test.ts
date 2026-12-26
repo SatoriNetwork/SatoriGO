@@ -258,6 +258,22 @@ describe('EVM chains in the store', () => {
     expect(evmWallet.evmChainKey).toBe('base');
   }, 60_000);
 
+  it('6c. a private key typed in lands with nothing of the account before it: stake, claim, swap', async () => {
+    await state().importWallet(VECTOR_MNEMONIC, PW, 'EVM', 'evm:epix');
+    const { evmStaking, satoriRewards, swap } = state();
+    mod.useLiveStore.setState({
+      evmStaking: { ...evmStaking, snapshot: { chainKey: 'epix' } as never },
+      satoriRewards: { ...satoriRewards, loading: true },
+      swap: { ...swap, permitAsk: true },
+      swapStatus: { chainKey: 'epix' } as never,
+    });
+    await state().importPrivateKeyWallet('0'.repeat(63) + '1', PW, 'Key', 'evm:epix');
+    expect(state().evmStaking.snapshot).toBeNull();
+    expect(state().satoriRewards.loading).toBe(false);
+    expect(state().swap.permitAsk).toBe(false);
+    expect(state().swapStatus).toBeNull();
+  }, 60_000);
+
   it('7. quoteEvmSend on a UTXO wallet refuses; confirmEvmSend with nothing to send refuses; both leave the gate closed', async () => {
     await state().importWallet(VECTOR_MNEMONIC, PW, 'Main', 'mainnet');
     await state().loadWallets();

@@ -3110,20 +3110,23 @@ function sayUnsaved(set: LiveSet, get: LiveGet) {
 }
 
 /**
- * What a SEED import does around the service call: close the Monero worker of
- * the wallet being left, run `doImport`, then land on the new wallet (active,
- * unlocked, on-screen data reset, first refresh, the one-time account/gap scan).
- * importWallet and enableChain's no-password sibling path share it, so a sibling
- * made either way lands byte-for-byte the same. Throws (after setting `error`)
- * when `doImport` throws, so nothing is landed on.
+ * What an import does around the service call: close the Monero worker of the
+ * wallet being left, run `doImport`, then land on the new wallet (active,
+ * unlocked, on-screen data reset, first refresh, the one-time look for `more`).
+ * A typed phrase, a typed key and enableChain's no-password sibling path share
+ * it, so each lands the same. Throws (after setting `error`) when `doImport`
+ * throws, so nothing is landed on.
+ *
+ * `more` is what words may hold past the first read: further addresses, or
+ * further EVM accounts. Null for a single key, which is one address.
  */
-async function landSeedImport(set: LiveSet, get: LiveGet, evmKey: string | null, doImport: () => Promise<void>) {
+async function landImport(set: LiveSet, get: LiveGet, more: 'addresses' | 'accounts' | null, doImport: () => Promise<void>) {
   set({ error: null });
   const generation = lockGeneration;
   const typed = get().phase === 'onboarding';
   try {
-    // enableChain lands here too (a UTXO or EVM sibling derived from the
-    // active phrase): a Monero wallet that was active a moment ago keeps
+    // enableChain lands here too (a UTXO or EVM sibling of the active
+    // wallet): a Monero wallet that was active a moment ago keeps
     // its worker, and with it the view and spend keys, unless it is closed
     // here. svc.import zeroes the page copy of the keys but knows nothing
     // about the worker. See createWallet.
@@ -3170,9 +3173,10 @@ async function landSeedImport(set: LiveSet, get: LiveGet, evmKey: string | null,
     // history anywhere to find.
     //
     // Fire-and-forget and AFTER the first balance refresh. An EVM or NEB account
-    // is one address, whole at that first read. Other words may hold coins on
-    // more, so until the scan has looked, what is read of them is only a part:
-    // the claim an open makes (whileOwed) says Syncing and shows no amount.
+    // is one address, whole at that first read, and so is a single key. Other
+    // words may hold coins on more, so until the scan has looked, what is read
+    // of them is only a part: the claim an open makes (whileOwed) says Syncing
+    // and shows no amount.
     const readThenLook = () =>
       get()
         .loadAddresses()
@@ -3182,11 +3186,11 @@ async function landSeedImport(set: LiveSet, get: LiveGet, evmKey: string | null,
         // the EVM shape of the exact same "my imported wallet is missing funds"
         // problem. One batched probe per chain, on import only, for the same
         // reason (the EVM accounts design notes).
-        // A NEB wallet is one address: nothing to scan for.
+        // A NEB wallet, like a single key, is one address: nothing to scan for.
         .then(() =>
-          evmKey !== null ? get().discoverEvmAccounts() : activeFamily() === 'neb' ? undefined : get().scanForUsedAddresses(),
+          more === 'accounts' ? get().discoverEvmAccounts() : more === null || activeFamily() === 'neb' ? undefined : get().scanForUsedAddresses(),
         );
-    void (evmKey !== null || activeFamily() === 'neb' ? readThenLook() : whileOwed(readThenLook));
+    void (more !== 'addresses' || activeFamily() === 'neb' ? readThenLook() : whileOwed(readThenLook));
   } catch (err) {
     // After a lock the old work's error is nobody's to read.
     if (lockGeneration === generation) set({ error: err instanceof Error ? err.message : String(err) });
@@ -3214,48 +3218,6 @@ async function openThere(get: LiveGet, generationAtStart: number, chainId: strin
 /** Words brought in on a chain the import scans: owed that scan until one has ended whole, so an app
  *  closed before then looks again at its next open (needsWiderScan). */
 const OWES_SCAN = { owesScan: true } as const;
-
-/** The private-key twin of landSeedImport (importPrivateKeyWallet's landing). */
-async function landPkImport(set: LiveSet, get: LiveGet, doImport: () => Promise<void>) {
-  set({ error: null });
-  const generation = lockGeneration;
-  const typed = get().phase === 'onboarding';
-  try {
-    // See createWallet: the Monero worker of the wallet being left goes first.
-    await get().closeMoneroHost();
-    // A lock since the press: the service, asked after it, would open what it makes. It is not asked.
-    if (lockGeneration !== generation) return typed ? sayUnsaved(set, get) : undefined;
-    const appWasUnlocked = svc.appUnlocked();
-    await doImport();
-    if (landedAfterLock(get, generation, appWasUnlocked)) {
-      void get().loadWallets();
-      return;
-    }
-    const address = svc.getAddress(0);
-    set({
-      phase: 'ready',
-      address,
-      addresses: [{ index: 0, address }],
-      assets: [],
-      txs: [],
-      network: null,
-      offline: false,
-      addingWallet: false,
-      syncProgress: null,
-      lastSyncAt: null,
-      addressScan: emptyAddressScan(),
-    });
-    void get().loadWallets();
-    void get().loadWalletAssets();
-    void get()
-      .loadAddresses()
-      .then(() => get().refresh());
-  } catch (err) {
-    // After a lock the old work's error is nobody's to read.
-    if (lockGeneration === generation) set({ error: err instanceof Error ? err.message : String(err) });
-    throw err; // re-throw so the UI form can detect failure
-  }
-}
 
 /** What enableChain says when the no-password path cannot be proven (no key,
  *  a stale key, a vault the key does not open). Not an error: the switcher
@@ -3640,7 +3602,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   ) {
     const evmKey = evmChainKeyOf(network);
     const isNeb = network === NEB_NETWORK;
-    await landSeedImport(set, get, evmKey, () =>
+    await landImport(set, get, evmKey !== null ? 'accounts' : 'addresses', () =>
       svc.import(
         mnemonic,
         password,
@@ -3663,7 +3625,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // wallets are generated). An empty password makes it passwordless. On an
     // `evm:<key>` target either form becomes a single-address EVM account.
     const evmKey = evmChainKeyOf(network);
-    await landPkImport(set, get, () =>
+    await landImport(set, get, null, () =>
       svc.importPrivateKey(
         input.trim(),
         password,
@@ -4520,7 +4482,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // the proven master key and writes the sibling as a v2 record sealed under
     // that key, inside ONE CAS write (addSiblingWithSessionKey). No plaintext
     // passes through the store at all on this path. The landing is the one the
-    // password path's import actions use (landSeedImport / landPkImport).
+    // password path's import actions use (landImport).
     if (sessionKey) {
       const evmKey = evmChainKeyOf(chainId);
       const network = evmKey !== null ? 'mainnet' : (chainId as LiveNetworkId);
@@ -4557,8 +4519,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       }
       const doImport = () => prepared.commit(network, name.trim() || undefined, family);
       try {
-        if (active.kind === 'pk') await landPkImport(set, get, doImport);
-        else await landSeedImport(set, get, evmKey, doImport);
+        await landImport(set, get, active.kind === 'pk' ? null : evmKey !== null ? 'accounts' : 'addresses', doImport);
       } catch (err) {
         prepared.discard();
         if (locked()) return left();
@@ -6990,8 +6951,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   },
 
   async importNebKeyWallet(secretHex: string, password: string, name?: string) {
-    // The landing of the other single-key import (lock-race guard included).
-    await landPkImport(set, get, async () => {
+    // A single key's landing, as importPrivateKeyWallet's (lock-race guard included).
+    await landImport(set, get, null, async () => {
       await svc.importNebKey(secretHex.trim(), password, name?.trim() || undefined);
     });
   },
