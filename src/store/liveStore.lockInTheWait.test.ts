@@ -42,6 +42,7 @@ vi.mock('@noble/hashes/scrypt', async (original) => {
 vi.mock('../services/prices', () => ({ fetchPrices: async () => ({}) }));
 vi.mock('../services/chain/engine', async (original) => ({
   ...(await original<typeof import('../services/chain/engine')>()),
+  loadEvmModules: async () => await import('../services/chain/evm'),
   loadMoneroModules: async () => ({
     ...(await import('../services/chain/monero')),
     deleteMoneroCache: async () => {},
@@ -229,6 +230,16 @@ async function withOneThere(under: 'own' | 'app' | 'none', chain: 'tao:mainnet' 
   expect(store().phase).toBe('ready');
   return walk;
 }
+
+/** The chains an engine brings are listed a moment after the app is up. */
+const enginesLoaded = () =>
+  vi.waitFor(
+    () => {
+      expect(store().evm.chains.length).toBeGreaterThan(0);
+      expect(store().monero.chain).not.toBeNull();
+    },
+    { timeout: 20_000 },
+  );
 
 /** Locks while the named wait of `act` is held, and says what stands after. */
 async function lockedAt<T extends object>(of: T, name: keyof T, act: () => Promise<unknown>) {
@@ -736,6 +747,24 @@ describe('work begun before a lock, ending after the app was unlocked again, cha
     expect(store().wallets.map((w) => w.name)).toEqual(['Letter']);
   });
 
+  it.each([
+    ['a network picked', () => store().switchChain('evm:base')],
+    ['a wallet opened on a network', (id: string) => store().openWalletOnChain(id, 'evm:base')],
+  ] as const)('%s on another wallet: the network of the session opened since is not changed', async (_what, pick) => {
+    await open('own');
+    await enginesLoaded();
+    const walk = store().activeWalletId!;
+    expect(await store().enableChain('evm:ethereum', 'Walk-pw')).toEqual({ ok: true });
+    const other = liveService().activeWalletId()!;
+    await store().loadWallets();
+    await store().switchWallet(walk);
+    expect(await store().unlock('Walk-pw')).toBe(true);
+    const slow = holding(liveService(), 'switchWallet');
+    await endsAfterUnlockAgain(slow, pick(other));
+    expect(store().activeWalletId).toBe(other);
+    expect(liveService().evmChainKey()).toBe('ethereum');
+  });
+
   // The service says the network's wallet is there already, after a lock and a new unlock: a stand-in for the
   // one call, the answer naming a wallet as the real one does.
   it.each([
@@ -851,6 +880,74 @@ describe('after a lock, the old work says nothing on the lock screen, or over a 
     return { reached, release: () => (release(), useLiveStore.setState({ closeMoneroHost: real })) };
   }
 
+  it.each(['zec:mainnet', 'tao:mainnet', 'neb:mainnet', 'xmr:mainnet'])('"add %s", locked while its new wallet is opened: written, and the answer is no', async (network) => {
+    const at = await open('own');
+    await enginesLoaded();
+    const slow = slowClose();
+    const done = store().enableChain(network, 'Walk-pw', { moneroRestoreHeight: 3_800_000 });
+    await slow.reached;
+    store().lock();
+    slow.release();
+    expect(await done).toEqual({ ok: false });
+    expect(await stands(undefined)).toEqual({ ...shut, answer: undefined, phase: 'locked' });
+    expect(await names(at)).toHaveLength(2);
+  });
+
+  it("a lock as the app's key is checked, no password typed: no password asked for, and the lock screen's words stand", async () => {
+    await open('app');
+    await store().loadWallets();
+    // The check loadWallets starts for the switcher's hint is over before this one is stood in for.
+    await new Promise((wait) => setTimeout(wait, 500));
+    const real = liveService().sessionKeyOpensActive.bind(liveService());
+    let words: string | null = null;
+    vi.spyOn(liveService(), 'sessionKeyOpensActive').mockImplementationOnce(async (id) => {
+      store().lock();
+      expect(await store().unlockApp('not the password')).toBe(false);
+      words = store().error;
+      return real(id);
+    });
+    expect(await store().enableChain('litecoin-mainnet', '')).toEqual({ ok: false });
+    expect(words).toBeTruthy();
+    expect(store().error).toBe(words);
+  });
+
+  /** "Walk" open, or an EVM account made of its words: what an account is added to. */
+  async function toAddAnAccountTo(family: 'utxo' | 'evm') {
+    await open('own');
+    await enginesLoaded();
+    if (family === 'evm') expect(await store().enableChain('evm:ethereum', 'Walk-pw')).toEqual({ ok: true });
+    else vi.spyOn(liveService() as unknown as { accountUsed: () => Promise<boolean> }, 'accountUsed').mockResolvedValue(true);
+    await store().loadWallets();
+    return store().wallets.length;
+  }
+
+  // The service is on the new account by the time the lock comes: the lock screen has to name that one, the one
+  // its password opens.
+  it.each([
+    ['utxo', 'addUtxoAccount'],
+    ['evm', 'addEvmAccount'],
+  ] as const)('an account added (%s), locked once it is made: the list is read again', async (family, door) => {
+    const had = await toAddAnAccountTo(family);
+    expect(await lockedAt(liveService(), door, () => store()[door]())).toEqual({ ...shut, answer: false, phase: 'locked' });
+    expect(store().wallets).toHaveLength(had + 1);
+    expect(store().activeWalletId).toBe(liveService().activeWalletId());
+  });
+
+  it.each([
+    ['utxo', 'addUtxoAccount'],
+    ['evm', 'addEvmAccount'],
+  ] as const)('an account added (%s) that then fails, after a lock: the list is read again', async (family, door) => {
+    const had = await toAddAnAccountTo(family);
+    const real = (liveService()[door] as () => Promise<unknown>).bind(liveService());
+    vi.spyOn(liveService(), door).mockImplementationOnce((async () => {
+      await real();
+      await lockAndFail();
+    }) as never);
+    expect(await stands(await store()[door]())).toEqual({ ...shut, answer: false, phase: 'locked' });
+    expect(store().wallets).toHaveLength(had + 1);
+    expect(store().activeWalletId).toBe(liveService().activeWalletId());
+  });
+
   // "Not saved" is for the lock screen: a person back in the app is not told over their open page.
   it.each([
     ['a recovery phrase', () => store().importWallet(LETTER, 'the new one')],
@@ -897,6 +994,25 @@ describe('after a lock, the old work says nothing on the lock screen, or over a 
     slow.release();
     expect(await stands(await done)).toEqual({ ...shut, answer: false, phase: 'app-locked' });
     expect(await names(at)).toHaveLength(wallets);
+  });
+
+  // Both of the landing's ends: the lock screen has said something by the time the old work gets there.
+  it.each([
+    ['a password typed', 'own', 'Walk-pw', () => store().unlock('not the password')],
+    ['none typed', 'app', '', () => store().unlockApp('not the password')],
+  ] as const)('"add a network" with %s, ending behind a lock, leaves the lock screen\'s words standing', async (_how, world, typed, wrongTry) => {
+    await open(world);
+    await store().loadWallets();
+    const slow = slowClose();
+    const done = store().enableChain('litecoin-mainnet', typed);
+    await slow.reached;
+    store().lock();
+    expect(await wrongTry()).toBe(false);
+    const words = store().error;
+    expect(words).toBeTruthy();
+    slow.release();
+    expect(await done).toEqual({ ok: false });
+    expect(store().error).toBe(words);
   });
 
   it.each([

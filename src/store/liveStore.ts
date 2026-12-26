@@ -2708,8 +2708,8 @@ interface LiveState {
    *  so the user never retypes their recovery phrase. `password` is the ACTIVE
    *  wallet's password ('' for a passwordless wallet). Returns {ok:false,error}
    *  on a wrong password, an already-enabled chain, or any failure, and creates
-   *  nothing in those cases. A lock before the new entry is opened answers
-   *  {ok:false}, and what was written by then stays in the list.
+   *  nothing in those cases. A lock since the press answers {ok:false}, and
+   *  what was written by then stays in the list.
    *  For the Monero target `opts.moneroUsedBefore` is the user's answer to "used with Monero before?" (the switcher's
    *  checkbox): true scans from the release floor, false from today's tip,
    *  absent lets the service decide from the phrase's origin (§6.6).
@@ -3079,6 +3079,21 @@ function landedAfterLock(get: LiveGet, generationAtStart: number, appWasUnlocked
   return true;
 }
 type LiveGet = StoreApi<LiveState>['getState'];
+
+/** `press`, told the count of locks at the press. Where a lock came since, its answer is no, whatever its work said. */
+function noAfterLock<A extends unknown[], R>(press: (generationAtPress: number, ...args: A) => Promise<R>) {
+  return async (...args: A): Promise<R | { ok: false }> => {
+    const generationAtPress = lockGeneration;
+    const answer = await press(generationAtPress, ...args);
+    return lockGeneration === generationAtPress ? answer : { ok: false };
+  };
+}
+
+/** The end of work a lock came over: the list is read again, so the lock screen names what its password opens. */
+function leftByLock(get: LiveGet) {
+  void get().loadWallets();
+  return { ok: false as const, error: '' };
+}
 
 /** A lock came before the words or the key typed into the add-wallet form were handed to the service: the form
  *  is gone, so the lock screen says they were not saved, while one stands (LiveImportMonero's sentence). Once the
@@ -4143,6 +4158,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // switchWallet plumbing (lock, per-chain server pool + explorer, per-wallet
   // token lists, passwordless auto-unlock, refresh) is reused unchanged.
   async switchChain(chainId: string) {
+    const generation = lockGeneration;
     const evmKey = evmChainKeyOf(chainId);
     if (evmKey !== null) {
       // An EVM chain: stay on the active EVM account (one address on every
@@ -4156,7 +4172,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const target = walletOnChain(get().wallets, chainId);
       if (!target) return; // enableChain's job (needs the password)
       await get().switchWallet(target.id);
-      if (get().activeWalletId === target.id && svc.evmChainKey() !== evmKey) {
+      // A lock since the pick: the network of whoever unlocked since is theirs.
+      if (lockGeneration === generation && get().activeWalletId === target.id && svc.evmChainKey() !== evmKey) {
         await get().switchEvmChain(evmKey);
       }
       return;
@@ -4203,13 +4220,15 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // is that crossing made explicitly, by wallet id. Creates nothing and needs
   // no secret: it is switchWallet, plus the chain within an EVM account.
   async openWalletOnChain(walletId: string, chainId: string) {
+    const generation = lockGeneration;
     if (get().wallets.length === 0) await get().loadWallets();
     // Fail closed: only a wallet that IS on that chain, never an arbitrary id.
     const target = walletsOnChain(get().wallets, chainId).find((w) => w.id === walletId);
     if (!target) return;
     if (target.id !== get().activeWalletId) await get().switchWallet(target.id);
     const evmKey = evmChainKeyOf(chainId);
-    if (evmKey !== null && get().activeWalletId === target.id && svc.evmChainKey() !== evmKey) {
+    // A lock since the pick: the network of whoever unlocked since is theirs.
+    if (evmKey !== null && lockGeneration === generation && get().activeWalletId === target.id && svc.evmChainKey() !== evmKey) {
       await get().switchEvmChain(evmKey);
     }
   },
@@ -4279,7 +4298,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   //     store state, and never persisted anywhere except the NEW wallet's own
   //     AES-GCM vault (which svc.import/importPrivateKey writes),
   //   * the reference is dropped in `finally` the moment the import returns.
-  async enableChain(chainId: string, password: string, opts?: { moneroUsedBefore?: boolean; moneroRestoreHeight?: number }) {
+  enableChain: noAfterLock(async (generation, chainId: string, password: string, opts?: { moneroUsedBefore?: boolean; moneroRestoreHeight?: number }) => {
     if (get().wallets.length === 0) await get().loadWallets();
     const wallets = get().wallets;
     const activeId = get().activeWalletId;
@@ -4312,10 +4331,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const pw = active.passwordless ? '' : password;
     // A lock that comes while the password is turned into a key, or while a wallet already there is looked for,
     // wins: nothing is added or opened.
-    const generation = lockGeneration;
     const locked = () => lockGeneration !== generation;
     // Where the service has been asked: what it wrote stays, so the list is read again, and no more.
-    const left = () => (void get().loadWallets(), { ok: false });
+    const left = () => leftByLock(get);
 
     // NO PASSWORD ON AN OPEN APP-PROTECTED WALLET (2026-10-04).
     // The switcher sends '' when canEnableChainWithoutPassword told it the
@@ -4331,7 +4349,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // Bound to THIS wallet: the service answers no when its own session is
       // on any other wallet than the one this store calls active.
       sessionKey = await svc.sessionKeyOpensActive(active.id).catch(() => false);
-      if (!sessionKey) return enableChainNeedsPassword(set);
+      if (!sessionKey) return locked() ? left() : enableChainNeedsPassword(set);
     }
     // An EVM account is tagged with the family, not a chain: it spans them all.
     // The base comes from the SEED GROUP (siblingBaseName), so a renamed Monero
@@ -4364,7 +4382,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         if (locked()) return left();
         const msg = err instanceof Error ? err.message : String(err);
         if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
-        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: !locked() };
+        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Monero.'
@@ -4401,7 +4419,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         if (locked()) return left();
         const msg = err instanceof Error ? err.message : String(err);
         if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
-        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: !locked() };
+        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Zcash.'
@@ -4435,7 +4453,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         if (locked()) return left();
         const msg = err instanceof Error ? err.message : String(err);
         if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
-        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: !locked() };
+        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding Bittensor.'
@@ -4468,7 +4486,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         if (locked()) return left();
         const msg = err instanceof Error ? err.message : String(err);
         if (sessionKey && msg === 'wrong-password') return enableChainNeedsPassword(set);
-        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: !locked() };
+        if (await openAlreadyAdded(get, generation, chainId, err)) return { ok: true };
         const error =
           msg === 'locked'
             ? 'Unlock this wallet before adding NEB.'
@@ -4516,7 +4534,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         if (there) {
           prepared.discard();
           await openThere(get, generation, chainId, there);
-          return { ok: !locked() };
+          return { ok: true };
         }
       } catch (err) {
         prepared.discard();
@@ -4542,8 +4560,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // Under way when a lock came, the landing made nothing of it.
       prepared.discard();
       await get().loadWallets();
-      if (locked()) return { ok: false };
-      set({ error: null });
+      if (!locked()) set({ error: null });
       return { ok: true };
     }
 
@@ -4583,7 +4600,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       if (locked()) return { ok: false };
       if (there) {
         await openThere(get, generation, chainId, there);
-        return { ok: !locked() };
+        return { ok: true };
       }
 
       // Reuse the normal import actions so the new chain's wallet goes through
@@ -4608,10 +4625,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // Make the newly derived wallet visible to the caller synchronously (the
     // import actions only fire loadWallets off).
     await get().loadWallets();
-    if (locked()) return { ok: false };
-    set({ error: null });
+    if (!locked()) set({ error: null });
     return { ok: true };
-  },
+  }),
 
   async refreshEnableChainWithoutPassword() {
     let ok = false;
@@ -4672,11 +4688,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         }
       }
       // A lock since the press: made, and not switched to.
-      if (lockGeneration !== generation) return { ok: false as const, error: '' };
+      if (lockGeneration !== generation) return leftByLock(get);
       await get().switchWallet(id);
       return { ok: true as const, id };
     } catch (err) {
-      if (lockGeneration !== generation) return { ok: false as const, error: '' };
+      if (lockGeneration !== generation) return leftByLock(get);
       const msg = err instanceof Error ? err.message : String(err);
       const error =
         msg === 'locked'
@@ -4694,11 +4710,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     try {
       const { id } = await svc.addUtxoAccount();
       // A lock since the press: made, and not switched to.
-      if (lockGeneration !== generation) return { ok: false as const, error: '' };
+      if (lockGeneration !== generation) return leftByLock(get);
       await get().switchWallet(id);
       return { ok: true as const, id };
     } catch (err) {
-      if (lockGeneration !== generation) return { ok: false as const, error: '' };
+      if (lockGeneration !== generation) return leftByLock(get);
       const msg = err instanceof Error ? err.message : String(err);
       const error =
         msg === 'locked'
