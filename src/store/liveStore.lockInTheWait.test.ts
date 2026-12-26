@@ -1165,3 +1165,27 @@ describe('a lock that comes while the Set moves the wallets with no password', {
     expect(at).toBeGreaterThan(2);
   });
 });
+
+describe('a lock leaves no recovery phrase in the store', () => {
+  // The page with a new wallet's phrase is up when the lock time ends.
+  it('takes the phrase of a wallet just made under the app password, which then opens as before', async () => {
+    await boot('app');
+    expect(await store().unlockApp(APP_PW)).toBe(true);
+    store().addWalletStart();
+    await store().createWallet('the new one', 'New', 'mainnet', 'a passphrase');
+    await store().loadWallets();
+    expect(store().pendingMnemonic?.split(' ')).toHaveLength(12);
+    expect(store().pendingMnemonicHasPassphrase).toBe(true);
+    const { activeWalletId, address } = store();
+
+    store().lock();
+
+    expect(store().pendingMnemonic).toBeNull();
+    expect(store().pendingMnemonicHasPassphrase).toBe(false);
+    expect(store().phase).toBe('app-locked');
+    expect(await store().unlockApp(APP_PW)).toBe(true);
+    // The new wallet has a password of its own, asked after the app's.
+    expect(await store().unlock('the new one')).toBe(true);
+    expect(store()).toMatchObject({ phase: 'ready', activeWalletId, address, pendingMnemonic: null });
+  });
+});

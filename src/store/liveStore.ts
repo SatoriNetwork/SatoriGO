@@ -3927,6 +3927,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       phase: get().appPasswordSet ? 'app-locked' : 'locked',
       address: '',
       addresses: [],
+      pendingMnemonic: null,
+      pendingMnemonicHasPassphrase: false,
       assets: [],
       // Clear the previous wallet's curated tokens so nothing leaks on-screen.
       pinnedAssets: [],
