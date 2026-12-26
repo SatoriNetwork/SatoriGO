@@ -17,6 +17,10 @@ const hoisted = vi.hoisted(() => ({
   waiting: 0,
   zecWaiting: 0,
   outOfReach: false,
+  /** Balance reads are refused while everything else answers. */
+  noBalances: false,
+  /** Script hashes with a history and no coin. */
+  used: new Set<string>(),
   /** The first Zcash address the gateway was asked about. */
   zecFirst: '',
   /** A read the test holds and lets go later, by its method and script hash: held once. */
@@ -32,7 +36,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock('../services/chain/electrumClient', async (original) => {
-  const { scriptedClient, served } = await import('../test/scriptedServer');
+  const { scriptedClient, served, seen } = await import('../test/scriptedServer');
   return {
     ...(await original<typeof import('../services/chain/electrumClient')>()),
     createElectrumClient: () =>
@@ -53,6 +57,8 @@ vi.mock('../services/chain/electrumClient', async (original) => {
           }
         }
         if (method === 'blockchain.headers.subscribe') return { height: 1 };
+        if (method === 'blockchain.scripthash.listunspent' && hoisted.noBalances) throw new Error('no answer');
+        if (method === 'blockchain.scripthash.get_history' && hoisted.used.has(key)) return seen();
         return served(method, params, hoisted.coins.get(key), hoisted.raws);
       }),
   };
@@ -197,6 +203,8 @@ beforeEach(() => {
   hoisted.waiting = 0;
   hoisted.zecWaiting = 0;
   hoisted.outOfReach = false;
+  hoisted.noBalances = false;
+  hoisted.used.clear();
   hoisted.zecFirst = '';
   hoisted.gates.clear();
   hoisted.zecLook = new Promise(() => {});
@@ -568,5 +576,103 @@ describe('a wallet still owed the look, once a server answers again', () => {
 
     assets.open();
     expect(await adding).toEqual({ ok: true });
+  }, 90_000);
+});
+
+/** Words brought in on Evrmore, the server refusing the address the later coins are on: the look ends short. */
+async function endedShort() {
+  await fundBoth(EVRMORE_MAINNET);
+  hoisted.broken.add(scriptHashOf(await addressOf(EVRMORE_MAINNET, 1)));
+  const { app } = await install();
+  await app.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+  await opened(app);
+  expect(app.getState().addressScan.result?.complete).toBe(false);
+  expect(app.getState().addressScan.part).toBe(true);
+  return app;
+}
+
+describe('the mark that what is read may be only a part (addressScan.part)', () => {
+  it('is not set by a look that stops at its limit with every address answered', async () => {
+    await fund(EVRMORE_MAINNET, 0, PART, 'a');
+    const seed = await mnemonicToSeed(WORDS);
+    for (let index = 1; index < 500; index++) {
+      hoisted.used.add(scriptHashOf(deriveAddress(seed, EVRMORE_MAINNET, 0, 0, index).address));
+    }
+    const { app } = await install();
+    await app.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+    await opened(app);
+    expect(app.getState().addressScan.result).toMatchObject({ complete: false, failedReads: 0 });
+
+    // Again, as from Settings: nothing new is found, so no balance read follows to take a mark back.
+    expect(await app.getState().scanForUsedAddresses()).toMatchObject({ ok: true, found: 0 });
+
+    expect(app.getState().addressScan.result).toMatchObject({ complete: false, failedReads: 0 });
+    expect(app.getState().addressScan.part).toBeFalsy();
+  }, 150_000);
+
+  it('goes when a look ends whole, and a read asked before that does not bring it back', async () => {
+    await fund(EVRMORE_MAINNET, 0, PART, 'a');
+    const history = `blockchain.scripthash.get_history ${await lookedAt(EVRMORE_MAINNET)}`;
+    const look = gate();
+    hoisted.gates.set(history, look.wait);
+    const { app } = await install();
+    await app.getState().importWallet(WORDS, PASSWORD, undefined, 'mainnet');
+    await until(() => expect(hoisted.gates.has(history)).toBe(false));
+    await until(() => expect(app.getState().addressScan.part).toBe(true));
+
+    const unspent = `blockchain.scripthash.listunspent ${scriptHashOf(await addressOf(EVRMORE_MAINNET, 0))}`;
+    const balance = gate();
+    hoisted.gates.set(unspent, balance.wait);
+    const late = app.getState().refresh();
+    await until(() => expect(hoisted.gates.has(unspent)).toBe(false));
+    await rest();
+    look.open();
+    await lookEnded(app);
+    expect(app.getState().addressScan.result).toMatchObject({ complete: true, found: 0 });
+    expect(app.getState().addressScan.part).toBeFalsy();
+
+    balance.open();
+    await late;
+    await rest();
+    expect(app.getState().addressScan.part).toBeFalsy();
+  }, 90_000);
+
+  it('stays where a look ends whole and the read of what it found fails', async () => {
+    const app = await endedShort();
+    hoisted.broken.clear();
+    hoisted.noBalances = true;
+
+    expect(await app.getState().scanForUsedAddresses()).toMatchObject({ ok: true, found: 1 });
+    await lookEnded(app);
+    await rest();
+
+    expect(app.getState().addressScan.result?.complete).toBe(true);
+    expect(app.getState().offline).toBe(true);
+    expect(totalOf(app)).toBe(PART);
+    expect(app.getState().addressScan.part).toBe(true);
+
+    hoisted.noBalances = false;
+    await app.getState().refresh({ silent: true });
+    expect(totalOf(app)).toBe(WHOLE);
+    expect(app.getState().addressScan.part).toBeFalsy();
+  }, 90_000);
+
+  it('goes on Zcash when a look asked for by the person ends whole and all of it is read', async () => {
+    const disk = await closedMidZcashLook();
+    const refused = Promise.reject(new Error('no answer'));
+    refused.catch(() => {});
+    hoisted.zecLook = refused;
+    const again = await startApp(disk);
+    expect(await again.getState().unlock(PASSWORD)).toBe(true);
+    await lookEnded(again);
+    expect(again.getState().addressScan.part).toBe(true);
+
+    hoisted.zecLook = Promise.resolve();
+    // As Home's button asks.
+    expect(await again.getState().scanForUsedAddresses({ accounts: true, byItself: true })).toMatchObject({ ok: true });
+    await allOnScreen(again);
+
+    expect(again.getState().addressScan.result?.complete).toBe(true);
+    expect(again.getState().addressScan.part).toBeFalsy();
   }, 90_000);
 });

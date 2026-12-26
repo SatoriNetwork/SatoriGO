@@ -16,6 +16,7 @@ import { useWalletEdits } from './useWalletEdits';
 import { WatchedCoinsNote } from './WatchedCoinsNote';
 import { MagicSatoriLine } from './MagicSatoriLine';
 import { MagicUsedLine } from './MagicUsedLine';
+import { PartialBalanceNote } from './PartialBalanceNote';
 import { nativeMagicKeys } from '#platform-native';
 import { BackupUnsavedNotice } from './BackupUnsavedNotice';
 import { UntrustedTokenBadge } from '../../components/UntrustedTokenBadge';
@@ -2603,6 +2604,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                   {heroEye}
                 </div>
               )}
+              <PartialBalanceNote shown={!unread && ledState !== 'syncing'} />
               {/* Rewards still maturing (X Coin's lottery): in the balance above,
                   not spendable yet. Renders nothing on any other chain. */}
               {activeFamily() === 'utxo' && !firstLoad && (

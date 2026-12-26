@@ -300,7 +300,7 @@ let latestClaim: object | null = null;
 
 /** The header says Syncing while `run` does (AddressScanState.owed). Only its own claim is ever
  *  taken back, so one that ends after another wallet was opened touches nothing of that one's. */
-async function whileOwed(run: (claim: { latest: () => boolean; release: () => void }) => Promise<unknown>): Promise<void> {
+async function whileOwed<T>(run: (claim: { latest: () => boolean; release: () => void }) => Promise<T>): Promise<T> {
   const owed = (latestClaim = {});
   const say = (next?: object) => useLiveStore.setState((s) => ({ addressScan: { ...s.addressScan, owed: next } }));
   const release = () => {
@@ -309,12 +309,13 @@ async function whileOwed(run: (claim: { latest: () => boolean; release: () => vo
   say(owed);
   const failedBefore = failedReadsSeen;
   try {
-    await run({ latest: () => latestClaim === owed, release });
+    const out = await run({ latest: () => latestClaim === owed, release });
     // The server went and came back while it ran: one that ended short is run again now, not a
     // poll later, under a claim of its own.
     if (latestClaim === owed && failedReadsSeen !== failedBefore && !useLiveStore.getState().offline) {
       await scanStillOwed(true, await readIsPart(), useLiveStore.getState);
     }
+    return out;
   } finally {
     release();
   }
@@ -325,6 +326,13 @@ async function whileOwed(run: (claim: { latest: () => boolean; release: () => vo
  *  scan that ends while it is on its way has not made it whole. A check that fails says part too.
  *  `?.`: a stand-in for the service may have none to ask. */
 const readIsPart = (): Promise<boolean> => Promise.resolve(svc.scanOwed?.()).then(Boolean, () => true);
+
+/** The scan state with what a read or a look found out: a part of the wallet, or all of it. A read
+ *  that was out while a look ended whole with nothing new found is all of it, whatever it was asked. */
+function asPart(scan: AddressScanState, part: boolean): AddressScanState {
+  const marked = part && !(scan.result?.complete && !scan.result.found);
+  return !!scan.part === marked ? scan : { ...scan, part: marked };
+}
 
 /** An open's first read, then the scan an unlock runs by itself: every time where the
  *  reward key moves, and once on a wallet that is owed it and has not had it whole
@@ -1499,6 +1507,9 @@ export interface AddressScanState {
    *  it found is read: the balance may be a part of the whole, so the header says Syncing. The
    *  value tells one claim from another (whileOwed); a wallet owed nothing drops it at once. */
   owed?: object;
+  /** What was read of the open wallet is only a part, its look for more addresses not ended whole
+   *  (scanOwed): set with each balance read and at each look's end. Home says so by the amount. */
+  part?: boolean;
 }
 
 /** Default EVRMORE block-explorer URL template. `{txid}` is replaced with the
@@ -3778,7 +3789,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (get().addressScan.scanning) {
       return { ok: false, error: 'A scan is already running.' };
     }
-    set({ addressScan: { scanning: true, scanned: 0, result: null, error: null, owed: get().addressScan.owed } });
+    const { owed, part } = get().addressScan;
+    // Of a wallet read in part, whoever asks: claimed as an open's look is, so Home says Syncing
+    // while it runs and until what it found is read.
+    if (part && !owed) return whileOwed(() => get().scanForUsedAddresses(opts));
+    set({ addressScan: { scanning: true, scanned: 0, result: null, error: null, owed, part } });
     const run = {};
     addressScanRun = run;
     // This scan may end on a locked screen or on another wallet's: neither is told.
@@ -3805,7 +3820,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         Math.max(0, res.addressCountAfter - res.addressCountBefore) +
         Math.max(0, res.changeCountAfter - res.changeCountBefore) +
         Math.max(0, res.legacyCountAfter - res.legacyCountBefore);
-      tell((s) => ({
+      const stillOwed = await readIsPart();
+      // What it found is not read yet: the part on screen stays one until that read lands.
+      tell((s) => asPart({
         ...s,
         scanning: false,
         scanned: res.scanned,
@@ -3818,7 +3835,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           accountsAdded: res.accountsAdded,
         },
         error: null,
-      }));
+      }, found > 0 ? !!s.part || stillOwed : stillOwed));
       // Before the refresh: a Zcash one reads its watch list from the wallets.
       if (res.accountsAdded > 0 || (found > 0 && activeFamily() === 'zcash')) await get().loadWallets();
       // Left while the servers were asked: what is on screen by now is not this scan's to read.
@@ -5174,6 +5191,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
           loadingRefresh: false,
           offline: false,
           assets: result.assets,
+          addressScan: asPart(s.addressScan, owes),
           network: {
             networkId: 'mainnet',
             state: 'connected',
@@ -5581,6 +5599,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         offline: !netOk || networkStatus.value.state === 'offline' || assets.status === 'rejected',
         network: netOk ? networkStatus.value : get().network,
         assets: nextAssets,
+        // Of the amount on screen: a read that is not put there says nothing of it.
+        ...(whole ? { addressScan: asPart(get().addressScan, owes) } : {}),
       });
       // Saved for the next cold open, exactly as on the EVM path above.
       if (whole && !owes) void saveBalanceCache(balanceCacheChain, address, nextAssets);

@@ -71,6 +71,7 @@ import { coherentUtxos } from '../../test/prevout';
 import { unreadAmount } from './firstLoad';
 import { LiveApp } from './LiveApp';
 import { resetMagicUsedLineForTests } from './MagicUsedLine';
+import { PartialBalanceNote } from './PartialBalanceNote';
 
 /** Phrases BIP39 publishes among its test vectors, never to be funded. */
 const WORDS =
@@ -560,5 +561,143 @@ describe('the header once no owed scan is running', () => {
     await scanIsHeld();
 
     await sees(synced('5XFER'));
+  }, 180_000);
+});
+
+/** The line under the amount, its button's words last; null where there is none. */
+const note = () => screen.queryByTestId('live-partial-balance')?.textContent ?? null;
+const NOTE = 'This may not be all of it. 1 address could not be checked.Look again';
+const NOTE_NO_COUNT = 'This may not be all of it.Look again';
+const lookAgain = () => fireEvent.click(screen.getByRole('button', { name: 'Look again' }));
+
+/** A moved wallet whose later address the server refuses through both looks: the open's and the poll's. */
+async function endsShortTwice() {
+  await fundBoth();
+  const later = scriptHashOf(await addressOf(1));
+  hoisted.broken.add(later);
+  const looks = vi.spyOn(liveService(), 'discoverUsedAddresses');
+  await moveAndOpen();
+  await sees(synced('1.01EVR'));
+  await state().refresh({ silent: true });
+  await vi.waitFor(
+    () => {
+      expect(looks).toHaveBeenCalledTimes(2);
+      expect(state().addressScan).toMatchObject({ scanning: false, owed: undefined });
+    },
+    { timeout: 30_000 },
+  );
+  await sees(synced('1.01EVR'));
+  return { later, looks };
+}
+
+describe('a balance that may be only a part, once the look for more addresses has ended short', () => {
+  it('says so by the amount, with the count, after both looks, and no third look runs by itself', async () => {
+    const { looks } = await endsShortTwice();
+    expect(note()).toBe(NOTE);
+
+    await state().refresh({ silent: true });
+    await settle();
+
+    expect(looks).toHaveBeenCalledTimes(2);
+    expect(note()).toBe(NOTE);
+  }, 180_000);
+
+  it('looks again on a tap: Syncing, no amount and no note until it is through, then the whole and no note', async () => {
+    const { later } = await endsShortTwice();
+    hoisted.broken.clear();
+    hoisted.held.add(later);
+    noted.length = 0;
+
+    lookAgain();
+    await scanIsHeld();
+    await sees(syncing(UNREAD));
+    expect(note()).toBeNull();
+
+    release();
+    await sees(synced('321.01EVR'));
+    await settle();
+    expect(note()).toBeNull();
+    expect(partial('1.01EVR')).toEqual([]);
+  }, 180_000);
+
+  it('shows no note beside Syncing', async () => {
+    await endsShortTwice();
+    const first = await addressOf(0);
+    hoisted.heldBalances.add(scriptHashOf(first));
+    const read = state().refresh();
+    await balanceIsAsked(first);
+    await sees(syncing('1.01EVR'));
+    expect(note()).toBeNull();
+
+    hoisted.heldBalances.clear();
+    answerBalances(first);
+    await read;
+    await sees(synced('1.01EVR'));
+    expect(note()).toBe(NOTE);
+  }, 180_000);
+
+  it('keeps a hidden amount hidden, the note still there', async () => {
+    await endsShortTwice();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide balances' }));
+    await vi.waitFor(() => expect(seen()).not.toContain('1.01'), { timeout: 30_000 });
+
+    expect(note()).toBe(NOTE);
+    expect(document.querySelector('.hero')?.textContent).not.toContain('1.01');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show balances' }));
+  }, 180_000);
+
+  it('gives no count after a look that threw, the note still there', async () => {
+    const { looks } = await endsShortTwice();
+    looks.mockRejectedValueOnce(new Error('no answer'));
+
+    lookAgain();
+    await vi.waitFor(() => expect(state().addressScan).toMatchObject({ error: 'no answer', owed: undefined }), { timeout: 30_000 });
+    await sees(synced('1.01EVR'));
+
+    expect(note()).toBe(NOTE_NO_COUNT);
+  }, 180_000);
+
+  it('gives no count on Zcash, whose look says only that a read failed', () => {
+    vi.spyOn(liveService(), 'activeWalletFamily').mockReturnValue('zcash');
+    const result = { found: 0, addressCount: 1, complete: false, failedReads: 1, watched: 0, accountsAdded: 0 };
+    useLiveStore.setState({ addressScan: { scanning: false, scanned: 0, result, error: null, part: true } });
+
+    render(<PartialBalanceNote shown />);
+
+    expect(note()).toBe(NOTE_NO_COUNT);
+  });
+
+  it('says nothing on a wallet owed no look, where a scan from Settings ends short', async () => {
+    await fundBoth();
+    await moveAndOpen();
+    await sees(synced('321.01EVR'));
+    hoisted.broken.add(scriptHashOf(await addressOf(10)));
+
+    // As Settings' button asks.
+    expect(await state().scanForUsedAddresses()).toMatchObject({ ok: true });
+    await settle();
+
+    expect(state().addressScan.result?.complete).toBe(false);
+    expect(note()).toBeNull();
+    expect(seen()).toBe(synced('321.01EVR'));
+  }, 180_000);
+
+  it('claims nothing for a scan from Settings of a wallet not marked: the amount stays, no Syncing', async () => {
+    await fundBoth();
+    await moveAndOpen();
+    await sees(synced('321.01EVR'));
+    await holdTheScan();
+    noted.length = 0;
+
+    const scan = state().scanForUsedAddresses();
+    await scanIsHeld();
+    await settle();
+    expect(state().addressScan.owed).toBeUndefined();
+    expect(seen()).toBe(synced('321.01EVR'));
+
+    release();
+    await scan;
+    expect(noted.filter((s) => s.includes('syncing'))).toEqual([]);
   }, 180_000);
 });

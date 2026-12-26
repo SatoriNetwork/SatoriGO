@@ -795,6 +795,9 @@ body {
 .text-faint { color: var(--text-faint); }
 /* The one line under money figures that rest on an old price (OldPriceNote). */
 .old-price-note { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 2px 0 6px; font-size: 11.5px; line-height: 14px; color: var(--warning); }
+/* The line under a balance that may be only a part (PartialBalanceNote). */
+.partial-note { display: flex; align-items: center; justify-content: center; gap: 8px; max-width: 340px; margin: 4px auto 6px; font-size: 11.5px; line-height: 15px; text-align: left; color: var(--warning); }
+.partial-note .btn { flex-shrink: 0; }
 .text-danger { color: var(--danger); }
 .text-success { color: var(--success); }
 
