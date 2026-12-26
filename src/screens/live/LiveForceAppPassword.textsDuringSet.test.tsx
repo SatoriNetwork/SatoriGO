@@ -266,8 +266,13 @@ describe('Set on the first screen', () => {
     expect(await listNow()).toEqual(moved);
   });
 
-  it.each(['one', 'two'] as const)('%s wallet(s), a lock while they move: the app lock stands, and nothing is opened', async (world) => {
-    const atPress = await offered(world);
+  // One wallet alone: the screen goes straight on to the hand-over. With two it hands over at Continue only, and
+  // Continue goes with the screen.
+  it('one wallet, a lock while it moves: the app lock stands, and the hand-over opens nothing', async () => {
+    const atPress = await offered('one');
+    const finish = store().finishForcedAppPassword;
+    let handOver: Promise<void> | undefined;
+    useLiveStore.setState({ finishForcedAppPassword: () => (handOver = finish()) });
     const real = liveService().migratePasswordlessWallets.bind(liveService());
     vi.spyOn(liveService(), 'migratePasswordlessWallets').mockImplementationOnce(async () => {
       const moved = await real();
@@ -276,7 +281,9 @@ describe('Set on the first screen', () => {
     });
     pressSet();
     await screen.findByTestId('live-app-lock', undefined, { timeout: 20_000 });
-    await after();
+    // To the end of the hand-over: one that opens anything derives a key first, and says so only then.
+    await waitFor(() => expect(handOver).toBeDefined(), { timeout: 20_000 });
+    await act(() => handOver!);
     expect(offers()).toEqual([atPress]);
     noneFalse();
     expect(store().phase).toBe('app-locked');

@@ -7760,6 +7760,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // it before then, but "the screen never does that" is a convention and this
     // is a gate, so it is asked of the SERVICE (is there a record on disk?)
     // rather than of a flag this page set.
+    // It hands over from the offer or its end page alone. In any other phase, a lock's screen above all, it does
+    // nothing: what opens the wallet below would take that lock for none.
+    if (get().phase !== 'force-app-password') return;
     const generation = lockGeneration;
     // A lock during the wait: its screen stands. The handover below would take it for none.
     if (!(await svc.hasAppPassword()) || lockGeneration !== generation) return;

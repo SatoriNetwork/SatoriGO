@@ -116,8 +116,7 @@ export function LiveForceAppPassword() {
     // ONE wallet, all of it moved, nothing left to explain: go straight in.
     // Anything else and the user is owed the state they are now in.
     if (counted.length <= 1 && ownPassword.length === 0 && result.kept.length === 0) {
-      // Not after a lock meanwhile: its screen stands, and the handover would leave it for the wallet's.
-      if (useLiveStore.getState().phase === 'force-app-password') await handOver();
+      await handOver();
       // Still here, the handover was refused: the password is set, and the end page says so.
       if (useLiveStore.getState().phase !== 'force-app-password') return;
     }

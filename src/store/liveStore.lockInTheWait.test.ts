@@ -421,6 +421,7 @@ describe("a lock that comes in the store's own waits wins", () => {
   it("while the forced app password's screen asks whether one is set", async () => {
     await open('app');
     await store().loadWallets();
+    useLiveStore.setState({ phase: 'force-app-password' });
     expect(await lockedAt(liveService(), 'hasAppPassword', () => store().finishForcedAppPassword())).toEqual({ ...shut, answer: undefined, phase: 'app-locked' });
   });
 
