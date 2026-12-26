@@ -26,12 +26,12 @@ const site = () => ({
   status: vi.fn(async (): Promise<Record<string, unknown>> => ({ screen: 'home', daily })),
 });
 
-/** A page with the script put into it. */
-function load({ port = true, framed = false } = {}) {
+/** A page with the script put into it. Its waits end at once, unless `timer` holds them. */
+function load({ port = true, framed = false, timer = (fn: () => void) => void setTimeout(fn, 0) } = {}) {
   const sent: unknown[] = [];
   const page: Page = port ? { satoriGoJobPort: { postMessage: (text) => void sent.push(JSON.parse(text)) } } : {};
   page.top = framed ? {} : page;
-  new Function('window', 'setTimeout', source())(page, (fn: () => void) => setTimeout(fn, 0));
+  new Function('window', 'setTimeout', source())(page, timer);
   return { page, sent };
 }
 
@@ -130,6 +130,29 @@ describe('asked what stands on a page just set up', () => {
     page.satori = satori;
     await page.satoriGoAsk!(false);
     expect(sent).toEqual([{ next: NEXT }]);
+  });
+
+  // The wait is minutes long: a job that comes due meanwhile must not be left with the read's answer for its own.
+  it('holds no run asked meanwhile: that starts at once and has its own answer, and the read still has its own', async () => {
+    const waits: (() => void)[] = [];
+    const { page, sent } = load({ timer: (fn) => void waits.push(fn) });
+    const satori = site();
+    let stands: Record<string, unknown> = none;
+    satori.status.mockImplementation(async () => stands);
+    page.satori = satori;
+    const read = page.satoriGoAsk!(false);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(waits).toHaveLength(1);
+
+    void page.satoriGoAsk!(true);
+    await new Promise((r) => setTimeout(r, 5));
+    expect(satori.runDaily).toHaveBeenCalledTimes(1);
+    expect(sent).toEqual([{ ran: true, left: 1, wallets: 1, next: null }]);
+
+    stands = saved;
+    waits[0]();
+    await read;
+    expect(sent.slice(1)).toEqual([{ next: NEXT }]);
   });
 
   it('gives the wait up where no prediction is sent, and says there is no next start', async () => {
