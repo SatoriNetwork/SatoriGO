@@ -37,6 +37,10 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('../services/chain/liveWallet', () => {
   class BroadcastGatedError extends Error {}
   class LiveWalletService {
+    private locks = 0;
+    lockCount() {
+      return this.locks;
+    }
     activeWalletFamily() {
       return hoisted.family() ?? 'utxo';
     }
@@ -86,7 +90,9 @@ vi.mock('../services/chain/liveWallet', () => {
       return hoisted.create(...args);
     }
     lock() {}
-    lockApp() {}
+    lockApp() {
+      this.locks++;
+    }
     async switchWallet() {}
     // As the real one: the wallet it added is the one in use by the time it answers.
     async addZcashAccount() {

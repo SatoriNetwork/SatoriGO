@@ -44,6 +44,10 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('../services/chain/liveWallet', () => {
   class BroadcastGatedError extends Error {}
   class LiveWalletService {
+    private locks = 0;
+    lockCount() {
+      return this.locks;
+    }
     private unlocked = false;
     async needsWiderScan() {
       return false;
@@ -94,6 +98,7 @@ vi.mock('../services/chain/liveWallet', () => {
       this.unlocked = false;
     }
     lockApp() {
+      this.locks++;
       hoisted.masterKeyHeld = false;
       this.lock();
     }

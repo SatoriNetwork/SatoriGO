@@ -3095,6 +3095,12 @@ function leftByLock(get: LiveGet) {
   return { ok: false as const, error: '' };
 }
 
+/** A lock since `generation`, and the service holds what was opened after it: the page is that session's, and work
+ *  begun before the lock leaves it as it is. */
+function openedSinceLock(generation: number): boolean {
+  return lockGeneration !== generation && (svc.isUnlocked() || svc.appUnlocked());
+}
+
 /** A lock came before the words or the key typed into the add-wallet form were handed to the service: the form
  *  is gone, so the lock screen says they were not saved, while one stands (LiveImportMonero's sentence). Once the
  *  service has them they are saved, lock or not. */
@@ -3274,9 +3280,11 @@ async function passPhoneLockForNoPasswordWallets(): Promise<boolean> {
 }
 
 /** Where the app lands with no app password: that screen while it stands; else the wallet, opened with
- *  nothing typed (on Android after the phone's lock); else its lock screen. */
-async function landWithNoAppPassword(): Promise<void> {
-  if (await passwordOfferStands()) {
+ *  nothing typed (on Android after the phone's lock); else its lock screen. `generation` is that of the press. */
+async function landWithNoAppPassword(generation = lockGeneration): Promise<void> {
+  const offered = await passwordOfferStands();
+  if (openedSinceLock(generation)) return;
+  if (offered) {
     useLiveStore.setState({ phase: 'force-app-password' });
     return;
   }
@@ -3284,8 +3292,11 @@ async function landWithNoAppPassword(): Promise<void> {
   const active = wallets.find((w) => w.id === activeWalletId);
   // A tapped notice of a wallet with a password leads past this one: the phone's lock is not asked on the way.
   const to = active?.passwordless ? await noticeWallet() : undefined;
+  if (openedSinceLock(generation)) return;
   const past = wallets.some((w) => w.id === to && !w.passwordless);
-  if (!(active?.passwordless && !past && (await unlock('')))) useLiveStore.setState({ phase: 'locked' });
+  if (active?.passwordless && !past && (await unlock(''))) return;
+  // After a lock its screen stands.
+  if (lockGeneration === generation) useLiveStore.setState({ phase: 'locked' });
 }
 
 /** `error` where unlock() or unlockApp() was refused the password: both answer false for any other failure too. */
@@ -3388,6 +3399,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
   // --- init -----------------------------------------------------------------
   async init() {
     set({ phase: 'boot', error: null });
+    const generation = lockGeneration;
     // Kick a price fetch immediately (non-blocking) — prices are independent of the
     // wallet phase, so they can start loading before any unlock/refresh happens.
     void get().loadPrices();
@@ -3493,17 +3505,16 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // FALSE on every install that never set one, and then nothing below this
       // line differs from what it has always done.
       const appPasswordSet = await svc.hasAppPassword();
-      set({
-        appPasswordSet,
-        appUnlocked: svc.appUnlocked(),
-        recoveryCodeSet: appPasswordSet && (await svc.hasRecoveryCode()),
-      });
+      const recoveryCodeSet = appPasswordSet && (await svc.hasRecoveryCode());
+      // Asked after the last wait: a lock and an unlock may have come during it.
+      set({ appPasswordSet, appUnlocked: svc.appUnlocked(), recoveryCodeSet });
       // Does this device still have a wallet that opens with NO password, and no
       // app password to protect it with (the app-password design notes §12)? False
       // on every install that has neither, and then nothing below this line
       // differs from what it has always done.
       // The Android app: an offer, not made again once "Not now" was said (services/phoneLock.ts).
       const forceAppPassword = exists && (await passwordOfferStands());
+      if (openedSinceLock(generation)) return;
       if (!exists) {
         set({ phase: 'onboarding' });
       } else if (forceAppPassword) {
@@ -3542,7 +3553,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         await landWithNoAppPassword();
       }
     } catch (err) {
-      set({ phase: isAndroid ? 'unread' : 'onboarding', error: String(err) });
+      if (!openedSinceLock(generation)) set({ phase: isAndroid ? 'unread' : 'onboarding', error: String(err) });
     }
   },
 
@@ -3892,9 +3903,11 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         return false;
       }
       generation = lockGeneration;
+      const locks = svc.lockCount();
       const ok = await svc.unlock(password, opts);
-      // A lock since wins: the service kept nothing, and no password was refused.
-      if (lockGeneration !== generation) return false;
+      // A lock since wins, the store's or one the service made itself (a restore that replaces the wallets): the
+      // service kept nothing, and no password was refused.
+      if (lockGeneration !== generation || (!ok && svc.lockCount() !== locks)) return false;
       if (ok) {
         const address = svc.getAddress(0);
         set({
@@ -5003,8 +5016,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
     // Removing the ACTIVE wallet: the service promoted a new active one and
     // cleared the seed, so it is now locked and needs its own password. One
-    // open again by now was opened during the waits above, and keeps its page.
-    if (wasActive && !svc.isUnlocked()) {
+    // open again by now was opened during the waits above, and keeps its page. After a lock the app's lock screen
+    // stands.
+    if (wasActive && !svc.isUnlocked() && get().phase !== 'app-locked') {
       get().stopAutoRefresh();
       txSyncRun = null;
       set({
@@ -7826,7 +7840,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
    * password and there is no second route to invent.
    */
   async openWithWalletPassword() {
+    const generation = lockGeneration;
     if (get().wallets.length === 0) await get().loadWallets();
+    // A lock since the press: its screen stands, and no other wallet is picked. Asked again after the switch.
+    if (lockGeneration !== generation) return false;
     const wallets = get().wallets;
     const activeId = get().activeWalletId;
     const candidate =
@@ -7834,6 +7851,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     if (!candidate) return false;
     set({ error: null });
     if (candidate.id !== activeId) await get().switchWallet(candidate.id);
+    if (lockGeneration !== generation) return false;
     // switchWallet auto-opens a passwordless wallet, which lands on 'ready';
     // only a wallet that still needs a password goes to its lock screen.
     if (get().phase !== 'ready') set({ phase: 'locked' });
@@ -7889,8 +7907,9 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
   async declineAppPassword() {
     if (!opensByPhoneLock) return;
+    const generation = lockGeneration;
     await declineOffer();
-    await landWithNoAppPassword();
+    await landWithNoAppPassword(generation);
   },
 
   async unlockApp(password: string) {
@@ -7898,8 +7917,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const unlockEnds = unlockBegins();
     const generation = lockGeneration;
     try {
+      const locks = svc.lockCount();
       const ok = await svc.unlockApp(password);
-      if (lockGeneration !== generation) return false;
+      // As in unlock().
+      if (lockGeneration !== generation || (!ok && svc.lockCount() !== locks)) return false;
       if (!ok) {
         set({ error: WRONG_PASSWORD });
         return false;
@@ -7953,7 +7974,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     set({ appPasswordSet: true, appUnlocked: svc.appUnlocked() });
     // A lock since the press, with nothing unlocked since: the lock screen is the app's now that its password is
     // written.
-    if (lockGeneration !== generation && get().phase === 'locked' && !svc.isUnlocked()) set({ phase: 'app-locked' });
+    if (lockGeneration !== generation && !openedSinceLock(generation) && get().phase === 'locked') set({ phase: 'app-locked' });
     // The session now holds the master key (svc.setAppPassword keeps it), which is
     // what lets the wallets with no password move with nothing else typed.
     let moved: typeof none | null = null;
@@ -8157,7 +8178,15 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // the UI follows it to the lock screen instead of sitting on a wallet it
       // can no longer read. Opened with the file's own key, it goes where a
       // right app password goes from the lock screen.
-      if (mode === 'replace' && svc.appUnlocked()) {
+      if (mode === 'replace' && lockGeneration !== generation) {
+        // A lock since the press. What was opened before the write is gone with the service's own lock; what was
+        // opened after it is of the new record. With nothing open, the lock screen that record asks for: no lock()
+        // from a lock screen, so a password being typed there goes through.
+        if (!openedSinceLock(generation)) {
+          if (get().phase !== 'locked' && get().phase !== 'app-locked') get().lock();
+          set({ phase: appPasswordSet ? 'app-locked' : 'locked' });
+        }
+      } else if (mode === 'replace' && svc.appUnlocked()) {
         // No lock() on the way, so nothing of the wallet that was open is dropped unless here.
         get().leaveWallet();
         await get().openActiveWalletAfterAppUnlock();

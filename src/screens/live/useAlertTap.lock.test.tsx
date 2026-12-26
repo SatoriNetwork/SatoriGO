@@ -22,6 +22,10 @@ const h = vi.hoisted(() => ({
 vi.mock('../../services/chain/liveWallet', () => {
   class BroadcastGatedError extends Error {}
   class LiveWalletService {
+    private locks = 0;
+    lockCount() {
+      return this.locks;
+    }
     private active = () => h.wallets.find((w) => w.id === h.activeId);
     async exists() {
       return true;
@@ -96,6 +100,7 @@ vi.mock('../../services/chain/liveWallet', () => {
       h.open = false;
     }
     lockApp() {
+      this.locks++;
       h.keyHeld = false;
       h.open = false;
     }

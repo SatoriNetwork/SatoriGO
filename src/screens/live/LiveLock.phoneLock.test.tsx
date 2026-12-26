@@ -22,6 +22,10 @@ vi.mock('../../services/chain/liveWallet', () => {
   const ADDRESS = 'EXfUwzGUCJp3AjmxqRVKV8DnpJhTGiuGqU';
   class BroadcastGatedError extends Error {}
   class LiveWalletService {
+    private locks = 0;
+    lockCount() {
+      return this.locks;
+    }
     async needsWiderScan() {
       return false;
     }
@@ -53,7 +57,9 @@ vi.mock('../../services/chain/liveWallet', () => {
       return false;
     }
     lock() {}
-    lockApp() {}
+    lockApp() {
+      this.locks++;
+    }
     async unlock() {
       hoisted.opened++;
       return true;

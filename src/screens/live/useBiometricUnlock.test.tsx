@@ -42,6 +42,10 @@ vi.mock('#platform-native', async (original) => ({
 vi.mock('../../services/chain/liveWallet', () => {
   class BroadcastGatedError extends Error {}
   class LiveWalletService {
+    private locks = 0;
+    lockCount() {
+      return this.locks;
+    }
     activeWalletFamily() {
       return 'utxo';
     }
@@ -70,7 +74,9 @@ vi.mock('../../services/chain/liveWallet', () => {
     appUnlocked() {
       return false;
     }
-    lockApp() {}
+    lockApp() {
+      this.locks++;
+    }
     unlock() {
       phone.asked++;
       return phone.unlock();

@@ -1327,6 +1327,11 @@ export class LiveWalletService implements WalletEngine {
    *  count before its first await and asks it in the same breath as it takes, with no await between. */
   private locks = 0;
 
+  /** `locks`, for the page: an unlock refused while it moved was not judged. */
+  lockCount(): number {
+    return this.locks;
+  }
+
   /** HARD SAFETY GATE. Must be set true by an explicit user action before any
    *  real broadcast. Defaults false; building/signing for review is always ok. */
   allowBroadcast = false;
