@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
-import { LiveNav, NavProvider, type HomeTab } from '../live/LiveNav';
+import { LiveNav, NavProvider, type HomeTab, type NavSection } from '../live/LiveNav';
 import { SatoriSite, satoriSiteTab } from './SatoriSite';
 
 // A shell with the site's view, as the Android app is: the tests' own platform has none.
@@ -193,10 +193,10 @@ describe('one bar', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  const wallet = (on: HomeTab) => (
-    <NavProvider value={{ tab: on, section: 'home', openTab, openSettings: vi.fn() }}>
+  const wallet = (on: HomeTab, section: NavSection = 'home') => (
+    <NavProvider value={{ tab: on, section, openTab, openSettings: vi.fn() }}>
       <div className="app-frame">
-        <div>{on === 'network' && <SatoriSite page={page} />}</div>
+        <div>{on === 'network' && section === 'home' && <SatoriSite page={page} />}</div>
         <LiveNav />
       </div>
     </NavProvider>
@@ -242,6 +242,20 @@ describe('one bar', () => {
     expect(appBar()).toBeNull();
     // Put with the whole room from the first: never above a bar that is not there.
     expect(page.show.mock.calls.map(([at]) => at.bottom)).toEqual([SAFE]);
+    stands('shown', false);
+  });
+
+  it('keeps the app’s bar on a screen that is not Home, though Home would show the Satori tab', () => {
+    const view = render(wallet('network'));
+    stands('shown', true);
+
+    // Settings, or a screen a notice opens: the Home tab behind it is still the Satori one.
+    view.rerender(wallet('network', 'settings'));
+    expect(appBar()).not.toBeNull();
+    view.rerender(wallet('network', 'other'));
+    expect(appBar()).not.toBeNull();
+
+    view.rerender(wallet('network'));
     stands('shown', false);
   });
 

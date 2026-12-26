@@ -180,6 +180,10 @@ class SatoriPageRulesTest {
         assertTrue(anew.hearsBar(true).after(Event.COMMITTED).after(Event.ARRIVED).ownBar)
         // A load that ends with the old page still there shows it as it was.
         assertTrue(anew.after(Event.ARRIVED).ownBar)
+        // A new page says first that it draws none (before its Home), and then that it does: both are heard.
+        val none = anew.hearsBar(false).after(Event.COMMITTED).after(Event.ARRIVED)
+        assertFalse(none.ownBar)
+        assertTrue(none.hearsBar(true).ownBar)
     }
 
     @Test

@@ -122,6 +122,12 @@ states listed there).
   the view gives the site), which counts only while that view is on the screen and is forgotten
   when a new page takes the screen: a load that leaves the old page there leaves what it said.
   `MainActivity` sets the one flag for these and for Recents by one rule (`SecureWindow`).
+- The Satori tab has one bar at a time. The app puts `window.satoriAppBar` in the site's page at its
+  start, and only then does the site's bar get a Wallet button; the page says over the same object
+  `bar:on` or `bar:off` for its own bar (which at its first look, then at each change) and
+  `bar:wallet` for that button, which opens the Wallet tab. The app's bottom bar stands aside only
+  on the Satori tab, and only while the page that said `bar:on` is shown: with a page that says
+  nothing, one still loading or one that failed, and on every other screen, it stays.
 - While one of the app's own such screens is up, the keyboard is asked to learn nothing typed in any
   box of that screen, and to show no suggestions over a box that asks for none itself
   (`autocomplete="off"`: the phrase, key and code boxes, not a wallet's name), which is then told it
