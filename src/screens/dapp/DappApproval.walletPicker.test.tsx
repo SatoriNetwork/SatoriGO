@@ -359,6 +359,16 @@ describe('hosted in a wallet page that lends its own unlocked service', () => {
     expect(sent[0]).toMatchObject({ result: { address: EVR_1, signature: 'sig-from-the-unlocked-wallet' } });
   });
 
+  // The Satori tab's sheet shares this frame and may end above the app's bar. No view stands over this one:
+  // a strip left at its foot would leave the wallet's page in reach under an approval.
+  it('covers the window to its lower edge', async () => {
+    pendingRequest = { ...connectRequest(), method: 'signMessage', params: { message: 'login' }, walletId: 'w-1' };
+    walletsRecord = { activeId: 'w-1', wallets: [entry()] };
+    render(<DappApproval requestId="req-1" hosted session={session()} onDone={() => {}} />);
+    await waitFor(() => expect(screen.getByTestId('dapp-approve')).toBeTruthy());
+    expect(screen.getByTestId('dapp-host-overlay').style.bottom).toBe('0px');
+  });
+
   it('LOCKED: shows the waiting strip over the lock screen, and the approval once unlocked', async () => {
     pendingRequest = { ...connectRequest(), method: 'signMessage', params: { message: 'login' }, walletId: 'w-1' };
     walletsRecord = { activeId: 'w-1', wallets: [entry()] };
