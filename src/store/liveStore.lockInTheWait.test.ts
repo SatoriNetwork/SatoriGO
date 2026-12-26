@@ -1041,7 +1041,7 @@ describe('after a lock, the old work says nothing on the lock screen, or over a 
 });
 
 /** Two wallets with no password, moved by the Set one after the other: a lock at each derivation and each write. */
-describe('a lock that comes while the Set moves the wallets with no password', () => {
+describe('a lock that comes while the Set moves the wallets with no password', { timeout: 120_000 }, () => {
   const pages = [
     ["Settings", async () => void useLiveStore.setState({ phase: 'ready' })],
     ["the app's offer", async () => void useLiveStore.setState({ phase: 'force-app-password' })],
@@ -1079,7 +1079,7 @@ describe('a lock that comes while the Set moves the wallets with no password', (
       await everyWalletOpens();
     }
     expect(at).toBeGreaterThan(2);
-  }, 120_000);
+  });
 
   it.each(pages)('at any write, from %s', async (_page, show) => {
     let at = 0;
@@ -1099,5 +1099,5 @@ describe('a lock that comes while the Set moves the wallets with no password', (
       await everyWalletOpens();
     }
     expect(at).toBeGreaterThan(2);
-  }, 120_000);
+  });
 });

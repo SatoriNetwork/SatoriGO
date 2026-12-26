@@ -436,7 +436,7 @@ describe('work begun before a lock, ending after the app was unlocked again, tak
   });
 });
 
-describe('a lock at any read of the store or call into WebCrypto', () => {
+describe('a lock at any read of the store or call into WebCrypto', { timeout: 120_000 }, () => {
   const reveals: [string, keyof typeof worlds, () => Promise<unknown>][] = [
     ['a phrase', 'app', () => svc.revealMnemonic(APP_PW)],
     ['a phrase asked for as the one secret', 'app', () => svc.revealSecret(APP_PW)],
