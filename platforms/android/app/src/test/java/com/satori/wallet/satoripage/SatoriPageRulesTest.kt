@@ -269,6 +269,26 @@ class SatoriPageRulesTest {
     }
 
     @Test
+    fun aBarsWordToAViewNotSeenAsksNothingAndItIsAskedOnceWhenSeen() {
+        val shown = Sight(tab = true, load = Load.SHOWN)
+        // Each way of not being seen, with nothing waited for yet.
+        val unseen = listOf(
+            shown.copy(load = Load.LOADING),
+            shown.copy(covered = true),
+            shown.copy(tab = false),
+            shown.copy(front = false),
+        )
+        // Asked now, it may answer with nothing drawn, and go down with no bar at its foot once seen.
+        assertEquals(emptyList<Sight>(), unseen.filter { it.hearsBar(true).asksAnew(it) })
+        for (was in unseen) {
+            val said = was.hearsBar(true)
+            val seen = said.copy(tab = true, front = true, covered = false, load = Load.SHOWN)
+            assertTrue(seen.asksAnew(said))
+            assertFalse(seen.asksAnew(seen))
+        }
+    }
+
+    @Test
     fun theWebViewRunsOnUnderItsHolderByWhatTheHolderEndsAboveThePhonesRoomAndNotUnderTheKeys() {
         // The holder's end less what runs on under it is the phone's own room, with the app's bar or without.
         assertEquals(62, SatoriPageRules.under(floor = 122, edge = 60, keys = false))
