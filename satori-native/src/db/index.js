@@ -1,7 +1,7 @@
 // The database: SQLite, one connection (driver.js), calls run one at a time in order.
 // Times are unix seconds (docs/design/central.md).
 //
-//   const db = await openDb(conn, close?)    // runs migrations
+//   const db = await openDb(conn)            // runs migrations
 //   await db.get(key) / db.set(key, value)   // meta, JSON values
 //   await db.addObservations(rows) → uuids with a new row / db.history(uuid) → [{ts, value}]
 //   await db.centralHistories() → Map(uuid → [{ts, value}]) / db.histories(uuids) / db.specs() / db.saveSpecs(map, at)
@@ -36,10 +36,20 @@ export const HISTORY_STALE_S = 3600;
 const int = (x) => (x == null ? null : Math.round(x));
 /** `?, ?, …`: n parameters. */
 const marks = (n) => Array(n).fill('?').join(', ');
-/** Rows of equal length as `(?, ?), (?, ?), …`, their values in one list: `values(part).sql`, `.params`. */
-const values = (part) => ({ sql: part.map((r) => `(${marks(r.length)})`).join(', '), params: part.flat() });
 const ROWS = 1000; // rows per statement at most (SQLite takes 32,766 parameters in one)
 const parts = (list) => Array.from({ length: Math.ceil(list.length / ROWS) }, (_, i) => list.slice(i * ROWS, (i + 1) * ROWS));
+/**
+ * `call` (a transaction's rows or changed) with `sql(values)`, `values` being `(?, ?), …`, for ROWS of `list`'s rows (of
+ * equal length) at a time; `after`: parameters that follow them. → what each statement answered
+ */
+async function inValues(call, list, sql, ...after) {
+  const out = [];
+  for (const part of parts(list)) {
+    out.push(await call(sql(part.map((r) => `(${marks(r.length)})`).join(', ')), ...part.flat(), ...after));
+  }
+  return out;
+}
+const sum = (counts) => counts.reduce((a, b) => a + b, 0);
 /** A relay stream's row, its booleans (SQLite keeps 1 and 0) as booleans. */
 const flags = (r) => ({ ...r, active: r.active === 1, predict: r.predict === 1 });
 
@@ -69,7 +79,6 @@ async function migrate(conn) {
       const meta = {
         get: (key) => metaOf(key, tx),
         set: (key, value) => tx.run('INSERT OR REPLACE INTO meta VALUES (?, ?)', [key, JSON.stringify(value)]),
-        remove: (...keys) => tx.run(`DELETE FROM meta WHERE key IN (${marks(keys.length)})`, keys),
       };
       await (typeof step === 'function' ? step(meta) : tx.run(step));
       await tx.run(`INSERT OR REPLACE INTO meta VALUES ('schema_version', '${version + 1}')`);
@@ -81,7 +90,7 @@ async function migrate(conn) {
   return version;
 }
 
-export async function openDb(conn, closeDb = async () => conn.close()) {
+export async function openDb(conn) {
   const version = await migrate(conn);
   // no migration: nothing is read by it that a build without it would miss, and the site's numbers stay the site's
   await conn.run('CREATE INDEX IF NOT EXISTS predictions_stream ON predictions (stream_uuid)');
@@ -147,7 +156,7 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
       FROM streams s
       LEFT JOIN model_specs m ON m.target_uuid = s.uuid
       LEFT JOIN observations o ON o.stream_uuid = s.uuid
-        AND o.ts = (SELECT max(ts) FROM observations x WHERE x.stream_uuid = s.uuid)
+        AND o.ts = ${NEWEST}
       LEFT JOIN predictions p ON p.id = (SELECT max(id) FROM predictions x WHERE x.stream_uuid = s.uuid)
       ORDER BY s.name, s.uuid`)),
 
@@ -171,17 +180,10 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
       if (!list.length) return [];
       const streams = [...new Map(list.map((o) => [o.stream_uuid, o])).values()];
       const added = await transaction(async (tx) => {
-        for (const part of parts(streams)) {
-          const v = values(part.map((o) => [o.stream_uuid, o.name, o.meta]));
-          await tx.changed(`INSERT INTO streams (uuid, name, meta) VALUES ${v.sql}
-            ON CONFLICT (uuid) DO UPDATE SET name = excluded.name, meta = excluded.meta`, ...v.params);
-        }
-        const out = [];
-        for (const part of parts(list)) {
-          const v = values(part.map((o) => [o.stream_uuid, int(o.ts), o.value]));
-          out.push(...await tx.rows(`INSERT INTO observations VALUES ${v.sql} ON CONFLICT DO NOTHING RETURNING stream_uuid`, ...v.params));
-        }
-        return out;
+        await inValues(tx.changed, streams.map((o) => [o.stream_uuid, o.name, o.meta]), (v) => `INSERT INTO streams (uuid, name, meta)
+          VALUES ${v} ON CONFLICT (uuid) DO UPDATE SET name = excluded.name, meta = excluded.meta`);
+        return (await inValues(tx.rows, list.map((o) => [o.stream_uuid, int(o.ts), o.value]),
+          (v) => `INSERT INTO observations VALUES ${v} ON CONFLICT DO NOTHING RETURNING stream_uuid`)).flat();
       });
       const fresh = new Set(added.map((r) => r.stream_uuid));
       return streams.map((o) => o.stream_uuid).filter((u) => fresh.has(u));
@@ -226,24 +228,18 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
     addHistories: inOrder(async (list, at) => {
       if (!list.length) return 0;
       return transaction(async (tx) => {
-        let added = 0;
-        for (const part of parts(list.flatMap((x) => x.rows.map((o) => [x.uuid, int(o.ts), o.value])))) {
-          const v = values(part);
-          // a count of the rows inserted, the ignored ones not counted
-          added += await tx.changed(`WITH x (u, t, v) AS (VALUES ${v.sql})
+        // a count of the rows inserted, the ignored ones not counted
+        const added = sum(await inValues(tx.changed, list.flatMap((x) => x.rows.map((o) => [x.uuid, int(o.ts), o.value])),
+          (v) => `WITH x (u, t, v) AS (VALUES ${v})
             INSERT INTO observations SELECT u, t, v FROM x
             WHERE t < (SELECT max(ts) FROM observations o WHERE o.stream_uuid = x.u)
-            ON CONFLICT DO NOTHING`, ...v.params);
-        }
+            ON CONFLICT DO NOTHING`));
         const newest = list.map((x) => [x.uuid, x.rows.length ? int(x.rows.reduce((m, o) => Math.max(m, o.ts), -Infinity)) : null]);
-        for (const part of parts(newest)) {
-          const v = values(part);
-          await tx.changed(`WITH f (u, newest) AS (VALUES ${v.sql})
-            UPDATE streams SET history_at = x.t FROM (SELECT u,
-                CASE WHEN stored IS NULL THEN ? WHEN newest < stored THEN newest ELSE stored END AS t
-              FROM (SELECT f.u, f.newest, (SELECT max(ts) FROM observations o WHERE o.stream_uuid = f.u) AS stored FROM f)) x
-            WHERE streams.uuid = x.u`, ...v.params, int(at));
-        }
+        await inValues(tx.changed, newest, (v) => `WITH f (u, newest) AS (VALUES ${v})
+          UPDATE streams SET history_at = x.t FROM (SELECT u,
+              CASE WHEN stored IS NULL THEN ? WHEN newest < stored THEN newest ELSE stored END AS t
+            FROM (SELECT f.u, f.newest, (SELECT max(ts) FROM observations o WHERE o.stream_uuid = f.u) AS stored FROM f)) x
+          WHERE streams.uuid = x.u`, int(at));
         return added;
       });
     }),
@@ -265,17 +261,14 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
      */
     saveSpecs: inOrder(async (specs, at) => {
       if (!specs.size) return;
-      await transaction(async (tx) => {
-        for (const part of parts([...specs])) {
-          const v = values(part.map(([u, r]) => [u, JSON.stringify(r.spec), r.score, int(r.generation), int(r.accepted), int(at),
-            r.persist, r.influence ? JSON.stringify(r.influence) : null, r.fit_key ?? null]));
-          await tx.changed(`INSERT INTO model_specs (target_uuid, spec, score, generation, accepted, updated_at, persist, influence, fit_key)
-              VALUES ${v.sql}
-            ON CONFLICT (target_uuid) DO UPDATE SET spec = excluded.spec, score = excluded.score, generation = excluded.generation,
-              accepted = excluded.accepted, updated_at = excluded.updated_at, persist = excluded.persist, influence = excluded.influence,
-              fit_key = excluded.fit_key`, ...v.params);
-        }
-      });
+      const list = [...specs].map(([u, r]) => [u, JSON.stringify(r.spec), r.score, int(r.generation), int(r.accepted), int(at),
+        r.persist, r.influence ? JSON.stringify(r.influence) : null, r.fit_key ?? null]);
+      await transaction((tx) => inValues(tx.changed, list,
+        (v) => `INSERT INTO model_specs (target_uuid, spec, score, generation, accepted, updated_at, persist, influence, fit_key)
+            VALUES ${v}
+          ON CONFLICT (target_uuid) DO UPDATE SET spec = excluded.spec, score = excluded.score, generation = excluded.generation,
+            accepted = excluded.accepted, updated_at = excluded.updated_at, persist = excluded.persist, influence = excluded.influence,
+            fit_key = excluded.fit_key`));
     }),
     /**
      * The training pass's scores ([{ uuid, spec (the stored text it fit), score, persist, influence, fit_key }]), one
@@ -284,17 +277,12 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
      */
     saveFits: inOrder(async (list, at) => {
       if (!list.length) return 0;
-      return transaction(async (tx) => {
-        let took = 0;
-        for (const part of parts(list)) {
-          const v = values(part.map((r) => [r.uuid, r.spec, r.score, r.persist, r.influence ? JSON.stringify(r.influence) : null,
-            r.fit_key, int(at)]));
-          took += await tx.changed(`WITH x (u, spec, score, persist, influence, fit_key, at) AS (VALUES ${v.sql})
-            UPDATE model_specs SET score = x.score, persist = x.persist, influence = x.influence, fit_key = x.fit_key, updated_at = x.at
-            FROM x WHERE model_specs.target_uuid = x.u AND model_specs.spec = x.spec`, ...v.params);
-        }
-        return took;
-      });
+      const fits = list.map((r) => [r.uuid, r.spec, r.score, r.persist, r.influence ? JSON.stringify(r.influence) : null,
+        r.fit_key, int(at)]);
+      return sum(await transaction((tx) => inValues(tx.changed, fits,
+        (v) => `WITH x (u, spec, score, persist, influence, fit_key, at) AS (VALUES ${v})
+          UPDATE model_specs SET score = x.score, persist = x.persist, influence = x.influence, fit_key = x.fit_key, updated_at = x.at
+          FROM x WHERE model_specs.target_uuid = x.u AND model_specs.spec = x.spec`)));
     }),
 
     /** A target's retrain (migration 13): the request, its progress, its result, as JSON on its spec's row (null clears it). → rows changed */
@@ -322,18 +310,12 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
       if (!list.length) return [];
       const marked = [...new Map(list.filter((p) => p.obs_ts != null).map((p) => [p.stream_uuid, int(p.obs_ts)]))]; // its last
       return transaction(async (tx) => {
-        const ids = [];
         // AUTOINCREMENT gives the ids in the list's order
-        for (const part of parts(list)) {
-          const v = values(part.map((p) => [p.stream_uuid, p.made_at, p.model, p.t1, p.t2, p.phi, p.weight, p.observed_at, p.hash]));
-          ids.push(...(await tx.rows(`INSERT INTO predictions (stream_uuid, made_at, model, t1, t2, phi, weight, observed_at, hash)
-            VALUES ${v.sql} RETURNING id`, ...v.params)).map((r) => r.id));
-        }
-        for (const part of parts(marked)) {
-          const v = values(part);
-          await tx.changed(`WITH x (u, t) AS (VALUES ${v.sql})
-            UPDATE streams SET predicted_ts = x.t FROM x WHERE streams.uuid = x.u`, ...v.params);
-        }
+        const rows = list.map((p) => [p.stream_uuid, p.made_at, p.model, p.t1, p.t2, p.phi, p.weight, p.observed_at, p.hash]);
+        const ids = (await inValues(tx.rows, rows, (v) => `INSERT INTO predictions
+          (stream_uuid, made_at, model, t1, t2, phi, weight, observed_at, hash) VALUES ${v} RETURNING id`)).flat().map((r) => r.id);
+        await inValues(tx.changed, marked, (v) => `WITH x (u, t) AS (VALUES ${v})
+          UPDATE streams SET predicted_ts = x.t FROM x WHERE streams.uuid = x.u`);
         return ids.sort((a, b) => a - b);
       });
     }),
@@ -465,16 +447,13 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
      */
     saveWatch: inOrder(async (list) => {
       if (!list.length) return;
-      await transaction(async (tx) => {
-        for (const part of parts(list)) {
-          const v = values(part.map((r) => [r.uuid, r.pubkey, r.stream_name, r.kind, r.source_uuid, r.name, int(r.cadence_seconds),
-            r.meta, int(r.seen_at), int(r.seen_at)]));
-          await tx.changed(`INSERT INTO watch_streams (uuid, pubkey, stream_name, kind, source_uuid, name, cadence_seconds, meta, seen_at, added_at)
-              VALUES ${v.sql}
-            ON CONFLICT (uuid) DO UPDATE SET kind = excluded.kind, source_uuid = excluded.source_uuid, name = excluded.name,
-              cadence_seconds = excluded.cadence_seconds, meta = excluded.meta, seen_at = excluded.seen_at`, ...v.params);
-        }
-      });
+      const watched = list.map((r) => [r.uuid, r.pubkey, r.stream_name, r.kind, r.source_uuid, r.name, int(r.cadence_seconds),
+        r.meta, int(r.seen_at), int(r.seen_at)]);
+      await transaction((tx) => inValues(tx.changed, watched,
+        (v) => `INSERT INTO watch_streams (uuid, pubkey, stream_name, kind, source_uuid, name, cadence_seconds, meta, seen_at, added_at)
+            VALUES ${v}
+          ON CONFLICT (uuid) DO UPDATE SET kind = excluded.kind, source_uuid = excluded.source_uuid, name = excluded.name,
+            cadence_seconds = excluded.cadence_seconds, meta = excluded.meta, seen_at = excluded.seen_at`));
     }),
     /** Every watched stream not in `uuids`, and its observations, in one commit. → how many streams went */
     retainWatch: inOrder((uuids) => transaction(async (tx) => {
@@ -547,8 +526,6 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
 
     /** Nothing to do: SQLite has a commit in the file when it returns. */
     checkpoint: inOrder(async () => {}),
-    close: inOrder(async () => {
-      await closeDb();
-    }),
+    close: inOrder(() => conn.close()),
   };
 }

@@ -14,8 +14,7 @@ const bound = (v) => {
 
 /** A database in memory, or in the file at `path`. `before`: called before each statement; what it throws is that statement's failure. */
 export function openNodeDb(path = ':memory:', { before } = {}) {
-  // as the phone's SQLite is built: no foreign key checks, "text" may stand for a string
-  const db = new DatabaseSync(path, { enableForeignKeyConstraints: false, enableDoubleQuotedStringLiterals: true });
+  const db = new DatabaseSync(path);
   return driver({
     exec: (sql, params) => {
       before?.();

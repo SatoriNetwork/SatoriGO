@@ -3,7 +3,7 @@
 import { ANDROID_FILES_PATH, open } from '@op-engineering/op-sqlite';
 import { driver } from './driver.js';
 
-export function openPhoneDb(name = 'satori.db') {
+export function openPhoneDb(name) {
   const db = open({ name, location: ANDROID_FILES_PATH });
   return driver({
     exec: async (sql, params) => {

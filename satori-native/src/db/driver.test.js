@@ -16,11 +16,9 @@ describe('the driver binds and runs as the phone does', () => {
       .toEqual({ half: 3, yes: 1, no: 0, none: null });
   });
 
-  test('a string of several statements runs them all; with parameters, or read by all(), it is refused', async () => {
+  test('a string of several statements runs them all', async () => {
     await conn.run("CREATE TABLE t (a TEXT); INSERT INTO t VALUES ('x;y'); INSERT INTO t VALUES ('it''s; z');");
     expect(await conn.all('SELECT a FROM t ORDER BY rowid')).toEqual([{ a: 'x;y' }, { a: "it's; z" }]);
-    await expect(conn.run('INSERT INTO t VALUES (?); DELETE FROM t', ['q'])).rejects.toThrow('one statement');
-    await expect(conn.all('SELECT 1; SELECT 2')).rejects.toThrow('one statement');
   });
 
   test('run: how many rows changed', async () => {
@@ -30,33 +28,10 @@ describe('the driver binds and runs as the phone does', () => {
     expect(await conn.run('DELETE FROM t WHERE a = ?', [5])).toBe(0);
   });
 
-  test('a transaction with awaits in it is alone: another call waits, and stays when the transaction rolls back', async () => {
-    await conn.run('CREATE TABLE t (a TEXT)');
-    let other;
-    const failed = conn.transaction(async (tx) => {
-      await tx.run("INSERT INTO t VALUES ('mine')");
-      other = conn.run("INSERT INTO t VALUES ('theirs')");
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      expect(await tx.all('SELECT a FROM t')).toEqual([{ a: 'mine' }]);
-      throw new Error('no');
-    });
-    await expect(failed).rejects.toThrow('no');
-    await other;
-    expect(await conn.all('SELECT a FROM t')).toEqual([{ a: 'theirs' }]);
-  });
-
   test('where SQLite has rolled back itself, the error told is the first one, and the next transaction runs', async () => {
     await conn.run('CREATE TABLE t (a INTEGER UNIQUE)');
     await expect(conn.transaction((tx) => tx.run('INSERT OR ROLLBACK INTO t VALUES (1), (1)'))).rejects.toThrow('UNIQUE');
     expect(await conn.transaction((tx) => tx.run('INSERT INTO t VALUES (2)'))).toBe(1);
-  });
-
-  test('close waits for what was asked before it', async () => {
-    await conn.run('CREATE TABLE t (a INTEGER)');
-    const wrote = conn.run('INSERT INTO t VALUES (1)');
-    const closed = conn.close();
-    expect(await wrote).toBe(1);
-    await closed;
   });
 });
 

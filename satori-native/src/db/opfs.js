@@ -1,8 +1,6 @@
-// The database's opener on the phone: SQLite, a file a wallet in the app's own files folder, never its cache. Android
-// carries none of it off the phone: op-sqlite puts it in the app's files/ folder, which the manifest's backup rules
-// (res/xml/data_extraction_rules.xml) leave out, as they do the vault. The names are the site's, whose files are the
-// browser's own: `opfs://<name>` is the file <name> here. Nothing here removes, renames or copies a file: one that will
-// not open stays, and app.js gives the account a new file name. Import './driver-app' without the extension.
+// The database's opener on the phone: a file a wallet (README.md, "Where the data lives"). Nothing here removes, renames
+// or copies one: one that will not open stays, and app.js gives the account a new file name. The names are the site's,
+// whose files are the browser's own: `opfs://<name>` is the file <name> here. Import './driver-app' without the extension.
 import { openPhoneDb } from './driver-app';
 import { openDb } from './index.js';
 

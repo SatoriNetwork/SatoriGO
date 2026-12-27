@@ -1,7 +1,7 @@
 // Ordered migrations. Never edit a shipped entry: append a new one. In SQLite's SQL, the tables STRICT (a column holds
 // only its type, as DuckDB's do); a boolean is an INTEGER, 1 or 0; a sequence is AUTOINCREMENT (an id is never reused).
 // meta.schema_version holds how many have run. An entry is SQL, or a function
-// given the meta rows ({ get, set, remove }) for what SQL can't do; each runs
+// given the meta rows ({ get, set }) for what SQL can't do; each runs
 // in its own transaction. Mark each new one in ADDITIVE when it is.
 /**
  * The migrations (by number, from 1) that only add what an older build can live without: a new table, or a nullable
