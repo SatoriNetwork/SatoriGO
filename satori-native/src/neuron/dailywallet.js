@@ -15,6 +15,7 @@ import { createActivity } from './activity.js';
 import { createNostr, networkStreams, contractCalls } from './nostr.js';
 import { TIMEOUT_MS } from '../nostr/relay.js';
 import { SKIP } from './skip.js';
+import { HISTORY_SPAN_S } from './history.js';
 
 const RELAY_WAIT_MS = 15_000; // how long a relay is waited for, by the clock, before the run goes on without one
 
@@ -76,10 +77,23 @@ async function contract({ db, base, since }) {
   return { state: 'not', why: r.skipped ?? r.error, retry: true };
 }
 
+/**
+ * A wallet's run leaves its observations within the history span: the relays' hourly pass (nostr.js prune), which trims
+ * them, never reaches a wallet not in use, and may be over before this run's poll. Never fails the run.
+ */
+async function trim(db) {
+  try {
+    await db.keepHistorySpan({ span: HISTORY_SPAN_S });
+  } catch (err) {
+    console.warn('[satori] daily run: trimming history', err);
+  }
+}
+
 /** The open wallet's run: the parts already running, never a second open of its file. */
 export async function runOpenWallet(step, since, { db, poller, pollNow, base, now = nowS }) {
   await step('offchain', () => service({ db, since, now, settle: poller.idle, poll: pollNow }));
   await step('game', () => contract({ db, base, since }));
+  await trim(db);
 }
 
 /**
@@ -152,6 +166,7 @@ export function createClosedWallets({ has, open, restKey, version, defaults, ws 
       } }) }));
     await Promise.all(logged);
     if (list.length) await publish({ db, session, central, list });
+    await trim(db);
     return true;
   }
 

@@ -13,6 +13,7 @@ import { connectedRecord } from '../keys/index.js';
 import { CentralError } from '../central/index.js';
 import { createClosedWallets, runOpenWallet, sendOwn, walletRunner } from './dailywallet.js';
 import { SERVICE_PAUSED } from './index.js';
+import { HISTORY_SPAN_S } from './history.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 }); // shared box; noble builds tables on first use
 
@@ -135,6 +136,34 @@ describe('a wallet not open in the page', () => {
         expect(await db.get('next_poll_at')).toBe(T + 11 * 3600);
       });
     }
+  });
+
+  /** Observations of the Service's one stream at these times, put in the wallet's file. */
+  const observed = (w, ...times) => use(w, (db) => db.addObservations(times.map((ts) => ({ stream_uuid: 'u-btc', name: 'bitcoin', meta: null, ts, value: 99 }))));
+  const times = (w) => use(w, async (db) => (await db.history('u-btc')).map((r) => r.ts));
+  const PAST = T - HISTORY_SPAN_S - 86_400; // a day older than the span keeps
+
+  test('its run ends with observations no older than the history span: no hourly pass ever reaches its file', async () => {
+    await observed(WALLETS[0], PAST, PAST + 3600, T - 7200);
+    await observed(WALLETS[1], PAST, T - 7200);
+    await use(WALLETS[1], (db) => db.set(SERVICE_PAUSED, true)); // nothing polled: trimmed all the same
+    const closed = closedWallets();
+    await run(closed, WALLETS[0]);
+    await run(closed, WALLETS[1]);
+    expect(await times(WALLETS[0])).toEqual([T - 7200, T - 100]); // T - 100: this run's poll
+    expect(await times(WALLETS[1])).toEqual([T - 7200]);
+    expect(opened).toEqual([]);
+  });
+
+  test("a trim that fails never fails the wallet's run", async () => {
+    const trim = vi.fn(async () => { throw new Error('the disk is full'); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const closed = closedWallets({ open: async (p) => ({ ...(await open(p)), keepHistorySpan: trim }) });
+    expect(await run(closed, WALLETS[0])).toEqual({ offchain: { state: 'sent', count: 1 }, game: { state: 'unstaked' } });
+    expect(trim).toHaveBeenCalledWith({ span: HISTORY_SPAN_S });
+    expect(warn).toHaveBeenCalledWith('[satori] daily run: trimming history', expect.any(Error));
+    expect(opened).toEqual([]);
+    warn.mockRestore();
   });
 
   test('never set up: no file is made, and a file with no keys is left alone', async () => {
@@ -268,13 +297,25 @@ describe('the open wallet', () => {
     return { calls, now, pollNow: async () => { calls.push('poll'); return result; },
       poller: { idle: async () => { calls.push('idle'); } },
       base: { play: async () => play, predict: async () => { calls.push('predict'); return { sent: { games: [1, 2], hash: '0x1' } }; } },
-      db: { get: async () => undefined, sentBetween: async (from) => { calls.push(`sent since ${from}`); return sent; } } };
+      db: { get: async () => undefined, sentBetween: async (from) => { calls.push(`sent since ${from}`); return sent; },
+        keepHistorySpan: async () => 0 } };
   };
   const answers = async (parts) => {
     const out = {};
     await runOpenWallet(async (name, fn) => { out[name] = await fn(); }, SINCE, parts);
     return out;
   };
+
+  test('the run ends with its observations no older than the history span, what its own poll stored counted', async () => {
+    const db = await open('opfs://open.db');
+    const observe = (...list) => db.addObservations(list.map((ts) => ({ stream_uuid: 'u-btc', name: 'bitcoin', meta: null, ts, value: 99 })));
+    const past = T - HISTORY_SPAN_S - 86_400;
+    await observe(past, past + 3600, T - 7200);
+    const a = app();
+    await answers({ ...a, db, pollNow: async () => { await observe(T - 100); return { poll: {}, submit: { successful: 1 } }; } });
+    expect((await db.history('u-btc')).map((r) => r.ts)).toEqual([T - 7200, T - 100]);
+    await db.close();
+  });
 
   test('a poll on its way ends first, then what it sent counts; else one poll now', async () => {
     const a = app({ sent: [1, 2, 3] });
@@ -320,7 +361,7 @@ describe("which way a wallet's run goes", () => {
     const calls = [];
     const closed = { run: async (w) => { calls.push(`closed ${w.file}`); return true; } };
     const parts = { poller: { idle: async () => {} }, pollNow: async () => ({ poll: {}, submit: { successful: 4 } }),
-      base: { play: async () => 'manual' }, db: { get: async () => undefined, sentBetween: async () => [] } };
+      base: { play: async () => 'manual' }, db: { get: async () => undefined, sentBetween: async () => [], keepHistorySpan: async () => 0 } };
     const runWallet = walletRunner({ closed, page: () => ({ path: `opfs://${WALLETS[0].file}`, screen, now, ...parts }) });
     const out = {};
     return { calls, out, run: (w) => runWallet(w, async (name, fn) => { out[name] = await fn(); }, SINCE) };
