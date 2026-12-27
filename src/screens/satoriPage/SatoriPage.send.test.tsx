@@ -285,8 +285,13 @@ describe('a transaction from the Satori tab', () => {
     await waitFor(() => expect(node.taken).toHaveLength(1));
   });
 
-  it('a send out while the screen leaves the tab: kept unshown, not asked anew, and back on it Confirm waits again', async () => {
-    render(<SatoriPageHost page={page.seam} session={session(true)} />);
+  type View = ReturnType<typeof render>;
+  const host = (unlocked: boolean) => <SatoriPageHost page={page.seam} session={session(unlocked)} />;
+  it.each<[string, (view: View, away: boolean) => void]>([
+    ['the screen leaves the tab', (_view, away) => tab.rerender(away ? <></> : <OnTheTab />)],
+    ['the wallet is locked', (view, away) => view.rerender(host(!away))],
+  ])('a send out while %s: kept unshown, not asked anew, and back Confirm waits again', async (_name, turns) => {
+    const view = render(host(true));
     await claims();
     await tap('dapp-approve');
     await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
@@ -295,12 +300,13 @@ describe('a transaction from the Satori tab', () => {
     await tap('dapp-confirm');
     await out.asked;
 
-    await act(async () => tab.rerender(<></>));
-    expect(screen.getByTestId('dapp-confirm').closest('[hidden]')).not.toBeNull();
+    await act(async () => turns(view, true));
+    // Reject is on Confirm's screen, and on the strip that waits for the unlock behind the lock.
+    expect(screen.getByTestId('dapp-reject').closest('[hidden]')).not.toBeNull();
 
     // The second's clock is the test's own from here: the send ends the moment they are back.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    await act(async () => tab.rerender(<OnTheTab />));
+    await act(async () => turns(view, false));
     expect(screen.getByTestId('dapp-confirm').closest('[hidden]')).toBeNull();
     out.release();
     const until = Date.now() + 5000;

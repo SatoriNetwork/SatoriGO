@@ -169,6 +169,8 @@ a job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
   by the same process as the site's and may wait its turn, and after a second where no draw is told.
   What the app asks over the tab ends above the app's bar until the shell, taking the view away for it,
   lifts that: the bar does not go from under a site's page that has none.
+  The view stays away for as long as such a request waits, on the tab or off it, so a return to the
+  tab or an unlock puts nothing of the site over what is asked.
 - While one of the app's own such screens is up, the keyboard is asked to learn nothing typed in any
   box of that screen, and to show no suggestions over a box that asks for none itself
   (`autocomplete="off"`: the phrase, key and code boxes, not a wallet's name), which is then told it

@@ -9,7 +9,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../services/storage';
-import type { NativeSatoriPage } from '../../platform/types';
+import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
+import { useLiveStore } from '../../store/liveStore';
 import type { DappHostSession } from '../dapp/DappApproval';
 import { NavProvider } from '../live/LiveNav';
 import SatoriPageHost from './SatoriPageHost';
@@ -57,6 +58,7 @@ function fakePage() {
   // uncovering asked while it is kept back is never answered, as one overtaken is not.
   let holding = false;
   const unsaid: (() => void)[] = [];
+  const stands = new Set<(load: SatoriPageLoad) => void>(); // the tab's screen listens too
   const seam: NativeSatoriPage = {
     onMessage(fn) {
       listener = fn;
@@ -75,7 +77,10 @@ function fakePage() {
     show: () => undefined,
     hide: () => undefined,
     reload: () => undefined,
-    onLoad: () => () => undefined,
+    onLoad: (fn) => {
+      stands.add(fn);
+      return () => void stands.delete(fn);
+    },
     onWallet: () => () => undefined,
   };
   return {
@@ -83,6 +88,7 @@ function fakePage() {
     heard,
     covered: () => covered.at(-1) === true,
     asks: () => covered.length,
+    closes: () => act(async () => stands.forEach((fn) => fn('closed'))),
     hold: () => void (holding = true),
     say: () => act(async () => unsaid.shift()?.()),
     says: (id: string, method: string, params?: unknown) =>
@@ -279,19 +285,20 @@ describe('the shell’s word of an asking since ended', () => {
   it.each([
     ['said, the sheet whole and its yes armed', true],
     ['still on its way', false],
-  ])('%s: back on the tab the sheet ends above the bar and its yes is dead until a word of its own', async (_name, said) => {
+  ])('%s: the next one’s sheet ends above the bar and its yes is dead until a word of its own', async (_name, said) => {
     page.hold();
-    const view = render(app());
+    render(app());
     await page.says('c', 'eth_requestAccounts');
     await drawn('dapp-approve');
     if (said) {
       await page.say();
       await armsInASecond();
     }
-    view.rerender(app({ onTab: false }));
-    if (!said) await page.say();
-    view.rerender(app());
+    await press('dapp-reject');
+    await answers(1);
+    await page.says('d', 'eth_requestAccounts');
     await drawn('dapp-approve');
+    if (!said) await page.say(); // the first one's word, late
     await pass(5000);
     expect(foot()).toBe(ABOVE_THE_BAR);
     expect(takesNoPress()).toBe(true);
@@ -387,7 +394,7 @@ describe('the page asks while the person is elsewhere in the app', () => {
     await page.says('c', 'eth_requestAccounts');
     await pass(5000);
     expect(overlay()).toBeNull();
-    expect(page.covered()).toBe(false);
+    expect(page.covered()).toBe(true);
     expect(page.heard).toEqual([{ id: 'p', result: [] }]);
 
     view.rerender(app());
@@ -406,9 +413,115 @@ describe('the page asks while the person is elsewhere in the app', () => {
     await drawn('dapp-approve');
     view.rerender(app({ onTab: false }));
     expect(overlay()).toBeNull();
-    expect(page.covered()).toBe(false);
+    expect(page.covered()).toBe(true);
     expect(page.heard).toEqual([]);
     view.rerender(app());
     await drawn('dapp-approve');
+  });
+});
+
+// The view does not wait for the person to come to what is asked: it is out of the way from the request to
+// its end, so a return to the tab or an unlock puts nothing of the site over the sheet.
+describe('the view is covered for as long as a request waits, wherever the person is', () => {
+  const LOCKED = { unlocked: false, onTab: false }; // the lock screen stands in the tab's place
+  const AWAY: [string, Now][] = [
+    ['off the tab', { onTab: false }],
+    ['behind the lock', LOCKED],
+  ];
+
+  it('is asked off the tab, behind the lock and on it, and to uncover only once none waits', async () => {
+    const view = render(app({ onTab: false }));
+    await page.says('c', 'eth_requestAccounts');
+    for (const now of [{ onTab: false }, LOCKED, {}, { onTab: false }, {}]) {
+      view.rerender(app(now));
+      expect([page.asks(), page.covered()]).toEqual([2, true]); // the host's first uncovering, then this
+    }
+    await drawn('dapp-reject');
+    await press('dapp-reject');
+    await answers(1);
+    expect([page.asks(), page.covered()]).toEqual([3, false]);
+  });
+
+  it.each(AWAY)('the word heard %s starts no second: back, it runs whole', async (_name, away) => {
+    page.hold();
+    const view = render(app(away));
+    await page.says('c', 'eth_requestAccounts');
+    await page.say();
+    await pass(5000);
+    view.rerender(app());
+    await drawn('dapp-approve');
+    expect(foot()).toBe('0px');
+    await armsInASecond();
+  });
+
+  it.each(AWAY)('a sheet up and then %s: still covered, and back it is whole at once and counts anew', async (_name, away) => {
+    page.hold();
+    const view = render(app());
+    await page.says('c', 'eth_requestAccounts');
+    await drawn('dapp-approve');
+    await page.say();
+    await armsInASecond();
+    view.rerender(app(away));
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+    expect(page.covered()).toBe(true);
+    view.rerender(app());
+    await drawn('dapp-approve');
+    expect(foot()).toBe('0px');
+    await armsInASecond();
+  });
+
+  it('for one made on the open tab, asks uncovered, covered at the request and uncovered at its end', async () => {
+    render(app());
+    expect([page.asks(), page.covered()]).toEqual([1, false]);
+    await page.says('c', 'eth_requestAccounts');
+    expect([page.asks(), page.covered()]).toEqual([2, true]);
+    await drawn('dapp-reject');
+    await press('dapp-reject');
+    await answers(1);
+    expect([page.asks(), page.covered()]).toEqual([3, false]);
+  });
+
+  type View = ReturnType<typeof render>;
+  it.each<[string, (view: View) => Promise<unknown>]>([
+    [
+      'Reject',
+      async () => {
+        await drawn('dapp-reject');
+        await press('dapp-reject');
+      },
+    ],
+    [
+      'the yes',
+      async () => {
+        await drawn('dapp-approve');
+        await pass(1000);
+        await press('dapp-approve');
+      },
+    ],
+    [
+      'the page closed for a day’s run',
+      async (view) => {
+        view.rerender(app({ onTab: false }));
+        await page.closes();
+      },
+    ],
+    [
+      'the app’s own disconnect',
+      async (view) => {
+        view.rerender(app({ onTab: false }));
+        await getStorage().set('dappEvmApprovedOrigins', []);
+        await act(async () => useLiveStore.setState({ connectedSites: [] }));
+      },
+    ],
+  ])('%s uncovers', async (_name, end) => {
+    await connected();
+    useLiveStore.setState({ connectedSites: [{ family: 'evm', origin: ORIGIN, walletId: 'w1' }] as never });
+    const view = render(app());
+    await page.says('s', 'personal_sign', [LINK, ADDR]);
+    expect(page.covered()).toBe(true);
+    await end(view);
+    const until = Date.now() + 10_000;
+    while (page.covered() && Date.now() < until) await turn();
+    expect(page.covered()).toBe(false);
   });
 });

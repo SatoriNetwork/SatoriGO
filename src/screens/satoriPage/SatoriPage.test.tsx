@@ -190,10 +190,10 @@ describe('the page itself', () => {
     expect(page.covered()).toBe(false);
   });
 
-  it('is not covered for a request that waits behind the lock', async () => {
+  it('is covered already for a request that waits behind the lock', async () => {
     show(false);
     await page.says('c', 'eth_requestAccounts');
-    expect(page.covered()).toBe(false);
+    expect(page.covered()).toBe(true);
   });
 });
 
