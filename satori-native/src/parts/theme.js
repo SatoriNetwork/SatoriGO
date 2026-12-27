@@ -1,7 +1,5 @@
-// Settings → Appearance: System (the default), Light or Dark, kept on this device (localStorage) and set on the app
-// (React Native's Appearance, through ./appearance), so that every useColorScheme() answers it.
-import { setColorScheme } from './appearance';
-
+// Settings → Appearance: System (the default), Light or Dark, kept on this device (localStorage). The section draws it
+// itself (style.js useColors, from state.theme): nothing is set on the app, whose other screens are the wallet's.
 export const THEMES = ['system', 'light', 'dark'];
 export const THEME_KEY = 'satori-theme';
 
@@ -23,18 +21,13 @@ export function themeOf(storage = local()) {
   }
 }
 
-/** The app's colours: the theme's, or the phone's own for System. Also said once at start, with themeOf(). */
-export function applyTheme(theme, appearance = { setColorScheme }) {
-  appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme);
-}
-
-/** Choose 'system', 'light' or 'dark': kept on this device (when storage allows) and applied. → the theme */
-export function setTheme(theme, { storage = local(), appearance } = {}) {
+/** Choose 'system', 'light' or 'dark': kept on this device when storage allows. → the theme, which the caller puts in
+ * state.theme (actions.setTheme) */
+export function setTheme(theme, { storage = local() } = {}) {
   if (!THEMES.includes(theme)) throw new Error("The theme is 'system', 'light' or 'dark'.");
   try {
     if (theme === 'system') storage?.removeItem(THEME_KEY);
     else storage?.setItem(THEME_KEY, theme);
-  } catch { /* not kept: storage blocked; applied for this run */ }
-  applyTheme(theme, appearance);
+  } catch { /* not kept: storage blocked; drawn for this run */ }
   return theme;
 }

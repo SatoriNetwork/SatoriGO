@@ -1,6 +1,9 @@
 // The look of the site (its style.css), for the screens: the colours, light and dark, the state tones and the sizes of its
 // phone width. rem there is 16 here.
+import { useSyncExternalStore } from 'react';
 import { useColorScheme } from 'react-native';
+import { subscribe } from './reactive.js';
+import { state } from './state.js';
 
 export const LIGHT = {
   bg: '#f6f7f9', card: '#ffffff', text: '#1c2430', muted: '#677282', line: '#e3e7ed', btnLine: '#9ea8b6',
@@ -20,8 +23,17 @@ export const DARK = {
   cellOff: '#363e4b', live: '#56634a', liveGlow: 'rgba(118, 138, 98, 0.30)', liveTint: 'rgba(118, 138, 98, 0.10)',
 };
 
-/** The colours of the theme in use: React Native's scheme (the phone's, or the one the app set). */
-export const useColors = () => (useColorScheme() === 'dark' ? DARK : LIGHT);
+const chosen = () => state.theme;
+
+/** Whether the section is dark: its own choice (state.theme), or the phone's for System. Drawn again when either changes. */
+export function useIsDark() {
+  const phone = useColorScheme();
+  const theme = useSyncExternalStore(subscribe, chosen); // not useAppState: every word would be drawn again at any change
+  return theme === 'system' ? phone === 'dark' : theme === 'dark';
+}
+
+/** The colours of the theme in use. */
+export const useColors = () => (useIsDark() ? DARK : LIGHT);
 
 /**
  * A health state's colours and icon (style.css [data-s], [data-tone]): `s` ok|idle|warn|bad, `tone`
