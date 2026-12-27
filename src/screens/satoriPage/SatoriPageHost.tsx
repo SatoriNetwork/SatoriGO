@@ -5,14 +5,19 @@
 // Locked, or with the person elsewhere than on the Satori tab, nothing of it is
 // shown: the request waits in the bridge and is asked once the wallet is open and
 // the tab is in front. What is public the bridge answers all the same.
+//
+// Where the Satori section is React Native's there is no page to ask anything: the
+// wallet asks of its own, over the section's view, to turn Satori on (turnOn.ts).
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { NativeSatoriPage } from '../../platform/types';
 import { createPageBridge } from '../../services/satoriPage/pageBridge';
+import { useSatoriAsk } from '../../services/satoriPage/turnOn';
 import { SATORI_ORIGIN } from '../../services/satoriOrigin';
 import { useLiveStore } from '../../store/liveStore';
 import { hostedFrame, type DappHostSession } from '../dapp/DappApproval';
 import { DappApprovalEvm } from '../dapp/DappApprovalEvm';
+import { SatoriKeysSheet, SatoriNeedsBase } from '../satoriKeys/SatoriKeysSheet';
 import { useTabInFront } from './tabFront';
 
 export default function SatoriPageHost({ page, session }: { page: NativeSatoriPage; session: DappHostSession }) {
@@ -39,9 +44,11 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
 
   const inFront = useTabInFront();
   const shown = session.unlocked && inFront;
+  // The wallet's own question, where the Satori section is React Native's: no page asks it there.
+  const satori = useSatoriAsk(session, inFront);
   // The view is out of the way for as long as a request waits, wherever the person is: a return to the tab
   // or an unlock then has nothing of the site to put over the sheet.
-  const asking = !!pending;
+  const asking = !!pending || !!satori.ask;
   // The view goes first: until the shell's word that it is gone, what is asked ends above the app's bar
   // and counts no first second. The word of an asking since ended counts for nothing.
   const [gone, setGone] = useState(false);
@@ -75,6 +82,20 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
   const out = useRef(sending);
   useEffect(() => void (out.current = sending), [sending]);
   useEffect(() => page.onLoad((load) => void (load === 'closed' && bridge.closed(out.current))), [page, bridge]);
+
+  if (satori.ask) {
+    // Drawn once the view is gone, so that its first second is one the person sees.
+    if (!gone) return null;
+    const { ask, busy, error, yes, no } = satori;
+    return hostedFrame(
+      'satori-keys',
+      ask.kind === 'ask' ? (
+        <SatoriKeysSheet name={ask.name} address={ask.address} busy={busy} error={error} onYes={yes} onNo={no} />
+      ) : (
+        <SatoriNeedsBase onClose={no} />
+      ),
+    );
+  }
 
   if (!pending || (!shown && !sending)) return null;
   return (

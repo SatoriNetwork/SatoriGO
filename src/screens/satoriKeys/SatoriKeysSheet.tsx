@@ -5,6 +5,7 @@
 
 import { ShieldCheck } from 'lucide-react';
 import { Button } from '../../components/Button';
+import { OPEN_ONE_WITH_BASE } from '../dapp/DappApprovalEvm';
 import { useFirstSecond } from '../dapp/useFirstSecond';
 
 export interface SatoriKeysSheetProps {
@@ -70,6 +71,27 @@ export function SatoriKeysSheet({ name, address, busy, error, onYes, onNo }: Sat
             Turn on
           </Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** The open account has no Base and Satori has nothing else to show: the words the tab's Connect has for it. */
+export function SatoriNeedsBase({ onClose }: { onClose(): void }) {
+  return (
+    <div className="app-frame screen-enter" data-testid="satori-keys-sheet">
+      <div className="sub-header">
+        <span style={{ width: 32 }} />
+        <h2 style={{ flex: 1 }}>Satori</h2>
+        <span style={{ width: 32 }} />
+      </div>
+      <div className="app-content">
+        <div className="banner warning" style={{ marginBottom: 10 }}>
+          {OPEN_ONE_WITH_BASE}
+        </div>
+        <Button block variant="secondary" data-phone-back onClick={onClose}>
+          Close
+        </Button>
       </div>
     </div>
   );

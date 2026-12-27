@@ -1,0 +1,260 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * Where the Satori section is React Native's (the shell's switch), choosing the Satori tab asks, once, whether
+ * to turn Satori on for the open account. A yes hands the phone the account's two Satori keys and the alias's
+ * link: the same, byte for byte, as the web view's way makes. The words and the key are BIP-39's test words
+ * ("abandon" eleven times, "about") and their first account, published and worthless.
+ */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { NativeSatoriKeys, NativeSatoriPage, SatoriKeysEntry } from '../../platform/types';
+import { LiveWalletService } from '../../services/chain/liveWallet';
+import type { ElectrumClient } from '../../services/chain/electrumTypes';
+import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
+import { useLiveStore } from '../../store/liveStore';
+import { pressPhoneBack } from '../../test/pressBack';
+import type { DappHostSession } from '../dapp/DappApproval';
+import { NavProvider } from '../live/LiveNav';
+import SatoriPageHost from './SatoriPageHost';
+import { SatoriSite } from './SatoriSite';
+
+vi.mock('../../services/chain/engine', async (orig) => ({
+  ...(await orig<typeof import('../../services/chain/engine')>()),
+  loadEvmModules: async () => import('../../services/chain/evm'),
+}));
+
+const phone = vi.hoisted(() => ({ keys: null as NativeSatoriKeys | null }));
+vi.mock('#platform-native', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  get nativeSatoriKeys() {
+    return phone.keys;
+  },
+}));
+
+const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const ACCOUNT = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
+const OTHER = '0x1111111111111111111111111111111111111111';
+const ISSUED = 1700000000;
+/** What the web view's way gives for ACCOUNT: the pair is derivedKeys.test.ts's; the message is the site's
+ *  linkMessage for its alias at ISSUED, and the signature viem's personal_sign of it with the account's key. */
+const ENTRY: SatoriKeysEntry = {
+  address: ACCOUNT,
+  name: 'Savings',
+  alias: '2659fd5925c4c94454eae5a9ec5cdc523d1bd6f841f321b6ca351fd678fd15a1',
+  nostr: '17f289682721f8d486995246a0b49569f70d33c921327f7f2870bf3edb24a1aa',
+  link: {
+    message:
+      'Satori: link this alias to my wallet\n' +
+      'alias: 0x1C0327D9E1dbAB089a7d34F3316c9Ba446fa5746\n' +
+      `wallet: ${ACCOUNT}\n` +
+      'issued: 1700000000',
+    signature:
+      '0x8053704e291521ed478e2a3648852e8d2563e3d89e306b2f75571f136548a8cc59de8d64026d4a5df5bcbe359e69230d8d996c464dd86b9a1770c95fba0e117f1c',
+  },
+  created: ISSUED,
+};
+const REFUSAL = 'Your phone could not save this. Satori was not turned on. Try again.';
+
+const offlineClient = {
+  connect: async () => {},
+  isConnected: () => false,
+  endpoint: () => 'wss://fake',
+  close: () => {},
+  request: async () => {
+    throw new Error('no network in unit tests');
+  },
+  setPoolChain: () => {},
+} as unknown as ElectrumClient;
+
+/** The phone's Satori keys: the switch, and what was put. */
+function fakeKeys(on = true) {
+  const kept: string[] = [];
+  const put: SatoriKeysEntry[] = [];
+  const keys: NativeSatoriKeys = {
+    on: vi.fn(async () => on),
+    list: vi.fn(async () => [...kept]),
+    put: vi.fn(async (entry) => {
+      put.push(entry);
+      kept.push(entry.address.toLowerCase());
+    }),
+  };
+  return { keys, kept, put };
+}
+
+let covered: boolean[];
+const page: NativeSatoriPage = {
+  onMessage: () => () => undefined,
+  send: () => undefined,
+  cover: async (on) => void covered.push(on),
+  show: () => undefined,
+  hide: () => undefined,
+  reload: () => undefined,
+  onLoad: () => () => undefined,
+  onWallet: () => () => undefined,
+};
+
+let svc: LiveWalletService;
+let phoneKeys: ReturnType<typeof fakeKeys>;
+
+interface Now {
+  unlocked?: boolean;
+  onTab?: boolean;
+  id?: string;
+}
+/** The app as far as this goes: the Satori tab's own screen when the person is on it, the host always. */
+const app = ({ unlocked = true, onTab = true, id = svc.activeWalletId()! }: Now = {}) => (
+  <NavProvider value={{ tab: 'network', section: 'home', openTab: vi.fn(), openSettings: vi.fn() }}>
+    {onTab && <SatoriSite page={page} />}
+    <SatoriPageHost page={page} session={{ service: svc, unlocked, activeWalletId: id } as unknown as DappHostSession} />
+  </NavProvider>
+);
+
+const turn = () => act(async () => new Promise<void>((r) => void setImmediate(r)));
+/** Long enough for whatever is asked of the phone to be answered. */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await turn();
+};
+const sheet = () => screen.queryByTestId('satori-keys-sheet');
+const press = async (name: string) => {
+  await act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+  await settle();
+};
+/** Past the sheet's first second, in which its yes takes no press. */
+const turnOn = async () => {
+  await act(async () => void vi.advanceTimersByTime(1000));
+  vi.setSystemTime(ISSUED * 1000 + 400);
+  await press('Turn on');
+};
+/** Away to another tab and back. */
+const chooseAgain = async (view: ReturnType<typeof render>, now: Now = {}) => {
+  view.rerender(app({ ...now, onTab: false }));
+  await settle();
+  view.rerender(app(now));
+  await settle();
+};
+const open = async (now: Now = {}) => {
+  const view = render(app(now));
+  await settle();
+  return view;
+};
+
+beforeEach(async () => {
+  setStorageForTests(new MemoryStorageAdapter());
+  svc = new LiveWalletService(offlineClient);
+  await svc.import(WORDS, 'password123', 'mainnet', undefined, '', { family: 'evm' });
+  useLiveStore.setState({ wallets: [{ id: svc.activeWalletId()!, name: 'Savings', family: 'evm', address: ACCOUNT }] as never });
+  phoneKeys = fakeKeys();
+  phone.keys = phoneKeys.keys;
+  covered = [];
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('turning Satori on for the open account', () => {
+  it('asks on the Satori tab, over the section’s view, and Turn on puts exactly the entry the web view’s way makes', async () => {
+    await open();
+    expect(sheet()).toHaveTextContent('Turn Satori on for this account?');
+    expect(sheet()).toHaveTextContent('Savings');
+    expect(covered.at(-1)).toBe(true);
+    await turnOn();
+    expect(phoneKeys.put).toStrictEqual([ENTRY]);
+    expect(sheet()).toBeNull();
+    expect(covered.at(-1)).toBe(false);
+  });
+
+  it('asks an account once: not again once it is on', async () => {
+    const view = await open();
+    await turnOn();
+    await chooseAgain(view);
+    expect(sheet()).toBeNull();
+    expect(phoneKeys.put).toHaveLength(1);
+  });
+
+  it('remembers Not now for the account while another account is on', async () => {
+    phoneKeys.kept.push(OTHER);
+    const view = await open();
+    await press('Not now');
+    expect(sheet()).toBeNull();
+    expect(covered.at(-1)).toBe(false);
+    await chooseAgain(view);
+    expect(sheet()).toBeNull();
+    expect(phoneKeys.put).toEqual([]);
+  });
+
+  it('asks again after Not now while no account is on at all; the phone’s Back is a Not now', async () => {
+    const view = await open();
+    pressPhoneBack();
+    await settle();
+    expect(sheet()).toBeNull();
+    await chooseAgain(view);
+    expect(sheet()).not.toBeNull();
+  });
+
+  it('shows nothing where the switch is off', async () => {
+    phoneKeys = fakeKeys(false);
+    phone.keys = phoneKeys.keys;
+    await open();
+    expect(sheet()).toBeNull();
+    expect(covered).not.toContain(true);
+    expect(phoneKeys.keys.list).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing while the wallet is locked, or away from the Satori tab', async () => {
+    const view = await open({ unlocked: false });
+    expect(sheet()).toBeNull();
+    view.rerender(app({ unlocked: false, onTab: false }));
+    await settle();
+    view.rerender(app({ onTab: false }));
+    await settle();
+    expect(sheet()).toBeNull();
+    expect(phoneKeys.keys.on).not.toHaveBeenCalled();
+    view.rerender(app());
+    await settle();
+    expect(sheet()).not.toBeNull();
+    view.rerender(app({ unlocked: false }));
+    await settle();
+    expect(sheet()).toBeNull();
+  });
+
+  it('says on the sheet why the phone did not take it, and takes the next yes', async () => {
+    vi.mocked(phoneKeys.keys.put).mockRejectedValueOnce(new Error(REFUSAL));
+    await open();
+    await turnOn();
+    expect(screen.getByRole('alert')).toHaveTextContent(REFUSAL);
+    expect(covered.at(-1)).toBe(true);
+    await press('Turn on');
+    expect(phoneKeys.put).toStrictEqual([ENTRY]);
+    expect(sheet()).toBeNull();
+  });
+
+  it('logs nothing, by a yes that fails or by one that works', async () => {
+    const said = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level));
+    vi.mocked(phoneKeys.keys.put).mockRejectedValueOnce(new Error(REFUSAL));
+    await open();
+    await turnOn();
+    await press('Turn on');
+    expect(phoneKeys.put).toHaveLength(1);
+    for (const spy of said) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('gives an account with no Base the tab’s words for it, while there is nothing else to show', async () => {
+    useLiveStore.setState({ wallets: [{ id: 'evr', name: 'Coins', family: 'utxo', address: 'EVRaddress' }] as never });
+    const view = await open({ id: 'evr' });
+    expect(sheet()).toHaveTextContent(
+      'Satori connects the account that is open in your wallet. Open one with Base, then connect again.',
+    );
+    expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
+    await press('Close');
+    expect(sheet()).toBeNull();
+    phoneKeys.kept.push(OTHER);
+    await chooseAgain(view, { id: 'evr' });
+    expect(sheet()).toBeNull();
+    expect(phoneKeys.put).toEqual([]);
+  });
+});

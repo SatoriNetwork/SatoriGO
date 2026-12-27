@@ -15,7 +15,12 @@ let answerCover = () => undefined as void;
 const call = (name: string) => async (options?: unknown) => void calls.push(options === undefined ? [name] : [name, options]);
 
 const plugins: Record<string, unknown> = {
+  SatoriKeys: {
+    list: async () => ({ addresses: ['0xab'] }),
+    put: call('put'),
+  },
   SatoriPage: {
+    nativeSection: async () => ({ on: true }),
     show: call('show'),
     hide: call('hide'),
     cover: (options: unknown) => {
@@ -81,5 +86,21 @@ describe('the Satori page’s adapter', () => {
   it('is not there on the iPhone', async () => {
     platform = 'ios';
     expect(await load()).toBeNull();
+  });
+
+  it('asks the shell for its switch and hands the keys plugin what it keeps, on Android alone', async () => {
+    platform = 'android';
+    vi.resetModules();
+    const keys = (await import('./native')).nativeSatoriKeys!;
+    calls.length = 0;
+    await expect(keys.on()).resolves.toBe(true);
+    await expect(keys.list()).resolves.toEqual(['0xab']);
+    const entry = { address: '0xAb', name: 'a', alias: 'b', nostr: 'c', link: { message: 'm', signature: 's' }, created: 1 };
+    await keys.put(entry);
+    expect(calls).toEqual([['put', entry]]);
+
+    platform = 'ios';
+    vi.resetModules();
+    expect((await import('./native')).nativeSatoriKeys).toBeNull();
   });
 });

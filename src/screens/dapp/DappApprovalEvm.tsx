@@ -107,7 +107,7 @@ export function decodeSignMessage(raw: string): { bytes: Uint8Array; text: strin
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
 /** The Satori tab's Connect, with a wallet open that Satori cannot use. */
-const OPEN_ONE_WITH_BASE = 'Satori connects the account that is open in your wallet. Open one with Base, then connect again.';
+export const OPEN_ONE_WITH_BASE = 'Satori connects the account that is open in your wallet. Open one with Base, then connect again.';
 
 /** The message of a personal_sign request. Normally [message, address]; some
  *  older sites send [address, message]. Swapped ONLY when the first looks like

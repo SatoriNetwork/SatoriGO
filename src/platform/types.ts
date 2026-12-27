@@ -236,6 +236,28 @@ export interface NativeAlerts {
   onTap(listener: () => void): () => void;
 }
 
+/** An account's Satori keys as the phone keeps them (SatoriKeysStore.kt): its alias and Nostr secret (64 hex each),
+ *  and the link the wallet signed for the alias at `created` (unix seconds). */
+export interface SatoriKeysEntry {
+  address: string;
+  name: string;
+  alias: string;
+  nostr: string;
+  link: { message: string; signature: string };
+  created: number;
+}
+
+/** The Satori keys on the phone (SatoriKeysPlugin.kt), for the Android app's React Native section, which only
+ *  reads them: the wallet writes them. */
+export interface NativeSatoriKeys {
+  /** Whether this build's Satori section is React Native's (the shell's switch). */
+  on(): Promise<boolean>;
+  /** The addresses Satori is on for, in lower case. */
+  list(): Promise<string[]>;
+  /** The account's entry, in place of any it had. A refusal's message says why, for the person. */
+  put(entry: SatoriKeysEntry): Promise<void>;
+}
+
 /** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down),
  *  stopped with the process that drew it, to be loaded again only when asked, or closed for a day's run made
  *  out of sight, to be made anew at the next `show`. */

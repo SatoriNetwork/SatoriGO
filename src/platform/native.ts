@@ -30,7 +30,9 @@ import type {
   NativePageTheme,
   NativePhoneData,
   NativePhoneLock,
+  NativeSatoriKeys,
   NativeSatoriPage,
+  SatoriKeysEntry,
   SatoriPageLoad,
   PermissionAnswer,
   PhoneDataPermissions,
@@ -309,6 +311,7 @@ interface SatoriPagePlugin {
   cover(options: { on: boolean }): Promise<void>;
   send(options: { text: string }): Promise<void>;
   reload(): Promise<void>;
+  nativeSection(): Promise<{ on: boolean }>;
   addListener(name: string, listener: (event: never) => void): Promise<{ remove(): Promise<void> }>;
 }
 
@@ -331,5 +334,19 @@ export const nativeSatoriPage: NativeSatoriPage | null = isAndroid
       onLoad: (listener) => satoriPageHeard<{ state: SatoriPageLoad }>('load', (e) => listener(e.state)),
       onWallet: (listener) => satoriPageHeard('wallet', () => listener()),
       reload: () => void SatoriPage.reload(),
+    }
+  : null;
+
+/** platforms/android/.../satorinative/SatoriKeysPlugin.kt. */
+const SatoriKeys = /* @__PURE__ */ registerPlugin<{
+  list(): Promise<{ addresses: string[] }>;
+  put(entry: SatoriKeysEntry): Promise<void>;
+}>('SatoriKeys');
+
+export const nativeSatoriKeys: NativeSatoriKeys | null = isAndroid
+  ? {
+      on: async () => (await SatoriPage.nativeSection()).on,
+      list: async () => (await SatoriKeys.list()).addresses,
+      put: (entry) => SatoriKeys.put(entry),
     }
   : null;
