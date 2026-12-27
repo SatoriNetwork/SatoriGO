@@ -13,6 +13,7 @@
     "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0",
     "@scure/base": "1.2.6",
+    "qrcode-generator": "2.0.4",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-url-polyfill": "4.0.0",

@@ -7,9 +7,10 @@ import { MONO, RADIUS, SIZE, TAP, useColors } from './style.js';
 
 /**
  * A button. `kind`: '' (outline) | 'primary' | 'soft' | 'link'; `small`; `pressed` for one that stays chosen;
- * `icon` before the words; `children` in place of `label` when words need more than a string.
+ * `icon` before the words; `children` in place of `label` when words need more than a string; `role` 'link' for one
+ * that leaves the app.
  */
-export function Button({ label, onPress, kind = '', small, disabled, pressed, expanded, icon, children, style, testID }) {
+export function Button({ label, onPress, kind = '', small, disabled, pressed, expanded, icon, children, style, testID, role = 'button' }) {
   const c = useColors();
   const on = pressed === true;
   const box = kind === 'primary' ? { backgroundColor: c.accent, borderColor: c.accent }
@@ -19,7 +20,7 @@ export function Button({ label, onPress, kind = '', small, disabled, pressed, ex
   const ink = kind === 'primary' ? c.onAccent : kind === 'soft' || on ? c.accent : kind === 'link' ? c.muted : c.text;
   const words = [{ color: ink }, (kind === 'primary' || kind === 'soft' || on) && { fontWeight: '600' }];
   return (
-    <Pressable testID={testID} accessibilityRole="button" onPress={onPress} disabled={!!disabled}
+    <Pressable testID={testID} accessibilityRole={role} accessibilityLabel={icon ? label : undefined} onPress={onPress} disabled={!!disabled}
       accessibilityState={{ disabled: !!disabled, selected: pressed, expanded }}
       style={({ pressed: held }) => [{
         minHeight: TAP, paddingVertical: small ? 6 : 8, paddingHorizontal: small ? 12 : 16, borderRadius: 10, borderWidth: 1,
