@@ -18,4 +18,6 @@ ext {
     androidxWebkitVersion = '1.17.1'
     androidxWindowVersion = '1.5.1'
     junitVersion = '4.13.2'
+    // For React Native and its native libraries, in a build with the satoriNative switch on.
+    ndkVersion = '27.1.12297006'
 }

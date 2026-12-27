@@ -5,10 +5,13 @@ buildscript {
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:9.4.1'
+        // React Native's Gradle plugin, out of satori-native/node_modules (react.settings.gradle), with the switch on.
+        if (findProperty('satoriNative') == 'true') classpath 'com.facebook.react:react-native-gradle-plugin'
     }
 }
 
 apply from: "variables.gradle"
+if (findProperty('satoriNative') == 'true') apply plugin: 'com.facebook.react.rootproject'
 
 allprojects {
     repositories {

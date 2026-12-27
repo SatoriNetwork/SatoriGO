@@ -9,6 +9,9 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import com.satori.wallet.MainActivity
 import com.satori.wallet.daily.DailyPhone
+import com.satori.wallet.satorinative.SATORI_NATIVE
+import com.satori.wallet.satorinative.SatoriNativeJob
+import com.satori.wallet.satorinative.SatoriNativeView
 import com.satori.wallet.satoripage.SatoriPageRules.Asked
 import com.satori.wallet.satoripage.SatoriPageRules.Cover
 
@@ -16,6 +19,8 @@ import com.satori.wallet.satoripage.SatoriPageRules.Cover
 @CapacitorPlugin(name = "SatoriPage")
 class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     private var page: SatoriPageView? = null
+    // React Native's screen, in the web view's place in a build with the satoriNative switch on.
+    private var native: SatoriNativeView? = null
     // Asked of the tab (show, hide), and of what the app asks the person over it.
     private val tab = Asked(::atDraw, ::later)
     private val cover = Cover(::atDraw, ::later)
@@ -32,18 +37,28 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     fun show(call: PluginCall) = onScreen(call) {
         tab.drop()
         if (stopped) return@onScreen stands(SatoriPageRules.Load.STOPPED)
+        fun at(name: String) = call.getDouble(name) ?: 0.0
+        if (SATORI_NATIVE) {
+            SatoriNativeJob.set(context)
+            val shown = native ?: SatoriNativeView(activity as MainActivity).also { native = it }
+            return@onScreen shown.show(at("top"), at("bottom"))
+        }
         val made = page ?: SatoriPageView(activity, this, DailyPhone.daily(context), cover::made).also {
             page = it
             (activity as MainActivity).addUnderCover(it.holder)
         }
-        fun at(name: String) = call.getDouble(name) ?: 0.0
         made.show(at("top"), at("bottom"), at("edge"), call.getBoolean("dark") != false)
     }
 
     @PluginMethod
     fun hide(call: PluginCall) = onScreen(call) {
         tab.once { page?.hide() }
+        native?.visible(false)
     }
+
+    /** `{on}`: whether this build's Satori section is React Native's (the satoriNative switch). */
+    @PluginMethod
+    fun nativeSection(call: PluginCall) = call.resolve(JSObject().put("on", SATORI_NATIVE))
 
     /** `{on}`. Answered only once done, the view's visibility set: what is asked over the tab waits for that. */
     @PluginMethod
@@ -52,6 +67,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
             val on = call.getBoolean("on") == true
             cover.ask(on, page?.sight) {
                 page?.cover(on)
+                native?.visible(!on)
                 call.resolve()
             }
         }
@@ -69,15 +85,19 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
 
     override fun handleOnPause() {
         page?.front(false)
+        native?.front(false)
     }
 
     override fun handleOnResume() {
         page?.front(true)
+        native?.front(true)
     }
 
     override fun handleOnDestroy() {
         page?.destroy()
         page = null
+        native?.destroy()
+        native = null
     }
 
     override fun closedForRun() {

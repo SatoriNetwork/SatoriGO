@@ -1,0 +1,25 @@
+// The Satori section in React Native (satori-native/), with its switch on: React Native's Gradle plugin, and the native
+// libraries satori-native/package.json names, found by React Native's own command.
+def nativeDir = new File(rootDir, '../../satori-native')
+if (!new File(nativeDir, 'node_modules').isDirectory()) {
+    throw new GradleException("satoriNative is on: run `npm ci` in ${nativeDir.canonicalPath} first")
+}
+includeBuild(new File(nativeDir, 'node_modules/@react-native/gradle-plugin'))
+
+// What the plugin's own settings plugin does. That one is not applied: a plugins {} block takes no condition, and with
+// the switch off nothing of satori-native may be needed.
+def found = providers.exec {
+    workingDir nativeDir
+    commandLine 'node', 'node_modules/@react-native-community/cli/build/bin.js', 'config'
+}.standardOutput.asText.get()
+def autolinking = new File(rootDir, 'build/generated/autolinking/autolinking.json')
+autolinking.parentFile.mkdirs()
+autolinking.text = found
+new groovy.json.JsonSlurper().parseText(found).dependencies.each { name, dependency ->
+    def library = dependency.platforms?.android
+    if (library?.sourceDir && !library.isPureCxxDependency) {
+        def path = ':' + name.replaceAll(/[~*!'()]+/, '_').replaceAll(/^@([\w.-]+)\//, '$1_')
+        include path
+        project(path).projectDir = new File(library.sourceDir)
+    }
+}

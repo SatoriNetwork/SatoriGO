@@ -4,6 +4,7 @@
 .gradle/
 .kotlin/
 build/
+.cxx/
 local.properties
 
 # Android Studio's own.

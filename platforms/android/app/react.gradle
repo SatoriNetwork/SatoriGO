@@ -1,0 +1,45 @@
+// React Native beside Capacitor (satori-native/), behind one switch: -PsatoriNative=true, off unless said.
+// Off: its classes are there to compile Kotlin and tests against, and nothing of it is packed or started.
+// On: React Native's own plugin bundles satori-native/index.js into the APK and links the native libraries.
+def on = findProperty('satoriNative') == 'true'
+def nativeDir = file('../../../satori-native')
+def reactNative = new groovy.json.JsonSlurper().parse(new File(nativeDir, 'package.json')).dependencies['react-native']
+
+// SATORI_NATIVE and what autolinking found: one of two files of the same name.
+android.sourceSets.getByName('main').kotlin.srcDir(on ? 'src/reactOn/java' : 'src/reactOff/java')
+
+// React Native asks for autofill 1.3.0; the wallet's build has its own and keeps it (React Native takes only its text
+// input's hint names from it, which are compiled in).
+rootProject.allprojects {
+    dependencies.components.withModule('com.facebook.react:react-android') { details ->
+        details.allVariants { withDependencies { all -> all.removeIf { it.name == 'autofill' } } }
+    }
+}
+
+dependencies {
+    if (on) {
+        implementation "com.facebook.react:react-android:$reactNative"
+        implementation 'com.facebook.hermes:hermes-android' // the version is the one react-native names
+    } else {
+        compileOnly "com.facebook.react:react-android:$reactNative"
+        testImplementation "com.facebook.react:react-android:$reactNative"
+    }
+}
+
+if (on) {
+    project.pluginManager.apply('com.facebook.react')
+    android.ndkVersion = rootProject.ext.ndkVersion
+    // The job with no screen is in the manifest of a build with the switch on only.
+    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+        variant.sources.manifests.addStaticManifestFile('src/reactOn/AndroidManifest.xml')
+    }
+    project.react {
+        root = nativeDir
+        reactNativeDir = new File(nativeDir, 'node_modules/react-native')
+        codegenDir = new File(nativeDir, 'node_modules/@react-native/codegen')
+        entryFile = new File(nativeDir, 'index.js')
+        cliFile = new File(nativeDir, 'node_modules/react-native/cli.js')
+        debuggableVariants = [] // no dev server: every APK carries its JavaScript
+        autolinkLibrariesWithApp()
+    }
+}

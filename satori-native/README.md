@@ -77,6 +77,22 @@ In a test a page renders alone, with a stand-in for `a`.
 
 To see how the screens look, `node src/shell/pictures.mjs <folder> [page ...]` saves a picture of every page, dark and light, from an emulator that has the picture build: an app of its own whose entry is `src/shell/pictureEntry.js`, which draws one page on a stand-in for the app, with no real account or data. The Android side of that build is not here yet.
 
+## In the Android app
+
+A switch, the Gradle property `satoriNative`, puts this into the app. It is off unless said, and off the app builds and behaves as without it, and nothing here needs installing. React Native's classes can still be used from Kotlin and in JVM tests (reach them only where `SATORI_NATIVE` is true). On:
+
+```
+(cd satori-native && npm ci)
+(cd platforms/android && ./gradlew assembleQa -PsatoriNative=true)
+```
+
+`-PreactNativeArchitectures=x86_64` builds for an emulator alone. It needs Android's NDK 27.1.12297006, CMake 3.22.1, and a JDK 17 beside the one Gradle runs on (React Native's plugin is compiled with it). The page asks whether a build has the switch on with the `SatoriPage` plugin's `nativeSection()`, answered `{on}`.
+
+- `index.js` is what the APK runs; what it shows today is `src/shell/proof.js`
+- `platforms/android/app/react.gradle` and `react.settings.gradle` are the switch
+- `satorinative/SatoriReact.kt` starts React Native, once a process; a Kotlin module of our own is one line there
+- `patches/` mends React Native's Gradle plugin, which does not compile on this Gradle as published
+
 ## Testing
 
 ```
