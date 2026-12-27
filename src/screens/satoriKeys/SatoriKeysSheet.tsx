@@ -5,8 +5,10 @@
 
 import { ShieldCheck } from 'lucide-react';
 import { Button } from '../../components/Button';
-import { OPEN_ONE_WITH_BASE } from '../dapp/DappApprovalEvm';
 import { useFirstSecond } from '../dapp/useFirstSecond';
+
+/** For an open account that Satori cannot use. */
+export const NEEDS_BASE = 'Satori works with the account that is open in your wallet. Open one with Base, then come back.';
 
 export interface SatoriKeysSheetProps {
   /** The account's name and address. */
@@ -76,7 +78,7 @@ export function SatoriKeysSheet({ name, address, busy, error, onYes, onNo }: Sat
   );
 }
 
-/** The open account has no Base and Satori has nothing else to show: the words the tab's Connect has for it. */
+/** The open account has no Base and Satori has nothing else to show. */
 export function SatoriNeedsBase({ onClose }: { onClose(): void }) {
   return (
     <div className="app-frame screen-enter" data-testid="satori-keys-sheet">
@@ -87,7 +89,7 @@ export function SatoriNeedsBase({ onClose }: { onClose(): void }) {
       </div>
       <div className="app-content">
         <div className="banner warning" style={{ marginBottom: 10 }}>
-          {OPEN_ONE_WITH_BASE}
+          {NEEDS_BASE}
         </div>
         <Button block variant="secondary" data-phone-back onClick={onClose}>
           Close

@@ -12,7 +12,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { NativeSatoriPage } from '../../platform/types';
 import { createPageBridge } from '../../services/satoriPage/pageBridge';
-import { useSatoriAsk } from '../../services/satoriPage/turnOn';
+import { useSatoriAsk } from '../../services/satoriKeys/turnOn';
 import { SATORI_ORIGIN } from '../../services/satoriOrigin';
 import { useLiveStore } from '../../store/liveStore';
 import { hostedFrame, type DappHostSession } from '../dapp/DappApproval';

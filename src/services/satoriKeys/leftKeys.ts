@@ -1,4 +1,4 @@
-// An account that leaves the wallet takes its Satori keys off the phone (../satoriPage/turnOn.ts puts them there), unless another
+// An account that leaves the wallet takes its Satori keys off the phone (turnOn.ts puts them there), unless another
 // wallet in the app is the same account. As the saved passwords are (forgetLeftPasswords), against the whole list.
 
 import { nativeSatoriKeys } from '#platform-native';

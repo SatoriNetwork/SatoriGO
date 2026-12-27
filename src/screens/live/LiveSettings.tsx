@@ -29,13 +29,14 @@ import {
   Plus,
   Search,
   Shield,
+  ShieldCheck,
   Sun,
   Trash2,
   Unplug,
   Wallet,
   Activity,
 } from 'lucide-react';
-import { isAndroid, nativeAlerts, nativePhoneData, nativeSatoriPage } from '#platform-native';
+import { isAndroid, nativeAlerts, nativePhoneData, nativeSatoriKeys, nativeSatoriPage } from '#platform-native';
 import { ExplorerUrlField } from './ExplorerUrlField';
 import { LiveAlerts } from './LiveAlerts';
 import { isSetUp, LivePhoneData, STOPS_AND_DELETES } from './LivePhoneData';
@@ -123,6 +124,7 @@ import { RevealSecretModal, type RevealKind } from './RevealSecretModal';
 import { liveService } from '../../store/liveStore';
 import { inApp } from '../../platform/shell';
 import { useTabKeeps } from '../satoriPage/useTabKeeps';
+import { LiveSatori, useSatoriSwitch } from '../satoriKeys/LiveSatori';
 
 // The Monero settings section imports a VALUE from src/services/chain/monero/
 // (the restore-height estimator), so it is lazy and only behind the flag, the
@@ -158,6 +160,7 @@ type SettingsSection =
   | 'recovery'
   | 'notifications'
   | 'phone'
+  | 'satori'
   | 'network'
   | 'sites'
   | 'transactions'
@@ -182,6 +185,7 @@ const SECTION_TITLES: Record<SettingsSection, string> = {
   notifications: 'Notifications',
   // The Android app only (`nativePhoneData`). No other build carries its words (scripts/build.mjs).
   phone: nativePhoneData ? 'Phone data' : '',
+  satori: 'Satori',
   // "Network & Explorer" and "Visible networks" both led with the same word for
   // unrelated jobs: one is which servers this wallet talks to, the other is
   // which chains appear in the switcher.
@@ -222,7 +226,7 @@ const SECTION_GROUPS: ReadonlyArray<{ title: string; sections: readonly RootRowI
   { title: 'Security', sections: ['security', 'moneroReveal', 'recovery'] },
   {
     title: 'App',
-    sections: ['phone', 'appearance', 'notifications', 'networks', 'network', 'sites', 'diagnostics', 'about'],
+    sections: ['satori', 'phone', 'appearance', 'notifications', 'networks', 'network', 'sites', 'diagnostics', 'about'],
   },
 ];
 
@@ -585,6 +589,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const disconnectAllSites = useLiveStore((s) => s.disconnectAllSites);
 
   const [section, setSection] = useState<SettingsSection | null>(null);
+  const satoriOn = useSatoriSwitch();
   const [csvSaved, setCsvSaved] = useState<SavedFile>(false);
   useEffect(() => setCsvSaved(false), [section]);
 
@@ -1233,6 +1238,14 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         desc: nativeAlerts ? 'Alerts for money and shared wallets' : 'Alerts when funds arrive',
         onClick: () => setSection('notifications'),
       },
+      // Where the Satori section is React Native's: the open account's on and off.
+      satori: nativeSatoriKeys && {
+        testId: 'live-settings-row-satori',
+        icon: <ShieldCheck size={17} />,
+        title: SECTION_TITLES.satori,
+        desc: 'On or off for this account',
+        onClick: () => setSection('satori'),
+      },
       phone: nativePhoneData && {
         testId: 'live-settings-row-phone',
         icon: <MapPin size={17} />,
@@ -1291,6 +1304,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       // In an app, a site reaches the wallet only as the Satori tab's (Android).
       if (__NATIVE__ && id === 'sites' && !nativeSatoriPage) return false;
       if (id === 'phone') return nativePhoneData !== null;
+      if (id === 'satori') return satoriOn;
       // Monero rows follow the engine and the active wallet, not the mode.
       if (id === 'monero') return moneroChain !== null;
       if (id === 'moneroReveal') return isMoneroWallet;
@@ -2342,6 +2356,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
 
       {section === 'recovery' && <RecoverySettings />}
       {section === 'phone' && nativePhoneData && <LivePhoneData phone={nativePhoneData} />}
+      {section === 'satori' && nativeSatoriKeys && <LiveSatori keys={nativeSatoriKeys} />}
 
       {section === 'notifications' && nativeAlerts && (
         <LiveAlerts alerts={nativeAlerts} monero={wallets.some((w) => w.family === 'monero')} />
