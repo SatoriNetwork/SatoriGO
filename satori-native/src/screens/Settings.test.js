@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 import { BLOCKED_NOTE } from '../parts/format.js';
 import { state } from '../parts/state.js';
+import { ScrollContext } from '../shell/frame.js';
 import Settings from './Settings.js';
 
 const WALLET = '0x1111111111111111111111111111111111111111';
@@ -11,7 +12,7 @@ const PUB = 'ab'.repeat(32);
 const actions = () => Object.fromEntries(['setDaily', 'copy', 'saveRelays', 'saveBase'].map((k) => [k, jest.fn()]));
 const nostr = (o = {}) => ({ ...state.nostr, pubkey: PUB, npub: 'npub1x', relays: [], userRelays: [], centralWrite: false, ...o });
 const base = (o = {}) => ({ ...state.base, rpcSetting: '', maxFeeSetting: null, ...o });
-const clean = () => ({ tab: 'settings', wallet: WALLET, copied: '', storage: null, version: '', daily: null, keysFrom: 'wallet', relaysError: '', baseRpcError: '',
+const clean = () => ({ tab: 'settings', section: '', wallet: WALLET, copied: '', storage: null, version: '', daily: null, keysFrom: 'wallet', relaysError: '', baseRpcError: '',
   wallets: { active: 1, wallets: [{ id: 1, address: WALLET, name: 'Main', active: true }] }, nostr: nostr(), base: base() });
 beforeEach(() => Object.assign(state, clean()));
 
@@ -146,4 +147,17 @@ test('Base: what is stored, saved by name, and filled again on each visit', asyn
   await set({ tab: 'home' });
   await set({ tab: 'settings' });
   expect(value('Max fee (gwei)')).toBe('3');
+});
+
+test('asked for Relays or Base, as Home’s Open Settings asks, Advanced is open there', async () => {
+  for (const asked of ['relays', 'base']) {
+    state.section = asked;
+    const scroll = jest.fn();
+    const view = await render(<ScrollContext.Provider value={scroll}><Settings a={actions()} /></ScrollContext.Provider>);
+    expect(screen.getByLabelText(RELAYS)).toBeTruthy();
+    expect(screen.getByLabelText('Base RPC')).toBeTruthy();
+    expect(scroll).toHaveBeenCalled();
+    expect(state.section).toBe('');
+    await view.unmount();
+  }
 });

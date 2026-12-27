@@ -10,7 +10,7 @@ import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
 import { Heading, T } from '../parts/text.js';
 import { TURN_ON_AT } from '../parts/turnOn.js';
-import { Section } from '../shell/frame.js';
+import { Section, useFold } from '../shell/frame.js';
 import { DailyRow } from './DailyRow.js';
 
 const DISCORD_URL = 'https://discord.gg/va6FK77R3F'; // the one satorinet.io gives
@@ -146,6 +146,7 @@ function BaseSettings({ a }) {
 }
 
 export default function Settings({ a }) {
+  const advanced = useFold('relays', 'base'); // Home's "Open Settings" asks for one of them
   return (
     <View testID="settings-tab">
       <Section id="device"><Device a={a} /></Section>
@@ -153,9 +154,9 @@ export default function Settings({ a }) {
       <Section id="keys"><Keys a={a} /></Section>
       <Section id="help"><Help /></Section>
       <Section id="advanced">
-        <Fold kind="card" testID="settings-advanced" summary="Advanced" muted="relays, Base RPC and fee">
-          <Relays a={a} />
-          <BaseSettings a={a} />
+        <Fold {...advanced} kind="card" testID="settings-advanced" summary="Advanced" muted="relays, Base RPC and fee">
+          <Section id="relays"><Relays a={a} /></Section>
+          <Section id="base"><BaseSettings a={a} /></Section>
         </Fold>
       </Section>
     </View>
