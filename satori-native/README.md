@@ -8,7 +8,11 @@ Logic is copied as code from the Satori website (app.satorinet.io) at its source
 
 Files that differ from the source, and why:
 
-- none yet
+- `src/parts/phone.js`: this is the phone app, always, and it runs the daily job
+- `src/parts/theme.js`: the choice is set on React Native's Appearance (`src/parts/appearance*.js`), not on the page
+- `src/parts/state.js`: ArrowJS `reactive` is `src/parts/reactive.js`, and `useAppState()` draws a screen again
+- `src/parts/{market,streams,settings,models}.js`: only what the logic and other screens use of those screens
+- `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's
 
 ## Folders
 
