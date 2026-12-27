@@ -1,7 +1,7 @@
 // The pieces both halves' screens repeat: buttons, cards, tiles, choices, folds, notices, checklists and fields.
 import { useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
-import { Chevron, Icon } from './draw.js';
+import { CheckMark, Chevron, Icon } from './draw.js';
 import { Heading, T } from './text.js';
 import { MONO, RADIUS, SIZE, TAP, useColors } from './style.js';
 
@@ -158,25 +158,18 @@ export function Badge({ children, kind = '', style, testID }) {
   );
 }
 
-const CHECK_MARK = { ok: 'check', bad: 'cross', wait: 'clock' };
-
 /**
  * A checklist: `items` [{ id, state: 'ok'|'bad'|'wait', text, fix? }], `fix` a node under its words. Each is found as
  * `${itemTestID}-${id}`.
  */
 export function Checks({ items, testID = 'chip-checks', itemTestID = 'chip-check' }) {
-  const c = useColors();
-  const disc = { ok: [c.sky, c.skyOn, 'transparent'], bad: [c.bad, c.card, 'transparent'], wait: ['transparent', c.muted, c.muted] };
   return (
     <View testID={testID} style={{ gap: 10, marginTop: 4 }}>
       {items.map((it) => {
-        const state = CHECK_MARK[it.state] ? it.state : 'wait';
-        const [back, ink, edge] = disc[state];
+        const state = ['ok', 'bad'].includes(it.state) ? it.state : 'wait';
         return (
           <View key={it.id} testID={`${itemTestID}-${it.id}`} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-            <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: edge, backgroundColor: back, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name={CHECK_MARK[state]} size={14} color={ink} />
-            </View>
+            <CheckMark state={state} />
             <View style={{ flex: 1, gap: 8, alignItems: 'flex-start', paddingTop: 2 }}>
               <T>{it.text}</T>
               {it.fix}

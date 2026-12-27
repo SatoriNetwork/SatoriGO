@@ -211,7 +211,8 @@ describe('the chart', () => {
   test('its line, and a finger over it says that point’s value; lifted, the latest again', async () => {
     await draw();
     await layout();
-    expect(screen.getAllByTestId('chart-segment', { includeHiddenElements: true })).toHaveLength(3);
+    const line = screen.getByTestId('chart-line', { includeHiddenElements: true });
+    expect(line.props.d.match(/L/g)).toHaveLength(3); // four points, one path
     await chart('onResponderGrant', touch(100, 0));
     expect(state.gameScrub).toMatchObject({ streamId: 1, i: 1 });
     expect(get('game-latest')).toHaveTextContent('30', { exact: true });
@@ -299,7 +300,8 @@ describe('submit', () => {
     expect(screen.getByText('For a more detailed experience of the Satori daily prediction game, use the full-featured game:')).toBeTruthy();
     await press('game-daily');
     expect(open).toHaveBeenCalledWith(SATORI_DAILY_URL);
-    expect(get('game-calls')).toHaveTextContent('Stream 1↗Stream 3↘', { exact: true });
+    expect(get('game-calls')).toHaveTextContent('Stream 1Stream 3', { exact: true });
+    expect(screen.getAllByLabelText(/^(up|down)$/).map((n) => n.props.accessibilityLabel)).toEqual(['up', 'down']);
     expect(screen.getByLabelText('up')).toBeTruthy();
     expect(screen.getByLabelText('down')).toBeTruthy();
     expect(screen.queryByText('No predictions yet. Swipe back to make some.')).toBeNull();
@@ -338,7 +340,8 @@ describe('sent', () => {
     expect(screen.getByText('2 Predictions submitted')).toBeTruthy();
     expect(screen.getByText('They will be scored in 24 hours.')).toBeTruthy();
     expect(get('game-again-in')).toHaveTextContent('You can predict again in 7 h 12 min.', { exact: true });
-    expect(get('game-sent-calls')).toHaveTextContent('Stream 1↗Stream 3↘', { exact: true });
+    expect(get('game-sent-calls')).toHaveTextContent('Stream 1Stream 3', { exact: true });
+    expect(screen.getAllByLabelText(/^(up|down)$/).map((n) => n.props.accessibilityLabel)).toEqual(['up', 'down']);
     expect(screen.queryByText('Remind me')).toBeNull();
     await press('game-dismiss');
     expect(a.gameRest).toHaveBeenCalledTimes(1);

@@ -178,7 +178,7 @@ function Play({ d, on, streamShift, leaving }) {
           style={{ flexDirection: 'row', gap: 12, opacity: still ? 0 : 1 }}>
           {[[DOWN, 'game-down', 'Down', 'fall', c.bad, c.badSoft], [UP, 'game-up', 'Up', 'rise', c.ok, c.okSoft]].map(([dir, id, name, icon, tone, soft]) => (
             <Big key={id} testID={id} name={name} tone={tone} soft={soft} pressed={d.picked === dir} onPress={on && (() => on.pick(dir))} style={{ flex: 1, aspectRatio: 85.6 / 54 }}>
-              <Icon name={icon} size={72} color={tone} />
+              <Icon name={icon} size={83} color={tone} />
             </Big>
           ))}
         </View>
@@ -204,7 +204,7 @@ function Submit({ d, on }) {
         <T muted style={{ flex: 1, fontSize: 13.6, lineHeight: 20 }}>For a more detailed experience of the Satori daily prediction game, use the full-featured game:</T>
         <Button testID="game-daily" role="link" onPress={on?.daily} style={{ minHeight: 48 }}>
           <T>Satori Daily</T>
-          <Icon name="share" size={18} />
+          <Icon name="newtab" size={18} />
         </Button>
       </View>
       <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}>

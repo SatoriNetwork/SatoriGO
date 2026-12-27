@@ -1,6 +1,6 @@
 // The Models page (the site's ui/models.js, and what its e2e models and retrain specs look at), in each state the site
 // has, each control calling the action it calls there. The words and numbers are parts/drill.js's, which has its own.
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { fmtWhen } from '../parts/format.js';
 import { box } from '../parts/models.js';
 import { state } from '../parts/state.js';
@@ -157,7 +157,8 @@ describe('the list', () => {
     expect(screen.queryByTestId('models-sort-menu')).toBeNull();
     await fireEvent.press(byId('models-sort'));
     expect(byId('models-sort').props.accessibilityState.expanded).toBe(true);
-    expect(screen.getAllByRole('menuitem').map((n) => words(n))).toEqual(['✓Quality', 'Name']);
+    expect(screen.getAllByRole('menuitem').map((n) => words(n))).toEqual(['Quality', 'Name']);
+    expect(within(byId('models-sort-quality')).getByTestId('icon-check')).toBeTruthy();
     expect(byId('models-sort-quality').props.accessibilityState.checked).toBe(true);
     expect(byId('models-sort-name').props.accessibilityState.checked).toBe(false);
     await fireEvent.press(byId('models-sort-name'));
@@ -256,8 +257,9 @@ describe('the drill-in', () => {
     expect(words(out)).toContain(`Latest 100 · ${fmtWhen(NOW - 600)}`);
     expect(words(byId('model-output-forecast'))).toBe('In 12 h 105 · in 24 h 110 ↑');
     await measure(320);
-    expect(drawn('chart-history')).toHaveLength(29); // 30 points, no gap
-    expect(drawn('chart-ahead').length).toBeGreaterThan(2); // dashed
+    expect(drawn('chart-history')).toHaveLength(1); // one path, however long
+    expect(drawn('chart-history')[0].props.d.match(/L/g)).toHaveLength(29); // 30 points, no gap
+    expect(drawn('chart-ahead')[0].props.strokeDasharray).toBeTruthy();
     expect(drawn('model-endpoint')).toHaveLength(1);
     expect(drawn('chart-now')).toHaveLength(1);
     expect(drawn('model-ahead').map((n) => words(n))).toEqual(['12 h', '24 h']);

@@ -20,7 +20,7 @@ function Detail({ a, s, row, names }) {
       <CardHead title={row.name} level={3}>
         <Button small label="Close" onPress={() => a.openStream('')} />
       </CardHead>
-      <Spark values={s.sparks[row.uuid]} width="100%" height={40} />
+      <Spark values={s.sparks[row.uuid]} width="100%" height={48} />
       <Facts>
         <Fact label="In 12 h" test="t1">{fmtNum(row.t1)}</Fact>
         <Fact label="Model" test="model">{modelText(row, names)}</Fact>
