@@ -6,21 +6,27 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { openOpfsDb } from './opfs.js';
 
-const phone = vi.hoisted(() => ({ dir: '', closed: 0, full: false, missing: false }));
+const phone = vi.hoisted(() => ({ dir: '', closed: 0, full: false, missing: false, says: null }));
 vi.mock('./driver-app.js', async (actual) => {
   const app = await actual();
   const { openNodeDb } = await import('./driver-node.js');
   return {
     openPhoneDb: (name) => {
       if (phone.missing) return app.openPhoneDb(name);
-      const conn = openNodeDb(`${phone.dir}/${name}`);
+      // says: what SQLite says at every statement, and the close then fails too
+      const conn = openNodeDb(`${phone.dir}/${name}`, { before: () => { if (phone.says) throw new Error(phone.says); } });
       if (phone.full) conn.run('PRAGMA max_page_count = 1'); // calls run in order: before anything opens it
-      return { ...conn, close: () => { phone.closed += 1; return conn.close(); } };
+      const close = async () => {
+        phone.closed += 1;
+        await conn.close();
+        if (phone.says) throw new Error('closing failed too');
+      };
+      return { ...conn, close };
     },
   };
 });
 
-beforeEach(() => Object.assign(phone, { dir: mkdtempSync(join(tmpdir(), 'satori-db-')), closed: 0, full: false, missing: false }));
+beforeEach(() => Object.assign(phone, { dir: mkdtempSync(join(tmpdir(), 'satori-db-')), closed: 0, full: false, missing: false, says: null }));
 afterEach(() => rmSync(phone.dir, { recursive: true, force: true }));
 const FIRST = 'satori-mvp.duckdb';
 const PATH = `opfs://${FIRST}`;
@@ -107,6 +113,13 @@ describe('a file that will not open is left where it is', () => {
     expect(err.dbFile).toBeUndefined();
   });
 
+  test.each(['disk I/O error', 'out of memory'])('SQLite saying "%s" is no damage, and is what is told though the close fails too', async (says) => {
+    await written();
+    phone.says = says;
+    const err = await failure();
+    expect([err.message, err.dbFile, phone.closed]).toEqual([says, undefined, 2]);
+  });
+
   test('no database in this build of the app is no damage', async () => {
     phone.missing = true;
     const err = await failure();
@@ -115,13 +128,23 @@ describe('a file that will not open is left where it is', () => {
   });
 });
 
-test("the phone's SQLite opens its file in the app's own files folder, never its cache", async () => {
+test("the phone's SQLite opens its file in the app's own files folder, never its cache, and hands on what op-sqlite answers", async () => {
   const opened = [];
+  const asked = [];
   vi.doMock('@op-engineering/op-sqlite', () => ({
     ANDROID_FILES_PATH: '/the/files',
-    open: (options) => { opened.push(options); return {}; },
+    open: (options) => {
+      opened.push(options);
+      return {
+        execute: async (sql, params) => { asked.push([sql, params]); return { rows: [{ a: 7 }], rowsAffected: 3 }; },
+        close: () => asked.push('closed'),
+      };
+    },
   }));
   const { openPhoneDb } = await import('./driver-phone.js');
-  openPhoneDb('satori-2.duckdb');
+  const db = openPhoneDb('satori-2.duckdb');
   expect(opened).toEqual([{ name: 'satori-2.duckdb', location: '/the/files' }]);
+  expect([await db.all('SELECT a FROM t WHERE b = ?', [1]), await db.run('DELETE FROM t WHERE b = ?', [2])]).toEqual([[{ a: 7 }], 3]);
+  await db.close();
+  expect(asked).toEqual([['SELECT a FROM t WHERE b = ?', [1]], ['DELETE FROM t WHERE b = ?', [2]], 'closed']);
 });

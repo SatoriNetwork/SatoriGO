@@ -44,6 +44,20 @@ describe('the driver binds and runs as the phone does', () => {
     await other;
     expect(await conn.all('SELECT a FROM t')).toEqual([{ a: 'theirs' }]);
   });
+
+  test('where SQLite has rolled back itself, the error told is the first one, and the next transaction runs', async () => {
+    await conn.run('CREATE TABLE t (a INTEGER UNIQUE)');
+    await expect(conn.transaction((tx) => tx.run('INSERT OR ROLLBACK INTO t VALUES (1), (1)'))).rejects.toThrow('UNIQUE');
+    expect(await conn.transaction((tx) => tx.run('INSERT INTO t VALUES (2)'))).toBe(1);
+  });
+
+  test('close waits for what was asked before it', async () => {
+    await conn.run('CREATE TABLE t (a INTEGER)');
+    const wrote = conn.run('INSERT INTO t VALUES (1)');
+    const closed = conn.close();
+    expect(await wrote).toBe(1);
+    await closed;
+  });
 });
 
 describe('the database keeps what DuckDB kept to', () => {
@@ -85,6 +99,22 @@ describe('the database keeps what DuckDB kept to', () => {
     await db.unsubscribeRelay('r');
     expect(of(await db.relayStream('r'))).toEqual([false, true]);
     expect((await db.relayStreams()).map(of)).toEqual([[false, true]]);
+  });
+
+  test('a call sees the whole of the one asked before it, also one of several statements, and close lets both end', async () => {
+    await db.subscribeRelay({ uuid: 'r', stream_name: 's', provider_pubkey: 'p', now: 1 });
+    const wrote = db.addRelayPrediction({ stream_uuid: 'r', seq: 1, value: '1', made_at: 1, event_id: 'e', relays: 0 });
+    const read = db.relayStream('r');
+    const closed = db.close();
+    await wrote;
+    expect((await read).p_seq).toBe(1);
+    await closed;
+  });
+
+  test("a prediction's stream is indexed, also in a database made before the index was", async () => {
+    await conn.run('DROP INDEX predictions_stream');
+    await openDb(conn);
+    expect((await conn.all("SELECT name FROM pragma_index_list('predictions')")).map((r) => r.name)).toContain('predictions_stream');
   });
 
   test('more rows than one statement takes: all in one call', async () => {

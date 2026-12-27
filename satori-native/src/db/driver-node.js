@@ -12,12 +12,13 @@ const bound = (v) => {
   return Number.isInteger(v) && v >= -(2 ** 31) && v < 2 ** 31 ? BigInt(v) : v;
 };
 
-/** A database in memory, or in the file at `path`. */
-export function openNodeDb(path = ':memory:') {
+/** A database in memory, or in the file at `path`. `before`: called before each statement; what it throws is that statement's failure. */
+export function openNodeDb(path = ':memory:', { before } = {}) {
   // as the phone's SQLite is built: no foreign key checks, "text" may stand for a string
   const db = new DatabaseSync(path, { enableForeignKeyConstraints: false, enableDoubleQuotedStringLiterals: true });
   return driver({
     exec: (sql, params) => {
+      before?.();
       const rows = db.prepare(sql).all(...params.map(bound)).map((r) => ({ ...r }));
       return { rows, changes: db.prepare('SELECT changes() AS n').get().n };
     },

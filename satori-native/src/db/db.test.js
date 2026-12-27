@@ -79,6 +79,16 @@ test('a step-2 database: the URL streams go, meta stays', async () => {
   expect(await up.streams()).toEqual([]);
 });
 
+test('rows a migration cannot read stop the open: nothing is changed, and the version stays (the app says it could not start)', async () => {
+  const conn = await memoryConn();
+  await conn.run('CREATE TABLE meta (key VARCHAR PRIMARY KEY, value VARCHAR)');
+  for (const m of MIGRATIONS.slice(0, 15)) if (typeof m === 'string') await conn.run(m);
+  await conn.run(`INSERT INTO meta VALUES ('schema_version', '15'), ('keys', 'not: [a record')`);
+  await expect(openDb(conn)).rejects.toThrow();
+  expect(await conn.all('SELECT key, value FROM meta ORDER BY key'))
+    .toEqual([{ key: 'keys', value: 'not: [a record' }, { key: 'schema_version', value: '15' }]);
+});
+
 test('a step-3 database: predictions gain the engine\'s phi and weight (null on old rows)', async () => {
   const conn = await memoryConn();
   await conn.run('CREATE TABLE meta (key VARCHAR PRIMARY KEY, value VARCHAR)');
