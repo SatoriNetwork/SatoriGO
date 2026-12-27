@@ -12,6 +12,8 @@ const SETTLE_MS = 1500; // what a page does as it comes up (a glow, a change of 
 const address = (digit) => `0x${digit.repeat(40)}`;
 const MADE_UP = {
   alias: address('1'),
+  serviceAlias: address('1'), // the screens show each job's alias by its own name
+  contractAlias: address('1'),
   wallet: address('2'),
   wallets: { active: 1, wallets: [{ id: 1, active: true, name: 'Sample', address: address('2') }] },
 };

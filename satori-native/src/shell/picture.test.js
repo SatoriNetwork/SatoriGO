@@ -84,7 +84,8 @@ test('it holds only made-up names and addresses', async () => {
   await render(<Picture page="home" />);
   await settle();
   expect(state.wallets.wallets).toHaveLength(1);
-  for (const value of [state.alias, state.wallet, state.wallets.wallets[0].address]) expect(value).toMatch(/^0x(.)\1{39}$/);
+  const addresses = [state.alias, state.serviceAlias, state.contractAlias, state.wallet, state.wallets.wallets[0].address];
+  for (const value of addresses) expect(value).toMatch(/^0x(.)\1{39}$/);
 });
 
 test('an unknown page is said, not photographed as another', async () => {
