@@ -22,8 +22,9 @@ export type SatoriAsk = { kind: 'ask'; name: string; address: string } | { kind:
 
 const notNow = async () => (await getStorage().get<string[]>(NOT_NOW)) ?? [];
 
-async function question(keys: NativeSatoriKeys, walletId: string | null): Promise<SatoriAsk | null> {
-  if (!(await keys.on())) return null;
+/** What to ask: null, nothing; undefined, nothing ever, where the Satori section is not React Native's. */
+async function question(keys: NativeSatoriKeys, walletId: string | null): Promise<SatoriAsk | null | undefined> {
+  if (!(await keys.on())) return undefined;
   const wallet = useLiveStore.getState().wallets.find((w) => w.id === walletId);
   if (!wallet) return null;
   const on = await keys.list();
@@ -53,18 +54,28 @@ export function useSatoriAsk(session: DappHostSession, inFront: boolean) {
   const [ask, setAsk] = useState<SatoriAsk | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // Once React Native's section is seen to be there, it stays under a cover until this visit's question is
+  // answered: else it would be seen for a moment before its sheet.
+  const [section, setSection] = useState(false);
+  const [known, setKnown] = useState(false);
   const { unlocked, activeWalletId } = session;
 
   useEffect(() => {
     if (!nativeSatoriKeys || !inFront || !unlocked) return;
     let current = true;
-    // A phone that does not answer is not asked over: the section says what it cannot read.
     question(nativeSatoriKeys, activeWalletId).then(
-      (found) => current && setAsk(found),
-      () => undefined,
+      (found) => {
+        if (!current) return;
+        setSection(found !== undefined);
+        setAsk(found ?? null);
+        setKnown(true);
+      },
+      // A phone that does not answer is not asked over: the section says what it cannot read.
+      () => current && setKnown(true),
     );
     return () => {
       current = false;
+      setKnown(false);
       setAsk(null);
       setError('');
     };
@@ -98,5 +109,5 @@ export function useSatoriAsk(session: DappHostSession, inFront: boolean) {
     answered();
   };
 
-  return { ask, busy, error, yes, no };
+  return { ask, covers: !!ask || (section && !known), busy, error, yes, no };
 }

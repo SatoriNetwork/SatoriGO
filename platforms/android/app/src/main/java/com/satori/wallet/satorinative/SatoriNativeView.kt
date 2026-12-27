@@ -126,6 +126,8 @@ class SatoriNativeView(
         if (next.visible != was.visible) app.covers(next.visible)
         if (next.secure != was.secure) app.secret(next.secure)
         if (next.load != was.load) app.stands(next.load)
+        // Heard by src/platform/phone.native.js.
+        if (SatoriSectionRules.comesIntoSight(was, next)) host.currentReactContext?.emitDeviceEvent("satoriShown")
         back.stands(next)
     }
 

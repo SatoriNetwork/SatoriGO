@@ -31,6 +31,9 @@ object SatoriSectionRules {
             copy(load = SatoriPageRules.after(load, event), secret = secret && event != Event.ASKED)
     }
 
+    /** Whether the section comes into sight from [was] to [now]: it is told so, and looks at its accounts again. */
+    fun comesIntoSight(was: Sight, now: Sight) = now.visible && !was.visible
+
     /** Whether a motion on the section is the app in use, for the idle lock: as the app's page counts them. */
     fun isTouch(action: Int) = action == MotionEvent.ACTION_DOWN
 

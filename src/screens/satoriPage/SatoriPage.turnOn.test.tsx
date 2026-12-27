@@ -84,12 +84,29 @@ function fakeKeys(on = true) {
 }
 
 let covered: boolean[];
+/** The section's view as the shell keeps it: in sight while it is on the tab with nothing asked over it. `shows`
+ *  counts its comings into sight, at each of which it looks at its accounts again. */
+let view_: { on: boolean; inSight: boolean; shows: number };
+const look = () => {
+  const inSight = view_.on && !covered.at(-1);
+  if (inSight && !view_.inSight) view_.shows++;
+  view_.inSight = inSight;
+};
 const page: NativeSatoriPage = {
   onMessage: () => () => undefined,
   send: () => undefined,
-  cover: async (on) => void covered.push(on),
-  show: () => undefined,
-  hide: () => undefined,
+  cover: async (on) => {
+    covered.push(on);
+    look();
+  },
+  show: () => {
+    view_.on = true;
+    look();
+  },
+  hide: () => {
+    view_.on = false;
+    look();
+  },
   reload: () => undefined,
   onLoad: () => () => undefined,
   onWallet: () => () => undefined,
@@ -148,6 +165,7 @@ beforeEach(async () => {
   phoneKeys = fakeKeys();
   phone.keys = phoneKeys.keys;
   covered = [];
+  view_ = { on: false, inSight: false, shows: 0 };
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 });
 afterEach(() => {
@@ -165,6 +183,85 @@ describe('turning Satori on for the open account', () => {
     await turnOn();
     expect(phoneKeys.put).toStrictEqual([ENTRY]);
     expect(sheet()).toBeNull();
+    expect(covered.at(-1)).toBe(false);
+  });
+
+  /** A yes whose keys the phone has not taken yet. → what lets it take them. */
+  const slowPhone = () => {
+    let take!: () => void;
+    const taken = new Promise<void>((resolve) => (take = resolve));
+    const put = vi.mocked(phoneKeys.keys.put).getMockImplementation()!;
+    vi.mocked(phoneKeys.keys.put).mockImplementationOnce(async (entry) => {
+      await taken;
+      await put(entry);
+    });
+    return async () => {
+      await act(async () => take());
+      await settle();
+    };
+  };
+
+  it('ends a yes in the section coming into sight: it is out of it while the sheet is up', async () => {
+    await open();
+    expect(view_.inSight).toBe(false);
+    view_.shows = 0;
+    await turnOn();
+    expect([view_.inSight, view_.shows]).toEqual([true, 1]);
+  });
+
+  it('ends a yes in that too where the phone takes it after the person has left the tab or the wallet has locked', async () => {
+    for (const away of [{ onTab: false }, { onTab: false, unlocked: false }]) {
+      phoneKeys.kept.length = 0;
+      const view = await open();
+      const take = slowPhone();
+      await turnOn();
+      view.rerender(app(away));
+      await settle();
+      await take();
+      view_.shows = 0;
+      view.rerender(app());
+      await settle();
+      expect([sheet(), view_.inSight, view_.shows]).toEqual([null, true, 1]);
+      cleanup();
+    }
+  });
+
+  it('keeps it out of sight until the phone has the keys, where the tab is come back to first', async () => {
+    const view = await open();
+    const take = slowPhone();
+    await turnOn();
+    await chooseAgain(view);
+    expect(view_.inSight).toBe(false);
+    view_.shows = 0;
+    await take();
+    expect([sheet(), view_.inSight, view_.shows]).toEqual([null, true, 1]);
+  });
+
+  it('does not show the section for a moment before the sheet, when the tab is chosen again', async () => {
+    const view = await open();
+    await press('Not now'); // no account on at all: it is asked again
+    view.rerender(app({ onTab: false }));
+    await settle();
+    view_.shows = 0;
+    view.rerender(app());
+    await settle();
+    expect(sheet()).not.toBeNull();
+    expect(view_.shows).toBe(0); // never in sight on the way to the sheet
+  });
+
+  it('gives the section back when there is nothing to ask, when the tab is chosen again', async () => {
+    phoneKeys.kept.push(ACCOUNT.toLowerCase());
+    const view = await open();
+    await chooseAgain(view);
+    expect(sheet()).toBeNull();
+    expect(covered.at(-1)).toBe(false);
+  });
+
+  it('gives the section back when the phone does not answer', async () => {
+    phoneKeys.kept.push(ACCOUNT.toLowerCase());
+    const view = await open();
+    vi.mocked(phoneKeys.keys.list).mockRejectedValue(new Error('no answer'));
+    await chooseAgain(view);
     expect(covered.at(-1)).toBe(false);
   });
 
@@ -199,7 +296,8 @@ describe('turning Satori on for the open account', () => {
   it('shows nothing where the switch is off', async () => {
     phoneKeys = fakeKeys(false);
     phone.keys = phoneKeys.keys;
-    await open();
+    const view = await open();
+    await chooseAgain(view);
     expect(sheet()).toBeNull();
     expect(covered).not.toContain(true);
     expect(phoneKeys.keys.list).not.toHaveBeenCalled();

@@ -35,6 +35,16 @@ class SatoriSectionRulesTest {
     }
 
     @Test
+    fun `it is told each time it comes into sight, and at no other change`() {
+        for (was in listOf(Sight(tab = true), up.copy(tab = false), up.copy(covered = true))) {
+            assertTrue("$was", SatoriSectionRules.comesIntoSight(was, up))
+        }
+        for ((was, now) in listOf(up to up, up to up.copy(secret = true), up to up.copy(covered = true), up.copy(tab = false) to up.copy(covered = true))) {
+            assertFalse("$was to $now", SatoriSectionRules.comesIntoSight(was, now))
+        }
+    }
+
+    @Test
     fun `a section that could not start stays failed until it is asked for again`() {
         val failed = Sight(tab = true).after(Event.FAILED)
         assertEquals(Load.FAILED, failed.load)

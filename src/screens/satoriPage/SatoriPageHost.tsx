@@ -48,7 +48,7 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
   const satori = useSatoriAsk(session, inFront);
   // The view is out of the way for as long as a request waits, wherever the person is: a return to the tab
   // or an unlock then has nothing of the site to put over the sheet.
-  const asking = !!pending || !!satori.ask;
+  const asking = !!pending || satori.covers;
   // The view goes first: until the shell's word that it is gone, what is asked ends above the app's bar
   // and counts no first second. The word of an asking since ended counts for nothing.
   const [gone, setGone] = useState(false);
