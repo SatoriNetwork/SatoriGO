@@ -11,6 +11,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/chain/config.js`: the chain comes from `src/platform/env.js`, as the phone's engine cannot read `import.meta.env`.
 - `src/nostr/nip04.js`: AES from `@noble/ciphers`, as the phone's engine has no `crypto.subtle`.
 - `src/chain/abi.test.js`, `src/chain/config.test.js`: the contracts' own repository is named by `SATORI_CONTRACTS`, not by a fixed path.
+- `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker
 - `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`
 - `src/neuron/health.test.js`: it expects the app's words where the site's say a browser's
 - `src/parts/phone.js`: this is the phone app, always, and it runs the daily job
@@ -31,7 +32,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/db/{driver,driver-node,driver-phone}.js`, `src/db/driver.test.js`, `test/memory-db.js`: new here, SQLite where the site has DuckDB (the phone's op-sqlite, Node's `node:sqlite` in tests)
 - `src/db/{device,device-storage,device-phone}.js`, `src/db/device.test.js`: new here, what the site keeps in `localStorage`. The values are kept in memory (`device-storage.js`) until the app has op-sqlite: then `device-phone.js` becomes `device-storage.android.js`
 
-`test/fixtures` holds the site's files that the copied tests read.
+`test/fixtures` holds the site's files that the copied tests read, and `test/fake-*.js` are the site's stand-ins.
 
 ## Folders
 

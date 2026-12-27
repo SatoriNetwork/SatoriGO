@@ -4,6 +4,7 @@ The copied logic is the website's. Where it leans on something a browser has, th
 
 - `env.js`: the settings the site's build takes from `import.meta.env`. In the app they are app.satorinet.io's.
 - `globals.js`, `globals.native.js`: what is installed before the logic loads. Each entry of the app imports `./platform/globals` first, without the extension, so React Native takes the `.native` file. Today: a standard `URL`.
+- `handoff.js`: what `neuron/base.js` asks of the site's service worker. There is none, so a batch is sent at once.
 
 Not here yet:
 
