@@ -20,4 +20,8 @@ ext {
     junitVersion = '4.13.2'
     // For React Native and its native libraries, in a build with the satoriNative switch on.
     ndkVersion = '27.1.12297006'
+    // The SQLite library's (read by no other): the Kotlin the Android Gradle plugin here already brings.
+    kotlinVersion = '2.2.10'
+    // react-native-svg's: it looks for React Native from this folder up, and it is in satori-native.
+    REACT_NATIVE_NODE_MODULES_DIR = "$rootDir/../../satori-native/node_modules/react-native"
 }

@@ -129,7 +129,9 @@ A switch, the Gradle property `satoriNative`, puts this into the app. It is off 
 
 `-PreactNativeArchitectures=x86_64` builds for an emulator alone. It needs Android's NDK 27.1.12297006, CMake 3.22.1, and a JDK 17 beside the one Gradle runs on (React Native's plugin is compiled with it). The page asks whether a build has the switch on with the `SatoriPage` plugin's `nativeSection()`, answered `{on}`.
 
-- `index.js` is what the APK runs; what it shows today is `src/shell/proof.js`
+- `index.js` is what the APK runs; what it shows today is `src/shell/proof.js`. It installs `crypto.getRandomValues` (react-native-get-random-values) before anything else loads, for the screens and the job alike
+- The packages with native code in `package.json` are linked by React Native's autolinking: `@op-engineering/op-sqlite` (the database, SQLite built into the app), `react-native-svg`, `react-native-get-random-values`. op-sqlite's Gradle file needs `platforms/package.json` to be there, and `variables.gradle` names its `kotlinVersion` and where react-native-svg finds React Native
+- `babel.config.js` writes the version the section shows, `android-<package version>+<commit>`
 - `platforms/android/app/react.gradle` and `react.settings.gradle` are the switch
 - `satorinative/SatoriReact.kt` starts React Native, once a process; a Kotlin module of our own is one line there
 - the day's run: where `daily/Daily.kt` asked the site's hidden page it starts the task `SatoriDaily` (`daily/DailyNative.kt`, `satorinative/SatoriDaily*.kt`; `src/dailytask.js` says what passes)

@@ -9,7 +9,7 @@ module.exports = [
     languageOptions: {
       sourceType: 'module',
       parserOptions: { ecmaFeatures: { jsx: true } },
-      globals: { ...globals['shared-node-browser'], __DEV__: 'readonly' },
+      globals: { ...globals['shared-node-browser'], __DEV__: 'readonly', __SATORI_VERSION__: 'readonly' },
     },
     rules: { 'no-unused-vars': ['error', { argsIgnorePattern: '^_' }] },
   },

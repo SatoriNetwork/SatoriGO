@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "No packages here. The SQLite library's Gradle file reads this path in a build with the satoriNative switch on."
+}

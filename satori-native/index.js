@@ -1,5 +1,7 @@
 // The section's JavaScript, as the APK carries it.
-// store.js stays the first import: it sets what the copied files read as they load.
+// The first two stay first, in this order: they set what the logic and its libraries read as they load, the engine's
+// missing secure random (@noble looks for it once) and then localStorage.
+import 'react-native-get-random-values';
 import './src/platform/store';
 import { AppRegistry } from 'react-native';
 import { Proof, proofTask } from './src/shell/proof';

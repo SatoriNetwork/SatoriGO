@@ -14,6 +14,7 @@ export const phone = () => ({
   db: { open: openOpfsDb },
   keys: { accounts: vault.accounts, read: vault.read, record: recordFromEntry, restKey },
   platform: {
+    version: __SATORI_VERSION__, // android-<package version>+<the build's commit>: babel.config.js writes it
     copy: writeText,
     share: ({ url }) => Share.share({ message: url }),
     reload: () => NativeModules.SatoriFrame.reload(),

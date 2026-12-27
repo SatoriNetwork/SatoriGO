@@ -32,6 +32,12 @@ dependencies {
 if (on) {
     project.pluginManager.apply('com.facebook.react')
     android.ndkVersion = rootProject.ext.ndkVersion
+    // The bundle names the commit it was built from (satori-native/babel.config.js): a new commit bundles again.
+    def commit = providers.exec {
+        commandLine 'git', 'rev-parse', '--short', 'HEAD'
+        ignoreExitValue = true
+    }.standardOutput.asText.get()
+    tasks.matching { it.name.startsWith('createBundle') }.configureEach { inputs.property('commit', commit) }
     // The job with no screen is in the manifest of a build with the switch on only.
     androidComponents.onVariants(androidComponents.selector().all()) { variant ->
         variant.sources.manifests.addStaticManifestFile('src/reactOn/AndroidManifest.xml')
