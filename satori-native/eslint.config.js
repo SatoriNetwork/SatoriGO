@@ -15,7 +15,6 @@ module.exports = [
   },
   {
     files: ['src/{screens,parts,shell}/**/*.{js,jsx}'],
-    languageOptions: { globals: { requestAnimationFrame: 'readonly', cancelAnimationFrame: 'readonly' } }, // React Native's
     plugins: { 'react-hooks': reactHooks },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'warn' },
   },

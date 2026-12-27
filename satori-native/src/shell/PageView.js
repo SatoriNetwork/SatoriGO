@@ -1,5 +1,6 @@
 // One page on the screen, and how it scrolls. A page left is kept, hidden, so what was typed in it and where it was
 // scrolled to are there on the way back.
+/* global requestAnimationFrame, cancelAnimationFrame */ // React Native's
 import { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useAppState } from '../parts/state.js';
