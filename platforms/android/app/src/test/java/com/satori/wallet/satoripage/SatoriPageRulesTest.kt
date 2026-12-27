@@ -411,6 +411,36 @@ class SatoriPageRulesTest {
         assertEquals(1, times)
     }
 
+    private fun cover() = SatoriPageRules.Cover({ draws.add(it) }, { ms, then -> bounds.add(ms to then) })
+
+    @Test
+    fun aViewMadeAnewWithSomethingAskedOverTheTabIsNotSeenUntilThatIsTakenOff() {
+        val cover = cover()
+        cover.ask(true, Sight(tab = true, load = Load.SHOWN)) {}
+        // That view closed, and the app come back to: another is made, put on the tab, and its page arrives.
+        var view = cover.made(front = true).copy(tab = true).after(Event.ARRIVED)
+        assertEquals(Load.SHOWN, view.load)
+        assertFalse(view.visible)
+        cover.ask(false, view) { view = view.copy(covered = false) }
+        assertFalse(view.visible)
+        draws.last().run()
+        assertTrue(view.visible)
+    }
+
+    @Test
+    fun aViewMadeWithNothingAskedOverTheTabStartsAsAnyView() {
+        val cover = cover()
+        assertEquals(Sight(), cover.made(front = true))
+        assertEquals(Sight(front = false), cover.made(front = false))
+        // Asked over the tab with no view on the screen: no draw is waited for. Then taken off again, its draw
+        // not yet told: nothing is over it.
+        var told = false
+        cover.ask(true, null) { told = true }
+        assertTrue(told)
+        cover.ask(false, null) {}
+        assertEquals(Sight(), cover.made(front = true))
+    }
+
     @Test
     fun theWindowIsSecureForThePagesSecretOnlyWhileThePageIsSeenAndAgainWhenItIsSeenAgain() {
         val seen = Sight(tab = true, front = true, covered = false, load = Load.SHOWN, secret = true)

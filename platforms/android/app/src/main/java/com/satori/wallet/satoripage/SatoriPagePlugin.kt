@@ -10,6 +10,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.satori.wallet.MainActivity
 import com.satori.wallet.daily.DailyPhone
 import com.satori.wallet.satoripage.SatoriPageRules.Asked
+import com.satori.wallet.satoripage.SatoriPageRules.Cover
 
 /** `SatoriPage` in src/platform/native.ts: the app's page tells the Satori view where to be and what the wallet answers. */
 @CapacitorPlugin(name = "SatoriPage")
@@ -17,7 +18,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     private var page: SatoriPageView? = null
     // Asked of the tab (show, hide), and of what the app asks the person over it.
     private val tab = Asked(::atDraw, ::later)
-    private val cover = Asked(::atDraw, ::later)
+    private val cover = Cover(::atDraw, ::later)
 
     // The daily run's job, set again where a force stop had taken it.
     override fun load() {
@@ -31,7 +32,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     fun show(call: PluginCall) = onScreen(call) {
         tab.drop()
         if (stopped) return@onScreen stands(SatoriPageRules.Load.STOPPED)
-        val made = page ?: SatoriPageView(activity, this, DailyPhone.daily(context)).also {
+        val made = page ?: SatoriPageView(activity, this, DailyPhone.daily(context), cover::made).also {
             page = it
             (activity as MainActivity).addUnderCover(it.holder)
         }
@@ -49,7 +50,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     fun cover(call: PluginCall) {
         activity.runOnUiThread {
             val on = call.getBoolean("on") == true
-            cover.once(SatoriPageRules.coversAtOnce(on, page?.sight)) {
+            cover.ask(on, page?.sight) {
                 page?.cover(on)
                 call.resolve()
             }

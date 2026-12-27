@@ -119,7 +119,7 @@ describe('The Satori tab’s view and the daily run', () => {
   // taken to be in front: nothing would tell it otherwise until the app was.
   it('says whether it is on the screen with the app in front, as it is now, and can be closed', () => {
     expect(view()).toContain('override val running get() = sight.running');
-    expect(view()).toContain('var sight = Sight(front = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))');
+    expect(view()).toContain('var sight = made(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))');
     expect(view()).toContain('override fun close() = app.closedForRun()');
   });
 

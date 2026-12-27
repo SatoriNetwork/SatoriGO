@@ -280,6 +280,24 @@ object SatoriPageRules {
     }
 
     /**
+     * What is asked over the tab, as the app's page last asked of `cover`. That page asks only as this
+     * changes, so it is kept here, apart from any view, and a view made anew starts so.
+     */
+    class Cover(atDraw: (Runnable) -> Unit, later: (Long, Runnable) -> Unit) {
+        private val asked = Asked(atDraw, later)
+        private var on = false
+
+        /** [on] is asked: [then] when [Asked] does it, [view] being how the view up stands, where one is. */
+        fun ask(on: Boolean, view: Sight?, then: () -> Unit) {
+            this.on = on
+            asked.once(coversAtOnce(on, view), then)
+        }
+
+        /** How a view stands as it is made. [front]: the app is the one in use. */
+        fun made(front: Boolean) = Sight(front = front, covered = on)
+    }
+
+    /**
      * Where [url] opens, as the web view writes it (whole, lower case scheme and host). The
      * site stays in the view; any other web address opens in the phone's browser; what is no
      * web address (a file, an intent, a script) opens nowhere. A frame inside the page is the

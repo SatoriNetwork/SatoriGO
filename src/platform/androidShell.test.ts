@@ -235,7 +235,8 @@ describe('The Satori page’s own bar on Android', () => {
   // wallet and as an approval comes up, and no bar as one goes. What counts of two askings, and how long the draw
   // is waited for, is SatoriPageRulesTest's: here, that the plugin asks both of the page's web view.
   it('is hidden, covered and uncovered once the app’s page has drawn what changed, or at the bound', () => {
-    expect(satoriPlugin).toMatch(/private val tab = Asked\(::atDraw, ::later\)\s*private val cover = Asked\(::atDraw, ::later\)/);
+    expect(satoriPlugin).toMatch(/private val tab = Asked\(::atDraw, ::later\)\s*private val cover = Cover\(::atDraw, ::later\)/);
+    expect(satoriPlugin).toContain('SatoriPageView(activity, this, DailyPhone.daily(context), cover::made)');
     expect(satoriPlugin).toMatch(/fun show\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.drop\(\)/);
     expect(satoriPlugin).toMatch(/fun hide\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.once \{ page\?\.hide\(\) \}/);
     expect(satoriPlugin).toMatch(
@@ -249,7 +250,7 @@ describe('The Satori page’s own bar on Android', () => {
   // that the plugin asks that rule, and answers only after the view was told, which sets it in the same turn.
   it('answers what is asked over the tab only once the view’s visibility is set', () => {
     const cover = satoriPlugin.split('fun cover(call: PluginCall)')[1].split('@PluginMethod')[0];
-    expect(cover).toMatch(/cover\.once\(\s*SatoriPageRules\.coversAtOnce\(/);
+    expect(cover).toMatch(/cover\.ask\(on, page\?\.sight\) \{/);
     expect(cover.match(/\.resolve\(/g)).toHaveLength(1);
     expect(cover).not.toContain('onScreen'); // that one answers as it returns, the view still to be told
     const told = cover.indexOf('page?.cover(');

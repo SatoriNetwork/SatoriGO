@@ -44,7 +44,12 @@ import kotlin.math.roundToInt
  * one that starts otherwise closes it.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-class SatoriPageView(private val activity: ComponentActivity, private val app: Events, private val daily: Daily) : Tab {
+class SatoriPageView(
+    private val activity: ComponentActivity,
+    private val app: Events,
+    private val daily: Daily,
+    made: (front: Boolean) -> Sight,
+) : Tab {
     interface Events {
         /** A message of the site's own page, and the web view's word on its origin. */
         fun said(text: String, origin: String)
@@ -73,7 +78,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         outlineProvider = ViewOutlineProvider.BOUNDS
         clipToOutline = true
     }
-    var sight = Sight(front = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    var sight = made(activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         private set
     // Where the app put the view, in CSS px from the screen's edges (show).
     private var top = 0.0
