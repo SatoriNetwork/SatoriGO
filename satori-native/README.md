@@ -12,6 +12,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/neuron/records.test.js`: a Nostr key made for this test where the site's has its own; DuckDB's `range()` is a recursive query
 - `src/nostr/nip04.js`: AES from `@noble/ciphers`, as the phone's engine has no `crypto.subtle`.
 - `src/chain/abi.test.js`, `src/chain/config.test.js`: the contracts' own repository is named by `SATORI_CONTRACTS`, not by a fixed path.
+- `src/wallets.js`: the list is kept by `src/platform/store.js`, not IndexedDB; `setAsideWalletFile` is not here, as removing a wallet is done in the wallet
 - `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker
 - `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`
 - `src/neuron/health.test.js`: it expects the app's words where the site's say a browser's

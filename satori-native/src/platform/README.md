@@ -4,12 +4,12 @@ The copied logic is the website's. Where it leans on something a browser has, th
 
 - `env.js`: the settings the site's build takes from `import.meta.env`. In the app they are app.satorinet.io's.
 - `globals.js`, `globals.native.js`: what is installed before the logic loads. Each entry of the app imports `./platform/globals` first, without the extension, so React Native takes the `.native` file. Today: a standard `URL`.
+- `store.js`: `localStorage`, and the entries the site keeps in IndexedDB (the wallet list, the daily run's state), over `db/device.js`. `globals.native.js` imports it, so it is there before anything reads it.
 - `handoff.js`: what `neuron/base.js` asks of the site's service worker. There is none, so a batch is sent at once.
 
 Not here yet:
 
 - A secure random (`crypto.getRandomValues`). It needs native code. It must be installed before any `@noble` or `viem` import, as `@noble` reads `globalThis.crypto` once, when its module loads: it goes first in `globals.native.js`.
-- `localStorage` (`chain/streamOrientation.js`: which way round a price stream is shown). Without it each start learns it again.
 
 ## What Hermes lacks (React Native 0.88.2)
 
