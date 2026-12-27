@@ -73,9 +73,9 @@ export function Tile({ title, aside, children, style, testID }) {
 }
 
 /** The segmented control: `options` [{ value, label, n?, testID? }], the one that equals `value` pressed. */
-export function Segmented({ options, value, onChange, disabled, testID }) {
+export function Segmented({ options, value, onChange, disabled, testID, style }) {
   return (
-    <View testID={testID} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 8 }}>
+    <View testID={testID} style={[{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 8 }, style]}>
       {options.map((o) => (
         <Button key={o.value} testID={o.testID} pressed={o.value === value} disabled={disabled} onPress={() => onChange(o.value)}
           label={o.label}>
