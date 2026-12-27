@@ -1,0 +1,250 @@
+// The frame whole, with a stand-in for the app. What of the logic is not here yet is stood in for by name.
+jest.mock('../platform/store.js', () => {
+  const kept = new Map([['satori-theme', 'system']]);
+  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
+  globalThis.storeLoaded = !globalThis.stateLoaded;
+  return {};
+}, { virtual: true });
+jest.mock('../parts/state.js', () => {
+  globalThis.stateLoaded = true;
+  return jest.requireActual('../parts/state.js');
+});
+jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place in a test'); } }), { virtual: true });
+jest.mock('../util.js', () => require('../parts/testStandIns.js').util, { virtual: true });
+jest.mock('../neuron/health.js', () => require('../parts/testStandIns.js').health, { virtual: true });
+jest.mock('../nostr/satori.js', () => require('../parts/testStandIns.js').satori, { virtual: true });
+jest.mock('../chain/streamOrientation.js', () => require('../parts/testStandIns.js').orientation, { virtual: true });
+
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { BackHandler, NativeModules, Text } from 'react-native';
+import Root from './Root.js';
+import { createStart } from './start.js';
+import { FIRST, PAGES } from './pages.js';
+import { Section, useDark, useSecret } from './frame.js';
+import { state } from '../parts/state.js';
+
+let press; // Android's Back, as React Native hands it on
+jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, handler) => {
+  press = handler;
+  return { remove: () => {} };
+});
+
+jest.setTimeout(60_000); // the first drawing compiles React Native's parts: over 5 s on a cold cache, 22 s on a busy machine
+
+const fresh = JSON.stringify(state);
+let app;
+beforeEach(() => {
+  Object.assign(state, { lastCard: undefined, cached: null }, JSON.parse(fresh));
+  NativeModules.SatoriFrame = { wallet: jest.fn(), secret: jest.fn() };
+  const actions = {
+    go(where) {
+      const [tab, ...id] = where.split('/');
+      state.tab = tab;
+      if (tab === 'models') state.modelOpen = id.join('/');
+    },
+    closeModel: () => { state.modelOpen = ''; },
+    openStream: (id) => { state.streamOpen = id; },
+    setTheme: (t) => { state.theme = t; },
+    share: jest.fn(),
+    setAside: jest.fn(),
+    dismissNotice: () => { state.noticeDismissed = true; },
+  };
+  app = { actions, start: jest.fn(async () => { state.screen = 'home'; }) };
+  for (const page of PAGES) page.screen = null;
+});
+
+const open = (props) => render(<Root section={createStart(() => app)} {...props} />);
+const tap = (id) => fireEvent.press(screen.getByTestId(id));
+const back = async () => {
+  let taken;
+  await act(() => { taken = press(); });
+  return taken;
+};
+const has = (id) => !!screen.queryByTestId(id);
+const give = (id, Screen) => { PAGES.find((p) => p.id === id).screen = () => Screen; };
+
+test('the phone\'s store is there before the state is first read', () => {
+  expect(globalThis.storeLoaded).toBe(true);
+});
+
+test('the section starts the app once, and shows Home under its header, over its bar', async () => {
+  await open({ top: 24, edge: 16 });
+  expect(app.start).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId('page-home')).toBeTruthy();
+  for (const id of ['brand', 'theme-toggle', 'tab-game', 'tab-home', 'tab-menu', 'tab-app-wallet']) expect(has(id)).toBe(true);
+  expect(screen.getByTestId('header').props.style).toMatchObject({ paddingTop: 24 });
+  expect(screen.getByTestId('bar').props.style).toMatchObject({ paddingBottom: 16 });
+});
+
+test('the bar and the menu open the pages, the menu listing those for this person', async () => {
+  await open();
+  await tap('tab-menu');
+  expect(has('tab-settings')).toBe(true);
+  expect(has('tab-admin')).toBe(false);
+  await act(() => { state.admin.shown = true; });
+  expect(has('tab-admin')).toBe(true);
+  await tap('tab-streams');
+  expect(state.tab).toBe('streams');
+  expect(has('tab-menu-list')).toBe(false);
+  expect(screen.getByTestId('page-streams')).toBeTruthy();
+  await tap('tab-game');
+  expect(state.tab).toBe('game');
+});
+
+test('the menu closes on a tap outside it, and on Back', async () => {
+  await open();
+  await tap('tab-menu');
+  await tap('menu-away');
+  expect(has('tab-menu-list')).toBe(false);
+  await tap('tab-menu');
+  expect(await back()).toBe(true);
+  expect(has('tab-menu-list')).toBe(false);
+});
+
+test('the Wallet button goes back to the wallet', async () => {
+  await open();
+  await tap('tab-app-wallet');
+  expect(NativeModules.SatoriFrame.wallet).toHaveBeenCalled();
+});
+
+test('a page gets the app\'s actions, and keeps what was typed in it when left', async () => {
+  let drawn = 0;
+  const Screen = ({ a }) => {
+    const { useState } = require('react');
+    const [n] = useState(() => ++drawn);
+    return <Text testID="in-wallet" onPress={() => a.go('models')}>{`drawn ${n}`}</Text>;
+  };
+  give('wallet', Screen);
+  await open();
+  await act(() => app.actions.go('wallet'));
+  await tap('in-wallet');
+  expect(state.tab).toBe('models');
+  await act(() => app.actions.go('wallet'));
+  expect(screen.getByText('drawn 1')).toBeTruthy();
+});
+
+test('a page is asked for only when first opened', async () => {
+  const asked = jest.fn(() => () => null);
+  PAGES.find((p) => p.id === 'market').screen = asked;
+  await open();
+  expect(asked).not.toHaveBeenCalled();
+  await act(() => app.actions.go('market'));
+  expect(asked).toHaveBeenCalled();
+});
+
+test('Back returns along the pages been to, and at the first is the wallet\'s', async () => {
+  await open();
+  await act(() => app.actions.go('wallet'));
+  await act(() => app.actions.go('models/m'));
+  expect(await back()).toBe(true);
+  expect(state.tab).toBe('wallet');
+  expect(await back()).toBe(true);
+  expect(state.tab).toBe('home');
+  expect(await back()).toBe(false);
+});
+
+test('a page that breaks fails alone, and can be tried again', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  let broken = true;
+  give('home', () => {
+    if (broken) throw new Error('no such thing');
+    return <Text>Home drawn</Text>;
+  });
+  await open();
+  expect(screen.getByText('no such thing')).toBeTruthy();
+  expect(has('tab-app-wallet')).toBe(true);
+  broken = false;
+  await tap('try-again');
+  expect(screen.getByText('Home drawn')).toBeTruthy();
+  console.error.mockRestore();
+});
+
+test('a start that fails says so, keeps the way to the wallet, and is tried again', async () => {
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  app.start.mockImplementationOnce(async () => { throw new Error('no engine'); });
+  await open();
+  expect(screen.getByText('no engine')).toBeTruthy();
+  expect(has('tab-app-wallet')).toBe(true);
+  await tap('try-again');
+  expect(app.start).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId('page-home')).toBeTruthy();
+  console.error.mockRestore();
+});
+
+test('before Home the bar holds the Wallet button alone', async () => {
+  app.start = jest.fn();
+  await open();
+  expect(screen.getByText('Opening…')).toBeTruthy();
+  expect(has('tab-app-wallet')).toBe(true);
+  expect(has('tab-home')).toBe(false);
+  expect(has('page-home')).toBe(false);
+});
+
+test('the app\'s own failure is said, with a way to try again', async () => {
+  app.start = jest.fn(() => { Object.assign(state, { screen: 'fatal', fatal: 'The app did not start: no keys' }); });
+  await open();
+  expect(screen.getByText('The app did not start: no keys')).toBeTruthy();
+  await tap('try-again');
+  expect(app.start).toHaveBeenCalledTimes(2);
+});
+
+test('a database that will not open can be set aside', async () => {
+  app.start = jest.fn(() => { Object.assign(state, { screen: 'damaged', fatal: 'bad file' }); });
+  await open();
+  await tap('set-aside');
+  expect(app.actions.setAside).toHaveBeenCalled();
+});
+
+test('with no account on, it says where one is turned on', async () => {
+  app.start = jest.fn(() => { state.screen = 'setup'; });
+  expect(FIRST).toBeNull();
+  await open();
+  expect(screen.getByText(/Settings, then Satori/)).toBeTruthy();
+});
+
+test('dark is the wallet\'s until one is chosen in the section', async () => {
+  const seen = [];
+  give('home', () => {
+    seen.push(useDark());
+    return null;
+  });
+  const section = createStart(() => app);
+  const drawn = await render(<Root section={section} dark />);
+  expect(seen.at(-1)).toBe(true);
+  expect(state.systemDark).toBe(true);
+  await drawn.rerender(<Root section={section} dark={false} />);
+  expect(seen.at(-1)).toBe(false);
+  await tap('theme-toggle');
+  expect(state.theme).toBe('dark');
+  expect(seen.at(-1)).toBe(true);
+});
+
+test('the header names the account in use, and its name opens the Wallet page', async () => {
+  await open();
+  await act(() => { state.wallets = { active: 1, wallets: [{ id: 1, active: true, name: 'Savings', address: '0xabc' }] }; });
+  await tap('app-wallet');
+  expect(state.tab).toBe('wallet');
+  expect(screen.getByText('Savings')).toBeTruthy();
+});
+
+test('Share is there with an invite link, and says what it earns', async () => {
+  await open();
+  expect(has('share')).toBe(false);
+  await act(() => { state.base.inviteLink = 'https://x.example/?ref=1'; });
+  await tap('share');
+  expect(app.actions.share).toHaveBeenCalled();
+  await act(() => { state.shareSaid = true; });
+  expect(screen.getByTestId('share-said')).toBeTruthy();
+});
+
+test('a secret on a page keeps the window from screenshots while it shows', async () => {
+  give('settings', () => {
+    useSecret(true);
+    return <Section id="backup"><Text>secret</Text></Section>;
+  });
+  await open();
+  await act(() => app.actions.go('settings'));
+  expect(NativeModules.SatoriFrame.secret).toHaveBeenLastCalledWith(true);
+  await act(() => app.actions.go('home'));
+  expect(NativeModules.SatoriFrame.secret).toHaveBeenLastCalledWith(false);
+});

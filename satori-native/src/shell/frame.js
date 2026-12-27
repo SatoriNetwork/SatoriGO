@@ -2,7 +2,7 @@
 // defaults here.
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
-import { goBack } from './back.js';
+import { createTrail, goBack } from './back.js';
 
 /** One section's frame. `onSecret(on)` is told as a secret comes on the screen and leaves it. */
 export function createFrame({ onSecret = () => {} } = {}) {
@@ -11,6 +11,8 @@ export function createFrame({ onSecret = () => {} } = {}) {
   let secrets = 0;
   let wanted = ''; // the section last asked for, until it is scrolled to
   let asked = 0;
+  let top = false; // the page `go` asked for, with no section: it shows from its top
+  const trail = createTrail();
   return {
     closes(close) {
       open.push(close);
@@ -19,8 +21,13 @@ export function createFrame({ onSecret = () => {} } = {}) {
         if (at >= 0) open.splice(at, 1);
       };
     },
+    /** The page on the screen, told at each change: Back returns along these. */
+    at: trail.on,
     /** Android's Back. False: it is the wallet's. */
-    back: (state, a) => goBack(open, state, a),
+    back(state, a) {
+      top = false; // a page returned to stays where it was
+      return goBack(open, trail, state, a);
+    },
     claimSecret() {
       if (++secrets === 1) onSecret(true);
       return () => {
@@ -32,6 +39,7 @@ export function createFrame({ onSecret = () => {} } = {}) {
       ...a,
       go(where, section = '') {
         wanted = section;
+        top = !section;
         asked++;
         a.go(where, section);
         for (const listener of [...listeners]) listener();
@@ -42,6 +50,12 @@ export function createFrame({ onSecret = () => {} } = {}) {
       return () => void listeners.delete(listener);
     },
     asked: () => asked,
+    /** Whether the page now coming onto the screen starts at its top: answered yes once. */
+    fresh() {
+      const was = top;
+      top = false;
+      return was;
+    },
     /** Whether `id` is the section asked for: answered yes once. */
     take(id) {
       if (wanted !== id) return false;
@@ -52,13 +66,14 @@ export function createFrame({ onSecret = () => {} } = {}) {
 }
 
 export const FrameContext = createContext(createFrame());
-export const DarkContext = createContext(false);
+/** null outside a frame. */
+export const DarkContext = createContext(null);
 /** Whether the page is the one on the screen: a page left is kept, hidden, with what was typed in it. */
 export const ShownContext = createContext(true);
 /** Scrolls the page to one of its views. */
 export const ScrollContext = createContext(() => {});
 
-export const useDark = () => useContext(DarkContext);
+export const useDark = () => useContext(DarkContext) ?? false;
 
 /** While `open`, Android's Back calls `close`. */
 export function useBack(open, close) {
