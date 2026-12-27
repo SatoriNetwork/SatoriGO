@@ -1,6 +1,6 @@
 // What app.js takes from the phone: the database's files (db), the wallet's Satori keys (keys) and what a browser did for
 // the site (platform). `reload` and the clipboard are the section's own Kotlin module's (SatoriFrame).
-import { AppState, NativeModules, Share } from 'react-native';
+import { AppState, DeviceEventEmitter, NativeModules, Share } from 'react-native';
 import { openOpfsDb } from '../db/opfs.js';
 import { restKey } from '../keys/atrest.js';
 import { recordFromEntry } from '../keys/index.js';
@@ -19,8 +19,13 @@ export const phone = () => ({
     share: ({ url }) => Share.share({ message: url }),
     reload: () => NativeModules.SatoriFrame.reload(),
     onWake(fn) {
-      const s = AppState.addEventListener('change', (to) => to === 'active' && fn());
-      return () => s.remove();
+      const back = AppState.addEventListener('change', (to) => to === 'active' && fn());
+      // SatoriNativeView.kt: the view shown again, as after the wallet's question, which leaves the app in front
+      const shown = DeviceEventEmitter.addListener('satoriShown', fn);
+      return () => {
+        back.remove();
+        shown.remove();
+      };
     },
   },
 });
