@@ -3,6 +3,8 @@
 // public/inpage-evm.js, and a `satoriGoPort` standing where the web view's stands), and the wallet's
 // dev server in another, its stand-in phone (src/platform/native.dev.ts) at the other end. The
 // origin handed to the wallet is the browser's own word on the frame that spoke, as on the phone.
+// What the site asks is shown only with the app's Satori tab in front, so the tab is opened after each
+// unlock, and left for the Wallet tab to lock or to change the account.
 //   1. the wallet locked: what is public is answered; the connection is asked only once it is open;
 //   2. no to the connection, and no to the link: the site is told, nothing is bound, it can ask again;
 //   3. yes to both: the site has the Base account and shows its neuron; the link is all that is signed;
@@ -11,6 +13,9 @@
 //   6. the site's storage cleared, then Connect with the wallet locked, or on another account: the site
 //      says so and connects nothing.
 // And at 3, the site's alias and Nostr key are the two the wallet makes from the account's private key.
+// The first sheet that asks to connect and the first that asks to sign reach the window's lower edge
+// once the stand-in has answered that no view is in the way, and their yes takes no press in its first
+// second and takes one after.
 // A fresh phrase each run, never funded; nothing is sent on any chain. The Satori Service and the
 // relays are cut off, so a run registers no neuron and publishes nothing.
 //
@@ -82,6 +87,25 @@ await wallet.addInitScript(() => {
   };
   window.chrome = Object.assign(window.chrome ?? {}, { storage: { local } });
 });
+// Each yes on a sheet: how long it was held from when it was drawn, and at its arming how far above the
+// window's lower edge the sheet ended. A click() waits out a held button, so the page has to look itself.
+await wallet.addInitScript(() => {
+  let yes = null;
+  let drawn = 0;
+  new MutationObserver(() => {
+    const sheet = document.querySelector('[data-testid=dapp-host-overlay]');
+    const now = sheet?.querySelector('[data-testid=dapp-approve]') ?? null;
+    if (now !== yes) {
+      yes = now;
+      drawn = performance.now();
+      window.yesArmed = null;
+    }
+    if (yes && !yes.disabled && !window.yesArmed) {
+      const gap = Math.round(innerHeight - sheet.getBoundingClientRect().bottom);
+      window.yesArmed = { held: Math.round(performance.now() - drawn), gap };
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] });
+});
 const siteContext = await browser.newContext(phone);
 await siteContext.route(SERVICE, (route) => route.abort());
 await siteContext.routeWebSocket(/^wss?:/, () => {});
@@ -130,7 +154,9 @@ const connectButton = site.locator(`[data-test=connect-to][data-rdns="${RDNS}"]`
 const declinedOnSite = async () => {
   await site.locator('[data-test=connect-step] p.error', { hasText: DECLINED }).waitFor({ timeout: 30_000 });
 };
+const openTab = (name) => on(wallet, `live-tab-${name}`).click();
 const lock = async () => {
+  await openTab('assets');
   await on(wallet, 'live-lock-btn').click();
   await on(wallet, 'live-unlock').waitFor();
 };
@@ -138,11 +164,19 @@ const unlock = async () => {
   await on(wallet, 'live-unlock').fill(PASSWORD);
   await on(wallet, 'live-unlock').press('Enter');
   await on(wallet, 'live-home').waitFor({ timeout: SLOW });
+  await openTab('network');
 };
 /** Nothing of an approval for a few seconds: long enough for one to have come. */
 const nothingShown = async () => {
   await sleep(4000);
   return (await overlay.count()) === 0;
+};
+/** The sheet now up, once its yes can be pressed: where it ends, and that the yes was held its second. */
+const checkSheet = async (name) => {
+  const armed = await wallet.waitForFunction(() => window.yesArmed, null, { timeout: 30_000 });
+  const { held, gap } = await armed.jsonValue();
+  check(gap === 0, `the ${name} sheet reaches the window's lower edge (${gap} px above it)`);
+  check(held >= 950, `and its yes takes no press in its first second (held ${held} ms)`);
 };
 const shoot = async (name) => {
   if (!SHOTS) return;
@@ -228,6 +262,7 @@ try {
   await approval.waitFor({ timeout: 30_000 });
   check((await on(wallet, 'dapp-origin').innerText()) === SITE, 'open: it is asked, and names the site');
   check((await on(wallet, 'dapp-wallet-address').innerText()).startsWith(address.slice(0, 10)), 'with this account');
+  await checkSheet('Connect');
   await shoot('connect');
 
   // 2. No to the connection.
@@ -248,6 +283,7 @@ try {
     words.startsWith('Satori: link this alias to my wallet\n') && words.includes(`wallet: ${address}`),
     'yes to the connection: the link is asked to be signed, shown in its words',
   );
+  await checkSheet('Sign');
   await shoot('sign');
   await on(wallet, 'dapp-reject').click();
   await declinedOnSite();
@@ -305,6 +341,7 @@ try {
   await lockedOrElsewhere('locked at Connect', { before: lock, after: unlock });
   await lockedOrElsewhere('another account open at Connect', {
     before: async () => {
+      await openTab('assets');
       await on(wallet, 'live-wallet-switcher').click();
       await on(wallet, 'live-add-account').click();
       await wallet.waitForFunction(
@@ -315,6 +352,7 @@ try {
         address,
         { timeout: SLOW },
       );
+      await openTab('network');
     },
   });
 } catch (e) {
