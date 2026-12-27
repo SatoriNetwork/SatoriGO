@@ -26,7 +26,7 @@ function Frame({ top, edge, section }) {
   const s = useAppState();
   const c = useColors();
   const frame = useMemo(() => createFrame({ onSecret: (on) => NativeModules.SatoriFrame?.secret(on) }), []);
-  const a = useMemo(() => frame.actions(section.app().actions), [frame, section]);
+  const { actions: a } = section.app();
   const [failed, setFailed] = useState(null);
   const [opened, setOpened] = useState([]); // the pages drawn so far
 

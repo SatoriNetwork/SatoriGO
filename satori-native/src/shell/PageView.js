@@ -1,7 +1,7 @@
 // One page on the screen, and how it scrolls. A page left is kept, hidden, so what was typed in it and where it was
 // scrolled to are there on the way back.
 /* global requestAnimationFrame, cancelAnimationFrame */ // React Native's
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useAppState } from '../parts/state.js';
 import { GUTTER } from '../parts/style.js';
@@ -25,7 +25,9 @@ export function PageView({ page, shown, a, frame }) {
   const scrollTo = useCallback((view) => view.measureLayout(scroller.current.getInnerViewRef(),
     (_x, y) => scroller.current.scrollTo({ y, animated: false })), []);
 
-  useEffect(() => {
+  // A page comes onto the screen from its top. A layout effect, so it is before the sections' own effects: one asked
+  // for on the page is scrolled to after.
+  useLayoutEffect(() => {
     if (shown && frame.fresh()) scroller.current.scrollTo({ y: 0, animated: false });
   }, [shown, frame]);
 

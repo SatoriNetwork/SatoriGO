@@ -65,9 +65,10 @@ Files that differ from the source, and why. Every other copied file of the logic
 
 A page is a component in `src/screens`, added with one line in `src/shell/pages.js`: replace its `null` with `() => require('../screens/Home.js').default`. The screen for no account on is `FIRST` there. Which page is open is `state.tab` (`src/parts/state.js`). The frame draws it, with the header, the bar and the scrolling, so a page draws only its content, with no up-and-down `ScrollView` of its own. A page left is kept, with what was typed in it. No `Modal` or `Alert` (lint refuses them): each is a window of its own, which would stand over the wallet's lock screen.
 
-A page gets the prop `a`, the app's actions: `a.go('models')` opens a page, `a.go('service', 'streams')` opens a page at a section, `a.openModel(id)` and `a.openStream(id)` open a model or a stream. From `../shell/frame.js` it takes:
+A page gets the prop `a`, the app's actions: `a.go('models')` opens a page, `a.go('service', 'streams')` opens a page at a section (the app's `go` writes it in `state.section`, where the frame reads it, whoever called), `a.openModel(id)` and `a.openStream(id)` open a model or a stream. From `../shell/frame.js` it takes:
 
 - `<Section id="streams">`: what `a.go(page, 'streams')` scrolls to
+- `useFold(...ids)`: a `Fold`'s `open` and `onToggle`, for one that is or holds a section of those names, so asking for it opens it
 - `useBack(open, close)`: while `open`, Android's Back calls `close` (a list, a question). An open model or stream needs none
 - `useDark()`: whether the section is dark
 - `HEADING_FONT`: a heading's face, the logo's (Zen Maru Gothic), spread into its style

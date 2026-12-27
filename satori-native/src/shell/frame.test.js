@@ -1,6 +1,10 @@
-import { act, render, renderHook } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
-import { createFrame, DarkContext, FrameContext, ScrollContext, Section, ShownContext, useBack, useDark, useSecret } from './frame.js';
+import { Fold } from '../parts/kit.js';
+import { state } from '../parts/state.js';
+import { createFrame, DarkContext, FrameContext, ScrollContext, Section, ShownContext, useBack, useDark, useFold, useSecret } from './frame.js';
+
+beforeEach(() => void (state.section = ''));
 
 const within = (frame, { shown = true, dark = false, scroll = () => {} } = {}) => function Within({ children }) {
   return (
@@ -73,32 +77,66 @@ test('a page not on the screen shows no secret', async () => {
   expect(told).toEqual([]);
 });
 
-test('a section is scrolled to once each time go asks for it, and the page opened as asked', async () => {
-  const frame = createFrame();
-  const went = jest.fn();
+// The app's `go`, as far as the frame sees it: the page, and the part of it asked for.
+const go = (tab, section = '') => act(() => { Object.assign(state, { tab, section }); });
+
+test('a section is scrolled to once each time the state asks for it, whoever wrote it', async () => {
   const scrolled = jest.fn();
-  const a = frame.actions({ go: went, openStream: 'kept' });
-  const Within = within(frame, { scroll: scrolled });
+  const Within = within(createFrame(), { scroll: scrolled });
   const page = <Within><Section id="backup"><Text>Backup</Text></Section></Within>;
   const drawn = await render(page);
   expect(scrolled).not.toHaveBeenCalled();
-  await act(() => a.go('settings', 'backup'));
-  await act(() => a.go('settings', 'backup'));
-  await act(() => a.go('settings', 'keys'));
+  await go('settings', 'backup');
+  await go('settings', 'backup');
+  await go('settings', 'keys');
   expect(scrolled).toHaveBeenCalledTimes(2);
-  expect(went).toHaveBeenCalledWith('settings', 'backup');
-  expect(a.openStream).toBe('kept');
-  // Drawn again, the same asking does not move the page.
+  // Drawn again, what was answered does not move the page.
+  await go('settings', 'backup');
   await drawn.unmount();
   await render(page);
-  expect(scrolled).toHaveBeenCalledTimes(2);
+  expect(scrolled).toHaveBeenCalledTimes(3);
 });
 
 test('a section asked for before its page was first drawn is scrolled to then', async () => {
-  const frame = createFrame();
   const scrolled = jest.fn();
-  frame.actions({ go: () => {} }).go('service', 'streams');
-  const Within = within(frame, { scroll: scrolled });
+  await go('service', 'streams');
+  const Within = within(createFrame(), { scroll: scrolled });
   await render(<Within><Section id="streams"><Text>Streams</Text></Section></Within>);
   expect(scrolled).toHaveBeenCalledTimes(1);
+});
+
+function Advanced() {
+  const fold = useFold('relays', 'base');
+  return (
+    <Fold {...fold} summary="Advanced">
+      <Section id="base"><Text>Base RPC</Text></Section>
+    </Fold>
+  );
+}
+
+test('a shut fold opens for a section it holds, which is then scrolled to', async () => {
+  const scrolled = jest.fn();
+  const Within = within(createFrame(), { scroll: scrolled });
+  await render(<Within><Advanced /></Within>);
+  expect(screen.queryByText('Base RPC')).toBeNull();
+  await go('settings', 'base');
+  expect(screen.getByText('Base RPC')).toBeTruthy();
+  expect(scrolled).toHaveBeenCalledTimes(1);
+  // Shut by hand it stays shut, until asked for again.
+  await fireEvent.press(screen.getByRole('button', { name: /Advanced/ }));
+  expect(screen.queryByText('Base RPC')).toBeNull();
+  await go('settings', 'base');
+  expect(screen.getByText('Base RPC')).toBeTruthy();
+  expect(scrolled).toHaveBeenCalledTimes(2);
+});
+
+test('a page not on the screen leaves what is asked for to the one that is', async () => {
+  const scrolled = jest.fn();
+  const Within = within(createFrame(), { shown: false, scroll: scrolled });
+  await render(<Within><Section id="alias"><Text>Alias</Text></Section><Advanced /></Within>);
+  await go('contract', 'alias');
+  expect(scrolled).not.toHaveBeenCalled();
+  expect(state.section).toBe('alias');
+  await go('settings', 'base');
+  expect(screen.queryByText('Base RPC')).toBeNull();
 });

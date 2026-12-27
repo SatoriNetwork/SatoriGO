@@ -1,17 +1,16 @@
 // What a page takes from the frame it stands in (README, "The frame"). A page drawn alone, as in a test, gets the
 // defaults here.
-import { createContext, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
+import { subscribe } from '../parts/reactive.js';
+import { state } from '../parts/state.js';
 import { createTrail, goBack } from './back.js';
 
 /** One section's frame. `onSecret(on)` is told as a secret comes on the screen and leaves it. */
 export function createFrame({ onSecret = () => {} } = {}) {
   const open = []; // what closes each thing a page has open, the latest last
-  const listeners = new Set();
   let secrets = 0;
-  let wanted = ''; // the section last asked for, until it is scrolled to
-  let asked = 0;
-  let top = false; // the page `go` asked for, with no section: it shows from its top
+  let returned = false; // the page coming onto the screen is one Back returned to
   const trail = createTrail();
   return {
     closes(close) {
@@ -25,8 +24,10 @@ export function createFrame({ onSecret = () => {} } = {}) {
     at: trail.on,
     /** Android's Back. False: it is the wallet's. */
     back(state, a) {
-      top = false; // a page returned to stays where it was
-      return goBack(open, trail, state, a);
+      const from = state.tab;
+      const taken = goBack(open, trail, state, a);
+      returned = state.tab !== from;
+      return taken;
     },
     claimSecret() {
       if (++secrets === 1) onSecret(true);
@@ -34,34 +35,11 @@ export function createFrame({ onSecret = () => {} } = {}) {
         if (--secrets === 0) onSecret(false);
       };
     },
-    /** The app's actions as the pages get them: `go` also keeps the section it names, for that part of the page. */
-    actions(a) {
-      const go = (where, section = '') => {
-        wanted = section;
-        top = !section;
-        asked++;
-        a.go(where, section);
-        for (const listener of [...listeners]) listener();
-      };
-      // Read by name, not copied: a stand-in may answer any name it is asked (picture.js).
-      return new Proxy(a, { get: (all, name) => (name === 'go' ? go : all[name]) });
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-    asked: () => asked,
-    /** Whether the page now coming onto the screen starts at its top: answered yes once. */
+    /** Whether the page now coming onto the screen starts at its top: all do but one Back returns to. */
     fresh() {
-      const was = top;
-      top = false;
-      return was;
-    },
-    /** Whether `id` is the section asked for: answered yes once. */
-    take(id) {
-      if (wanted !== id) return false;
-      wanted = '';
-      return true;
+      const was = returned;
+      returned = false;
+      return !was;
     },
   };
 }
@@ -96,15 +74,33 @@ export function useSecret(on) {
   useEffect(() => (on && shown ? frame.claimSecret() : undefined), [frame, on, shown]);
 }
 
+// The section of a page asked for is `state.section`, written by the app's `go` whoever called it: a screen, or the
+// logic's own, as for Home's card. The frame reads it there.
+const useAsked = () => useSyncExternalStore(subscribe, () => state.section);
+
+/**
+ * A `Fold`'s `open` and `onToggle`, for one that is a section or holds some: asking for one of `ids` opens it.
+ * `const advanced = useFold('relays', 'base')`, then `<Fold {...advanced}>` around the sections of those names.
+ */
+export function useFold(...ids) {
+  const [open, setOpen] = useState(false);
+  const asked = useAsked();
+  const shown = useContext(ShownContext);
+  const wanted = shown && ids.includes(asked);
+  useEffect(() => void (wanted && setOpen(true)), [wanted]);
+  return { open, onToggle: setOpen };
+}
+
 /** A part of a page that `a.go(page, id)` scrolls to. */
 export function Section({ id, style, children }) {
   const view = useRef(null);
-  const frame = useContext(FrameContext);
-  const asked = useSyncExternalStore(frame.subscribe, frame.asked);
+  const asked = useAsked();
   const shown = useContext(ShownContext);
   const scroll = useContext(ScrollContext);
   useEffect(() => {
-    if (shown && frame.take(id)) scroll(view.current);
-  }, [frame, id, asked, shown, scroll]);
+    if (!shown || asked !== id) return;
+    state.section = ''; // answered: asked for again, it is a change again
+    scroll(view.current);
+  }, [asked, id, shown, scroll]);
   return <View ref={view} style={style} collapsable={false}>{children}</View>;
 }

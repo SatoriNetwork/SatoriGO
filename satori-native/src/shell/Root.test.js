@@ -16,11 +16,13 @@ jest.mock('../nostr/satori.js', () => require('../parts/testStandIns.js').satori
 jest.mock('../chain/streamOrientation.js', () => require('../parts/testStandIns.js').orientation, { virtual: true });
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler, NativeModules, StyleSheet, Text } from 'react-native';
+import { BackHandler, NativeModules, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Root from './Root.js';
+import { createActions } from '../actions.js'; // after Root, which brings the store before the state
+import { Fold } from '../parts/kit.js';
 import { createStart } from './start.js';
 import { PAGES } from './pages.js';
-import { Section, useDark, useSecret } from './frame.js';
+import { Section, useDark, useFold, useSecret } from './frame.js';
 import { state } from '../parts/state.js';
 import { DARK, LIGHT } from '../parts/style.js';
 
@@ -35,7 +37,7 @@ jest.setTimeout(60_000); // the first drawing compiles React Native's parts: ove
 const fresh = JSON.stringify(state);
 let app;
 beforeEach(() => {
-  Object.assign(state, { lastCard: undefined, cached: null }, JSON.parse(fresh));
+  Object.assign(state, { lastCard: undefined, cached: null, section: '' }, JSON.parse(fresh));
   NativeModules.SatoriFrame = { wallet: jest.fn(), secret: jest.fn() };
   const actions = {
     go(where) {
@@ -141,6 +143,40 @@ test('Back returns along the pages been to, and at the first is the wallet\'s', 
   expect(await back()).toBe(true);
   expect(state.tab).toBe('home');
   expect(await back()).toBe(false);
+});
+
+test('a page comes up from its top, whoever went there, and Back leaves it where it was', async () => {
+  await open();
+  await act(() => app.actions.go('market'));
+  await act(() => app.actions.go('wallet'));
+  ScrollView.prototype.scrollTo.mockClear();
+  await act(() => app.actions.go('market'));
+  expect(ScrollView.prototype.scrollTo.mock.calls).toEqual([[{ y: 0, animated: false }]]);
+  ScrollView.prototype.scrollTo.mockClear();
+  await back();
+  expect(state.tab).toBe('wallet');
+  expect(ScrollView.prototype.scrollTo).not.toHaveBeenCalled();
+});
+
+test('Home\'s card lands on the section it names, inside a shut fold too', async () => {
+  // The card's own action, from actions.js. Its `go` is app.js's as far as the frame sees it: the page and the part.
+  app.actions.act = createActions({ go: (tab, section = '') => Object.assign(state, { tab, section }) }).act;
+  give('settings', () => {
+    const advanced = useFold('relays', 'base');
+    return (
+      <Fold {...advanced} summary="Advanced">
+        <Section id="base"><Text>Base RPC</Text></Section>
+      </Fold>
+    );
+  });
+  View.prototype.measureLayout.mockImplementation((_, found) => found(0, 420));
+  await open();
+  ScrollView.prototype.scrollTo.mockClear();
+  await act(() => app.actions.act({ do: 'go', tab: 'settings', section: 'base' }));
+  expect(screen.getByText('Base RPC')).toBeTruthy();
+  // The page from its top first, then down to the section.
+  expect(ScrollView.prototype.scrollTo.mock.calls).toEqual([[{ y: 0, animated: false }], [{ y: 420, animated: false }]]);
+  View.prototype.measureLayout.mockReset();
 });
 
 test('a page that breaks fails alone, and can be tried again', async () => {
