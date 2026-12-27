@@ -101,6 +101,8 @@ describe('opening the section', () => {
   it('runs the neuron on the keys the wallet gave, and registers with the Satori Service', async () => {
     await app.start();
     expect(state).toMatchObject({ screen: 'home', wallet: ONE, keysFrom: 'wallet', version: 'android-1+abc' });
+    // the database is a file in the app's own folder, never a cache: Settings says it is kept
+    expect(state.storage).toEqual({ persisted: true, usage: null, quota: null });
     expect(state.alias).toBe(evmAddress(publicKey(Uint8Array.from(Buffer.from(entryOf(ONE).alias, 'hex')))));
     expect(state.nostr.pubkey).toHaveLength(64);
     expect(state.wallets.wallets).toEqual([expect.objectContaining({ address: ONE, active: true, name: 'Savings' })]);

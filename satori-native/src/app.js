@@ -1020,7 +1020,8 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   }
 
   async function boot() {
-    Object.assign(state, { version: VERSION, phone: true, fatal: '' });
+    // the database is a file in the app's own files folder, never a cache: kept, with no browser to ask
+    Object.assign(state, { version: VERSION, phone: true, fatal: '', storage: { persisted: true, usage: null, quota: null } });
     if (state.tab === 'home' && readPref(GAME_KEY, ['in', 'out'], 'out') === 'in') state.tab = 'game';
     if (screened) forScreen();
     readDaily();
