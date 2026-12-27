@@ -22,6 +22,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/parts/{style,text,draw,kit,table,clipboard,turnOn}.js`: new here, the look of the site's `style.css` and the pieces the screens share
 - `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's
 - `src/keys/{keys.js,keys.test.js}`: only the public key, the address, signing and a new secret, with no words and nothing typed; the test uses published secrets and ones made as it runs
+- `src/db/{driver,driver-node,driver-phone}.js`, `src/db/driver.test.js`, `test/memory-db.js`: new here, SQLite where the site has DuckDB (the phone's op-sqlite, Node's `node:sqlite` in tests)
 
 `test/fixtures` holds the site's files that the copied tests read.
 
