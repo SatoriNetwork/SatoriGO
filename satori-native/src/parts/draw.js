@@ -1,4 +1,4 @@
-// What the site draws as shapes: icons, the trend line, the Game's chart, a QR code and How Satori Works' pictures. Plain stand-ins until
+// What the site draws as shapes: icons, the trend line, the Game's and a model's charts, a QR code and How Satori Works' pictures. Plain stand-ins until
 // react-native-svg is in the app (the QR code is a true one, drawn with views): only this file changes then.
 import qrcode from 'qrcode-generator';
 import { useState } from 'react';
@@ -51,6 +51,17 @@ export function Spark({ values = [], width = 70, height = 20, testID = 'spark' }
   );
 }
 
+/** A straight stroke from [x, y] to [x, y], its round ends joining the next. */
+function Segment({ from: [x1, y1], to: [x2, y2], thick, color, testID }) {
+  const long = Math.hypot(x2 - x1, y2 - y1) + thick;
+  return (
+    <View testID={testID} style={{
+      position: 'absolute', left: (x1 + x2 - long) / 2, top: (y1 + y2 - thick) / 2, width: long, height: thick, borderRadius: thick / 2,
+      backgroundColor: color, transform: [{ rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }],
+    }} />
+  );
+}
+
 export const CHART_PAD = { x: 14, y: 16 }; // inset by more than half the line: its round ends show
 const THICK = 7.5;
 
@@ -74,22 +85,78 @@ export function LineChart({ points, mark, onWidth, testID, style, ...touch }) {
       onWidth?.(width - 2 * CHART_PAD.x);
     }}>
       <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }}>
-        {dots.slice(1).map(([x2, y2], i) => {
-          const [x1, y1] = dots[i];
-          const long = Math.hypot(x2 - x1, y2 - y1) + THICK; // the round ends join the next
-          return (
-            <View key={i} testID="chart-segment" style={{
-              position: 'absolute', left: (x1 + x2 - long) / 2, top: (y1 + y2 - THICK) / 2, width: long, height: THICK, borderRadius: THICK / 2,
-              backgroundColor: c.accent, transform: [{ rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }],
-            }} />
-          );
-        })}
+        {dots.slice(1).map((to, i) => <Segment key={i} testID="chart-segment" from={dots[i]} to={to} thick={THICK} color={c.accent} />)}
         {marked ? (
           <View testID="chart-mark">
             <View style={{ position: 'absolute', left: marked[0] - 0.75, top: CHART_PAD.y, width: 1.5, height: h, backgroundColor: c.muted }} />
             <View style={{ position: 'absolute', left: marked[0] - 8, top: marked[1] - 8, width: 16, height: 16, borderRadius: 8, backgroundColor: c.accent }} />
           </View>
         ) : null}
+      </View>
+    </View>
+  );
+}
+
+/** The strokes of a path as parts/drill.js writes them ('M x y L x y …'; a new M breaks the line): [[from, to], …]. */
+const strokesOf = (d) => d.split('M').filter(Boolean).flatMap((run) => {
+  const points = run.split('L').map((p) => p.trim().split(/\s+/).map(Number));
+  return points.slice(1).map((to, i) => [points[i], to]);
+});
+
+/** A stroke as dashes, 3 on and 5 off. */
+const dashesOf = ([[x1, y1], [x2, y2]]) => {
+  const long = Math.hypot(x2 - x1, y2 - y1);
+  const at = (d) => [x1 + ((x2 - x1) * d) / long, y1 + ((y2 - y1) * d) / long];
+  return Array.from({ length: Math.ceil(long / 8) }, (_, i) => [at(i * 8), at(Math.min(i * 8 + 3, long))]);
+};
+
+/** Words in a chart: `y` is their baseline, `x` their left, middle or right end (`anchor`). */
+function ChartWords({ x, y, anchor = 'start', size = 11, bold, color, children, testID }) {
+  const c = useColors();
+  const WIDE = 120;
+  const left = anchor === 'end' ? x - WIDE : anchor === 'middle' ? x - WIDE / 2 : x;
+  return (
+    <T testID={testID} num numberOfLines={1} color={color ?? c.muted}
+      style={{ position: 'absolute', left, top: y - size, width: WIDE, fontSize: size, lineHeight: size * 1.25,
+        fontWeight: bold ? '600' : '400', textAlign: anchor === 'end' ? 'right' : anchor === 'middle' ? 'center' : 'left' }}>
+      {children}
+    </T>
+  );
+}
+
+function Dot({ at, r, fill, ring, ringWidth = 2, testID }) {
+  return at ? (
+    <View testID={testID} style={{ position: 'absolute', left: at.x - r, top: at.y - r, width: 2 * r, height: 2 * r, borderRadius: r,
+      backgroundColor: fill, borderWidth: ringWidth, borderColor: ring }} />
+  ) : null;
+}
+
+/**
+ * A model's forecast chart, `chart` as parts/drill.js chartOf gives it: the history, the forecast dashed from its last
+ * point, when it was made, the points, the range's top and bottom, the first time, the horizon and how far ahead each
+ * forecast point is. `hot`: the point under a finger. Other props are the View's (the finger's, the width's).
+ */
+export function ForecastChart({ chart, hot, label, testID, ...touch }) {
+  const c = useColors();
+  const { w, h, pad, grid, now, last, points, yLabels, xLabels, endLabel, timeLabels } = chart;
+  const end = points.at(-1);
+  const rule = (x, color, name) => <View testID={name} style={{ position: 'absolute', left: x - 0.5, top: pad.t, width: 1, height: h - pad.t - pad.b, backgroundColor: color }} />;
+  return (
+    <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={label} {...touch} style={{ alignSelf: 'stretch', height: h }}>
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ width: w, height: h }}>
+        {grid.map((y) => <View key={y} style={{ position: 'absolute', left: pad.l, top: y - 0.5, width: w - pad.l - pad.r, height: 1, backgroundColor: c.line }} />)}
+        {now == null ? null : rule(now, c.line, 'chart-now')}
+        {strokesOf(chart.line).map(([from, to], i) => <Segment key={i} testID="chart-history" from={from} to={to} thick={2} color={c.accent} />)}
+        {strokesOf(chart.ahead).flatMap(dashesOf).map(([from, to], i) => <Segment key={i} testID="chart-ahead" from={from} to={to} thick={2} color={c.accent} />)}
+        {hot ? rule(hot.x, c.muted, 'chart-cross') : null}
+        <Dot at={last} r={3.5} fill={c.accent} ring={c.card} />
+        <Dot at={points.length > 1 ? points[0] : null} r={4} fill={c.card} ring={c.accent} />
+        <Dot testID="model-endpoint" at={end} r={5.5} fill={c.accent} ring={c.card} ringWidth={2.5} />
+        <Dot testID="chart-hot" at={hot} r={4.5} fill={c.text} ring={c.card} />
+        {yLabels.map((l, i) => <ChartWords key={i} x={pad.l} y={l.y}>{l.text}</ChartWords>)}
+        {xLabels.map((l, i) => <ChartWords key={i} x={l.x} y={h - 1} anchor={i ? 'end' : 'start'}>{l.text}</ChartWords>)}
+        {endLabel ? <ChartWords x={endLabel.x} y={endLabel.y} anchor="end" size={12} bold color={c.text}>{endLabel.text}</ChartWords> : null}
+        {timeLabels.map((l, i) => <ChartWords key={i} testID="model-ahead" x={l.x} y={l.y} anchor={l.anchor} size={10.5}>{l.text}</ChartWords>)}
       </View>
     </View>
   );

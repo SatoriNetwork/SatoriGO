@@ -10,7 +10,7 @@ export const PAGES = [
   ['service', 'Satori Service', () => require('../screens/Service.js').default],
   ['contract', 'Satori Contract', () => require('../screens/Contract.js').default],
   ['streams', 'Streams', () => require('../screens/Streams.js').default],
-  ['models', 'Models', null],
+  ['models', 'Models', () => require('../screens/Models.js').default],
   ['market', 'Market', () => require('../screens/Market.js').default],
   ['wallet', 'Wallet', () => require('../screens/Wallet.js').default],
   ['devfee', 'Dev Fee', null, (state) => !!state.devFee.shown],
