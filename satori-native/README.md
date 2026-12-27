@@ -25,6 +25,21 @@ Files that differ from the source, and why:
 - `src/screens`, `src/parts`: the screens and what they are made of
 - `src/shell`: what ties the section into the app
 
+## The frame (`src/shell`)
+
+A page is a component in `src/screens`, added with one line in `src/shell/pages.js`: replace its `null` with `() => require('../screens/Home.js').default`. Which page is open is `state.tab` (`src/parts/state.js`). The frame draws it, with the header, the bar and the scrolling, so a page draws only its content, with no up-and-down `ScrollView` of its own. No `Modal` or `Alert` (lint refuses them): each is a window of its own, which would stand over the wallet's lock screen.
+
+A page gets the prop `a`, the app's actions: `a.go('models')` opens a page, `a.go('service', 'streams')` opens a page at a section, `a.openModel(id)` and `a.openStream(id)` open a model or a stream. From `../shell/frame.js` it takes:
+
+- `<Section id="streams">`: what `a.go(page, 'streams')` scrolls to
+- `useBack(open, close)`: while `open`, Android's Back calls `close` (a list, a question). An open model or stream needs none
+- `useDark()`: whether the section is dark
+- `useSecret(shown)`: say while a secret is on the page, so that screenshots are blocked
+
+Back closes what the page has open, then the model or stream, then returns to Home. At Home it is the wallet's.
+
+In a test a page renders alone, with a stand-in for `a`.
+
 ## Testing
 
 ```

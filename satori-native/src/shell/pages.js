@@ -1,0 +1,26 @@
+// The section's pages, one line each, in the order of the site's menu: the id (state.tab), the name, the screen
+// (asked for when the page is first opened; null until it is built) and, for a page only some people see, whether
+// to list it, from the state, as the site decides it.
+const role = (id) => (state) => !!state.roles.of?.[id]?.held;
+
+export const PAGES = [
+  ['game', 'Game', null],
+  ['home', 'Home', null],
+  ['service', 'Satori Service', null],
+  ['contract', 'Satori Contract', null],
+  ['streams', 'Streams', null],
+  ['models', 'Models', null],
+  ['market', 'Market', null],
+  ['wallet', 'Wallet', null],
+  ['devfee', 'Dev Fee', null, (state) => !!state.devFee.shown],
+  ['admin', 'Admin', null, (state) => !!state.admin.shown],
+  ['split', 'Emission Split', null, role('split')],
+  ['schedule', 'Emission Schedule', null, role('schedule')],
+  ['publisher', 'Root Publisher', null, role('publisher')],
+  ['appoint', 'Appoint', null, role('appoint')],
+  ['wiring', 'Wiring', null, role('wiring')],
+  ['safe', 'Safe', null, (state) => !!state.safe.safes?.length],
+  ['settings', 'Settings', null],
+].map(([id, label, screen, listed]) => ({ id, label, screen, listed }));
+
+export const isListed = (page, state) => !page.listed || page.listed(state);
