@@ -12,6 +12,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/neuron/records.test.js`: a Nostr key made for this test where the site's has its own; DuckDB's `range()` is a recursive query
 - `src/nostr/nip04.js`: AES from `@noble/ciphers`, as the phone's engine has no `crypto.subtle`.
 - `src/chain/abi.test.js`, `src/chain/config.test.js`: the contracts' own repository is named by `SATORI_CONTRACTS`, not by a fixed path.
+- `src/chain/fork.test.js`: the testnet wallets' file of the Safe's test is looked for beside `SATORI_CONTRACTS`, not at a fixed path
 - `src/wallets.js`: the list is kept by `src/platform/store.js`, not IndexedDB; `setAsideWalletFile` is not here, as removing a wallet is done in the wallet
 - `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker
 - `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`
@@ -50,7 +51,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/nostr/{event,test-relay}.test.js`: the key of the fixtures, made for this test, where the site's have their own
 - `test/fixtures/{nostr-parity,nip04-vectors}.json`: made again with that key by the site's `scripts/nostr_vectors.py` and `scripts/nip04_vectors.py` (nostr-sdk 0.45.2); the site's `alias-parity.json` is not copied
 
-`test/fixtures` holds the site's files that the copied tests read, `test/fake-*.js` are the site's stand-ins, and `scripts/` the site's two Nostr relay scripts that a test runs.
+`test/fixtures` holds the site's files that the copied tests read, `test/fake-*.js` are the site's stand-ins, and `scripts/` the site's scripts that a test runs: two Nostr relay ones, and `fork.mjs`, the local fork of Base Sepolia that `src/chain/fork.test.js` runs against.
 
 ## Where the data lives
 
