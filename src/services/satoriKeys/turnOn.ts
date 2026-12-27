@@ -37,18 +37,25 @@ async function question(keys: NativeSatoriKeys, walletId: string | null): Promis
   return { kind: 'ask', name: wallet.name, address: wallet.address };
 }
 
-/** The yes, for the account that is open and unlocked in `service`. */
-async function turnSatoriOn(keys: NativeSatoriKeys, service: DappHostSession['service'], name: string): Promise<void> {
+const ANOTHER_OPEN = 'A different account is open now, so Satori was not turned on. Tap Not now, then try again.';
+
+/** The yes, for the account the sheet shows: it has to be the one open and unlocked in `service`. */
+async function turnSatoriOn(
+  keys: NativeSatoriKeys,
+  service: DappHostSession['service'],
+  shown: { name: string; address: string },
+): Promise<void> {
   const evm = (await loadEvmModules())!;
   // From here to the put nothing waits: what is derived and signed is one account's.
   const address = service.getAddress();
+  if (address.toLowerCase() !== shown.address.toLowerCase()) throw new Error(ANOTHER_OPEN);
   const pair = service.satoriDerivedKeys();
   const alias = evm.privateKeyToEvmKey(hexToBytes(pair.alias));
   alias.privateKey.fill(0);
   const created = Math.floor(Date.now() / 1000);
   const message = linkMessage({ alias: alias.address, wallet: address, issued: created });
   const { signature } = service.personalSignEvm(new TextEncoder().encode(message));
-  await keys.put({ address, name, ...pair, link: { message, signature }, created });
+  await keys.put({ address, name: shown.name, ...pair, link: { message, signature }, created });
 }
 
 /** Off, from Settings: the phone forgets the account's keys, and the tab does not ask about it again. */
@@ -74,7 +81,7 @@ export function useSatoriSheet(service: DappHostSession['service']) {
     setBusy(true);
     setError('');
     try {
-      await turnSatoriOn(nativeSatoriKeys!, service, ask.name);
+      await turnSatoriOn(nativeSatoriKeys!, service, ask);
       close();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

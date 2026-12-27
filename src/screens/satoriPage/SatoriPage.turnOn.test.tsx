@@ -344,6 +344,17 @@ describe('turning Satori on for the open account', () => {
     expect(sheet()).toBeNull();
   });
 
+  it('turns nothing on where another account has been opened under the sheet', async () => {
+    await open();
+    // A second account of the same words: it opens with no password, as a tapped notice may open it.
+    await svc.addEvmAccount('Spending');
+    await turnOn();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'A different account is open now, so Satori was not turned on. Tap Not now, then try again.',
+    );
+    expect(phoneKeys.put).toEqual([]);
+  });
+
   it('logs nothing, by a yes that fails or by one that works', async () => {
     const said = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => vi.spyOn(console, level));
     vi.mocked(phoneKeys.keys.put).mockRejectedValueOnce(new Error(REFUSAL));
