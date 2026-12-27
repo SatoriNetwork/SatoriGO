@@ -40,9 +40,12 @@ class BlobFiles(
         }
     }
 
+    /** The entry, and the copy a cut [write] of it left beside it. */
     fun remove(name: String) {
         val file = fileOf(name)
-        if (file.exists() && !file.delete()) throw IOException("could not remove the entry")
+        for (each in listOf(File(folder, file.name + TEMP), file)) {
+            if (each.exists() && !each.delete()) throw IOException("could not remove the entry")
+        }
     }
 
     fun keys(): List<String> = names(folder.listFiles() ?: emptyArray())
@@ -60,7 +63,8 @@ class BlobFiles(
         if (file.isEmpty() || file.length % 2 != 0 || !file.all { it in "0123456789abcdef" }) null
         else String(ByteArray(file.length / 2) { file.substring(it * 2, it * 2 + 2).toInt(16).toByte() }, Charsets.UTF_8)
 
-    private companion object {
+    internal companion object {
+        /** What ends the name of an entry still being written. */
         const val TEMP = ".tmp"
     }
 }

@@ -215,6 +215,41 @@ class SatoriKeysTest {
     }
 
     @Test
+    fun noFileOfAnAccountThatIsGoneIsLeftACutWriteIncluded() {
+        fun entry(address: String) = address.lowercase().toByteArray().joinToString("") { "%02x".format(it) }
+        fun files() = folder.list()!!.toSet()
+        // What a write cut before its rename leaves: the sealed entry under its temporary name, beside the old one or alone.
+        fun cutBesideAnEntry(address: String) {
+            store().put(given(address))
+            File(folder, entry(address)).copyTo(File(folder, entry(address) + ".tmp"))
+        }
+        fun cutAlone(address: String) {
+            store().put(given(address))
+            assertEquals(true, File(folder, entry(address)).renameTo(File(folder, entry(address) + ".tmp")))
+        }
+        val third = "0x" + "eF".repeat(20)
+        val fourth = "0x" + "12".repeat(20)
+
+        cutBesideAnEntry(savings)
+        cutAlone(spending)
+        store().remove(savings)
+        store().remove(spending)
+        assertEquals(emptySet<String>(), files())
+
+        store().put(given(third))
+        cutBesideAnEntry(savings)
+        cutAlone(spending)
+        cutBesideAnEntry(fourth)
+        val before = files()
+        store().keep(emptyList())
+        assertEquals(before, files())
+        store().keep(listOf(third, fourth))
+        assertEquals(setOf(entry(third), entry(fourth)), files() - (entry(fourth) + ".tmp"))
+        assertNotNull(store().read(third))
+        assertNotNull(store().read(fourth))
+    }
+
+    @Test
     fun turningOffAndResettingNeedNoKey() {
         store().put(given(savings))
         store().put(given(spending))

@@ -61,13 +61,18 @@ class SatoriKeysStore(private val folder: File, crypto: VaultCrypto) {
     fun remove(address: String) = files.remove(fileName(address))
 
     /**
-     * The entries of accounts that are not among [addresses] (the wallet's) go. An empty list removes nothing: a read of
-     * the wallets that failed must not wipe them. A reset is [removeAll].
+     * The entries of accounts that are not among [addresses] (the wallet's) go, and what every cut write left: a sealed
+     * copy of keys that nothing reads. An empty list removes nothing: a read of the wallets that failed must not wipe
+     * them. A reset is [removeAll].
      */
     fun keep(addresses: List<Any?>) {
         val kept = addresses.map(::fileName).toSet()
         if (kept.isEmpty()) return
         list().filterNot(kept::contains).forEach(files::remove)
+        // A cut write with no entry beside it is under no name that list() gives.
+        for (cut in folder.listFiles { file -> file.name.endsWith(BlobFiles.TEMP) }.orEmpty()) {
+            if (!cut.delete()) throw IOException("could not remove the Satori keys")
+        }
     }
 
     fun removeAll() {
