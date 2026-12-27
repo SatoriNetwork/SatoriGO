@@ -14,7 +14,10 @@ const args = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(args) + '\\n');
 const said = args.join(' ');
 const at = process.env.FAKE_LOG + '.on';
-if (said.includes('am start')) {
+if (said === 'shell wm size' || said === 'shell wm density') {
+  const [what, own, set] = said.endsWith('size') ? ['size', '720x1600', process.env.FAKE_SIZE] : ['density', '280', process.env.FAKE_DENSITY];
+  console.log('Physical ' + what + ': ' + own + (set ? '\\nOverride ' + what + ': ' + set : ''));
+} else if (said.includes('am start')) {
   fs.writeFileSync(at, /--es page (\\S+)/.exec(said)[1] + ' ' + (said.includes('--ez dark true') ? 'dark' : 'light'));
 } else if (said.includes('logcat -d')) {
   const [page, theme] = fs.readFileSync(at, 'utf8').split(' ');
@@ -61,12 +64,20 @@ test('a page added to the list is pictured with no change to the script, its scr
   expect(saved('light')).toEqual(['new.png']);
 });
 
-test('the screen is made tall enough for a whole page, and put back', () => {
-  const { asked } = run(['home']);
-  const at = (words) => asked.findIndex((l) => l.includes(words));
-  expect(at('wm size 720x4800')).toBeGreaterThanOrEqual(0);
-  expect(at('wm size 720x4800')).toBeLessThan(at('am start'));
-  expect(asked.at(-1)).toContain('wm size reset');
+test('the screen is made tall enough for a whole page at the width of a phone (411 dp)', () => {
+  const { asked } = run(['home'], { FAKE_DENSITY: '105' });
+  const at = (words) => asked.findIndex((l) => l === words);
+  const open = asked.findIndex((l) => l.includes('am start'));
+  for (const set of ['shell wm size 720x4800', 'shell wm density 280']) {
+    expect(at(set)).toBeGreaterThanOrEqual(0);
+    expect(at(set)).toBeLessThan(open);
+  }
+});
+
+test('the size and the density are put back as they were found, another\'s own included', () => {
+  const last = (env) => run(['home'], env).asked.slice(-2);
+  expect(last({})).toEqual(['shell wm size reset', 'shell wm density reset']);
+  expect(last({ FAKE_SIZE: '1080x2400', FAKE_DENSITY: '105' })).toEqual(['shell wm size 1080x2400', 'shell wm density 105']);
 });
 
 test('only the pages named are pictured, and one that is no page is refused before the phone is touched', () => {
@@ -95,5 +106,5 @@ test('a phone that refuses a command ends the run, its screen put back', () => {
   const done = run(['home']);
   expect(done.status).toBe(1);
   expect(done.stderr).toContain('no such activity');
-  expect(readFileSync(join(dir, 'asked.refused'), 'utf8')).toContain('wm size reset');
+  expect(readFileSync(join(dir, 'asked.refused'), 'utf8')).toMatch(/wm size reset\nshell wm density reset\n$/);
 });

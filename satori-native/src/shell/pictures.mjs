@@ -2,7 +2,7 @@
 //
 //   node src/shell/pictures.mjs <folder> [page ...]      -> <folder>/dark/<page>.png, <folder>/light/<page>.png
 //
-// ADB names the adb to use (default: adb). The screen is made tall enough for a whole page while it runs, and put back.
+// ADB names the adb to use (default: adb). While it runs the screen is made a phone's width and tall enough for a whole page; then it is as it was.
 // A page that is not drawn, or throws as it is drawn, is said, and the run then fails.
 /* global process */
 import { spawnSync } from 'node:child_process';
@@ -12,7 +12,8 @@ import { PAGES } from './pages.js';
 
 const PICTURE_APP = 'com.satori.wallet.pictures';
 const SCREEN = `${PICTURE_APP}/com.satori.wallet.satorinative.PictureActivity`;
-const SIZE = process.env.PICTURE_SIZE ?? '720x4800'; // the emulator's width (411 dp), tall enough for a whole page
+const SIZE = process.env.PICTURE_SIZE ?? '720x4800'; // the emulator's width, tall enough for a whole page
+const DENSITY = '280'; // at which that width is a phone's, 411 dp
 const WAIT_S = Number(process.env.PICTURE_WAIT_S ?? 60);
 const [adbName, ...adbArgs] = (process.env.ADB ?? 'adb').split(' ');
 
@@ -49,9 +50,12 @@ if (!folder || unknown.length) {
   process.exit(2);
 }
 const pages = named.length ? named : PAGES.map((page) => page.id);
+// What the screen was told before this run (another may have set its own there), to tell it again after.
+const found = ['size', 'density'].map((what) => [what, /Override \w+: (\S+)/.exec(String(adb('shell', 'wm', what)))?.[1] ?? 'reset']);
 let failed = 0;
 try {
   adb('shell', 'wm', 'size', SIZE);
+  adb('shell', 'wm', 'density', DENSITY);
   for (const theme of ['dark', 'light']) {
     mkdirSync(join(resolve(folder), theme), { recursive: true });
     for (const page of pages) {
@@ -64,6 +68,6 @@ try {
   }
 } finally {
   adb('shell', 'am', 'force-stop', PICTURE_APP);
-  adb('shell', 'wm', 'size', 'reset');
+  for (const [what, was] of found) adb('shell', 'wm', what, was);
 }
 process.exit(failed ? 1 : 0);
