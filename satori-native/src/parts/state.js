@@ -1,4 +1,10 @@
 // The UI's one reactive state. The app's wiring and the logic write it; the screens read it, through useAppState().
+//
+// A screen:    const s = useAppState();  then reads s.tab, s.base.alias.eth... and is drawn again on every change.
+// The logic:   writes plain properties of `state`, as deep as they are (state.devFee.actionError = 'x', state.game = {...}).
+//              Only a write through `state` is seen: not one to an object kept from before it was put in.
+// memo() and a list's rows are not drawn by their parent's change when given an object of the state (it stays the same
+// object): they call useAppState() too, or a FlatList is given extraData. Outside React: subscribe() in ./reactive.js.
 import { reactive, useChanges } from './reactive.js';
 import { systemDark } from './appearance';
 import { themeOf } from './theme.js';
