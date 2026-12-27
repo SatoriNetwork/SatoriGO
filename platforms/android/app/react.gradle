@@ -50,10 +50,6 @@ if (on) {
         ignoreExitValue = true
     }.standardOutput.asText.get()
     tasks.matching { it.name.startsWith('createBundle') }.configureEach { inputs.property('commit', commit) }
-    // The job with no screen is in the manifest of a build with the switch on only.
-    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
-        variant.sources.manifests.addStaticManifestFile('src/reactOn/AndroidManifest.xml')
-    }
     project.react {
         root = nativeDir
         reactNativeDir = new File(nativeDir, 'node_modules/react-native')

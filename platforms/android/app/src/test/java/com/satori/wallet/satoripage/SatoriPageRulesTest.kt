@@ -148,7 +148,8 @@ class SatoriPageRulesTest {
     @Test
     fun whatIsAskedOverTheTabWaitsForNoViewThatIsNotOnTheScreen() {
         val seen = Sight(tab = true, load = Load.SHOWN)
-        assertFalse(SatoriPageRules.coversAtOnce(true, seen))
+        fun atOnce(on: Boolean, view: Sight?) = SatoriPageRules.coversAtOnce(on, seen = view?.visible == true)
+        assertFalse(atOnce(true, seen))
         // None made, or stopped and so gone; then the tab not shown, the page on its way or not had, and one
         // covered already, its uncovering still to be done.
         val unseen = listOf(
@@ -159,9 +160,9 @@ class SatoriPageRulesTest {
             seen.copy(load = Load.STOPPED),
             seen.copy(covered = true),
         )
-        for (view in unseen) assertTrue("$view", SatoriPageRules.coversAtOnce(true, view))
+        for (view in unseen) assertTrue("$view", atOnce(true, view))
         // The way back waits for its draw, whatever the view.
-        for (view in unseen + seen) assertFalse("$view", SatoriPageRules.coversAtOnce(false, view))
+        for (view in unseen + seen) assertFalse("$view", atOnce(false, view))
     }
 
     @Test
@@ -416,12 +417,13 @@ class SatoriPageRulesTest {
     @Test
     fun aViewMadeAnewWithSomethingAskedOverTheTabIsNotSeenUntilThatIsTakenOff() {
         val cover = cover()
-        cover.ask(true, Sight(tab = true, load = Load.SHOWN)) {}
+        cover.ask(true, seen = true) {}
+        assertTrue(cover.on) // for a view that does not take its Sight from here
         // That view closed, and the app come back to: another is made, put on the tab, and its page arrives.
         var view = cover.made(front = true).copy(tab = true).after(Event.ARRIVED)
         assertEquals(Load.SHOWN, view.load)
         assertFalse(view.visible)
-        cover.ask(false, view) { view = view.copy(covered = false) }
+        cover.ask(false, view.visible) { view = view.copy(covered = false) }
         assertFalse(view.visible)
         draws.last().run()
         assertTrue(view.visible)
@@ -435,9 +437,10 @@ class SatoriPageRulesTest {
         // Asked over the tab with no view on the screen: no draw is waited for. Then taken off again, its draw
         // not yet told: nothing is over it.
         var told = false
-        cover.ask(true, null) { told = true }
+        cover.ask(true, seen = false) { told = true }
         assertTrue(told)
-        cover.ask(false, null) {}
+        cover.ask(false, seen = false) {}
+        assertFalse(cover.on)
         assertEquals(Sight(), cover.made(front = true))
     }
 

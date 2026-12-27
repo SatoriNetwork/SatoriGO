@@ -96,7 +96,7 @@ The app takes `src/db/driver-app.android.js` and `src/db/device-storage.android.
 
 `Root.js` is the whole section: the header, the page, the menu and the one bar, and before Home the screens for opening, a failed start, a database that will not open and no account on. It takes `dark` (the wallet's theme) and `top` and `edge` (the room the phone's own bars take) from the Kotlin that shows it, makes the app (`src/app.js`) once and starts it when the section first opens. What throws while being drawn or started fails only its page, or the section, with "Try again" and the way back to the wallet.
 
-A page is a component in `src/screens`, added with one line in `src/shell/pages.js`: replace its `null` with `() => require('../screens/Home.js').default`. The screen for no account on is `FIRST` there. Which page is open is `state.tab` (`src/parts/state.js`). The frame draws it, with the header, the bar and the scrolling, so a page draws only its content, with no up-and-down `ScrollView` of its own. A page left is kept, with what was typed in it. No `Modal` or `Alert` (lint refuses them): each is a window of its own, which would stand over the wallet's lock screen.
+A page is a component in `src/screens`, added with one line in `src/shell/pages.js`. The screen for no account on is `FIRST` there. Which page is open is `state.tab` (`src/parts/state.js`). The frame draws it, with the header, the bar and the scrolling, so a page draws only its content, with no up-and-down `ScrollView` of its own. A page left is kept, with what was typed in it. No `Modal` or `Alert` (lint refuses them): each is a window of its own, which would stand over the wallet's lock screen.
 
 A page gets the prop `a`, the app's actions: `a.go('models')` opens a page, `a.go('service', 'streams')` opens a page at a section (the app's `go` writes it in `state.section`, where the frame reads it, whoever called), `a.openModel(id)` and `a.openStream(id)` open a model or a stream. From `../shell/frame.js` it takes:
 
@@ -129,11 +129,12 @@ A switch, the Gradle property `satoriNative`, puts this into the app. It is off 
 
 It carries native libraries for `arm64-v8a` (phones) and `x86_64` (emulators), the `reactNativeArchitectures` line of `platforms/android/gradle.properties`; `-PreactNativeArchitectures=x86_64` builds for an emulator alone. The native compile runs one compiler fewer at a time than the processors Java may use. It needs Android's NDK 27.1.12297006, CMake 3.22.1, and a JDK 17 beside the one Gradle runs on (React Native's plugin is compiled with it). The page asks whether a build has the switch on with the `SatoriPage` plugin's `nativeSection()`, answered `{on}`.
 
-- `index.js` is what the APK runs; what it shows today is `src/shell/proof.js`. It installs `crypto.getRandomValues` (react-native-get-random-values) before anything else loads, for the screens and the job alike
+- `index.js` is what the APK runs: the section (`src/shell/Root.js`) and the day's task. It installs `crypto.getRandomValues` (react-native-get-random-values) before anything else loads, for the screens and the job alike
 - The packages with native code in `package.json` are linked by React Native's autolinking: `@op-engineering/op-sqlite` (the database, SQLite built into the app), `react-native-svg`, `react-native-get-random-values`. op-sqlite's Gradle file needs `platforms/package.json` to be there, and `variables.gradle` names its `kotlinVersion` and where react-native-svg finds React Native
 - `babel.config.js` writes the version the section shows, `android-<package version>+<commit>`
 - `platforms/android/app/react.gradle` and `react.settings.gradle` are the switch
-- `satorinative/SatoriReact.kt` starts React Native, once a process; a Kotlin module of our own is one line there
+- `satorinative/SatoriReact.kt` starts React Native, once a process, when the tab is first shown or the day's task is due; a Kotlin module of our own is one line there. A crash of the section's takes its view down and leaves the app running
+- on the tab, `satorinative/SatoriNativeView.kt` shows the section over the whole window, its own bar alone; `satorinative/SatoriFrameModule.kt` is what it asks of the app (copy, back to the wallet, a secret on the screen, start again)
 - the day's run: where `daily/Daily.kt` asked the site's hidden page it starts the task `SatoriDaily` (`daily/DailyNative.kt`, `satorinative/SatoriDaily*.kt`; `src/dailytask.js` says what passes)
 - `patches/` mends React Native's Gradle plugin, which does not compile on this Gradle as published
 
@@ -147,6 +148,6 @@ npm test
 `npm test` runs both kinds:
 
 - vitest, in Node, for every `src/**/*.test.js` outside `screens`, `parts` and `shell` that is not a `*.native.test.js`
-- jest, with React Native's preset and Testing Library, for the tests in `screens`, `parts` and `shell`, and every `*.native.test.js`, and every `*.native.test.js`: what must be tried with the files the phone takes (`*.native.js`)
+- jest, with React Native's preset and Testing Library, for the tests in `screens`, `parts` and `shell`, and every `*.native.test.js`: what must be tried with the files the phone takes (`*.native.js`)
 
 `npm run lint` runs eslint.

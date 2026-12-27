@@ -43,7 +43,7 @@ describe('The daily run’s job on Android', () => {
   });
 
   it('is not made a hidden page on a phone whose web view cannot run the site', () => {
-    expect(phone()).toContain('if (SiteWeb.able) DailyPage(app, run) else null');
+    expect(phone()).toMatch(/SiteWeb\.able -> DailyPage\(app, run\)\s*else -> null/);
   });
 
   it('keeps to its own id', () => {

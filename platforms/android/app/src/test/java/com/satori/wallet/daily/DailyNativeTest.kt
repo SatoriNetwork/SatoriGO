@@ -190,6 +190,24 @@ class DailyNativeTest {
         assertEquals(emptyList<Boolean>(), app.finished)
     }
 
+    // React Native gone, by a crash of the section's or its being started anew: its tasks never end by themselves.
+
+    @Test
+    fun aRunWhoseReactNativeIsGoneEndsToBeRunAgain() {
+        app.job()
+        app.native.lost()
+        assertEquals(listOf(true), app.finished)
+        assertEquals(listOf("start 1 run=true"), did()) // nothing is asked of what is gone
+    }
+
+    @Test
+    fun whatStandsIsReadAnewAfterReactNativeWent() {
+        app.lookedAt() // a reading that is never to end
+        app.native.lost()
+        app.lookedAt()
+        assertEquals(listOf("start 1 run=false", "start 2 run=false"), did())
+    }
+
     // One start a question, and none lost.
 
     @Test

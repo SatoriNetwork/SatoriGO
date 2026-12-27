@@ -238,7 +238,7 @@ describe('The Satori page’s own bar on Android', () => {
     expect(satoriPlugin).toMatch(/private val tab = Asked\(::atDraw, ::later\)\s*private val cover = Cover\(::atDraw, ::later\)/);
     expect(satoriPlugin).toContain('SatoriPageView(activity, this, DailyPhone.daily(context), cover::made)');
     expect(satoriPlugin).toMatch(/fun show\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.drop\(\)/);
-    expect(satoriPlugin).toMatch(/fun hide\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.once \{ page\?\.hide\(\) \}/);
+    expect(satoriPlugin).toMatch(/fun hide\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.once \{\s*page\?\.hide\(\)\s*native\?\.hide\(\)\s*\}/);
     expect(satoriPlugin).toMatch(
       /private fun atDraw\(then: Runnable\) =\s*bridge\.webView\.postVisualStateCallback\(0, object : WebView\.VisualStateCallback\(\) \{\s*override fun onComplete\(requestId: Long\) = then\.run\(\)/,
     );
@@ -250,7 +250,7 @@ describe('The Satori page’s own bar on Android', () => {
   // that the plugin asks that rule, and answers only after the view was told, which sets it in the same turn.
   it('answers what is asked over the tab only once the view’s visibility is set', () => {
     const cover = satoriPlugin.split('fun cover(call: PluginCall)')[1].split('@PluginMethod')[0];
-    expect(cover).toMatch(/cover\.ask\(on, page\?\.sight\) \{/);
+    expect(cover).toMatch(/cover\.ask\(on, page\?\.sight\?\.visible == true \|\| native\?\.seen == true\) \{/);
     expect(cover.match(/\.resolve\(/g)).toHaveLength(1);
     expect(cover).not.toContain('onScreen'); // that one answers as it returns, the view still to be told
     const told = cover.indexOf('page?.cover(');

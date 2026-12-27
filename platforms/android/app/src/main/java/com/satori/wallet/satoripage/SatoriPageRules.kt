@@ -240,10 +240,10 @@ object SatoriPageRules {
         "document.documentElement&&(document.documentElement.style.paddingBottom='${if (px > 0) "${px}px" else ""}')"
 
     /**
-     * Whether what is asked over the tab has no view to wait out: [on], and [view], where one is made, is not on
-     * the screen. An uncovering waits for its draw whatever the view.
+     * Whether what is asked over the tab has no view to wait out: [on], and no view of the tab's is [seen]. An
+     * uncovering waits for its draw whatever the view.
      */
-    fun coversAtOnce(on: Boolean, view: Sight?) = on && view?.visible != true
+    fun coversAtOnce(on: Boolean, seen: Boolean) = on && !seen
 
     /**
      * What is asked of the view and waits for the app's page to draw what it changed, only the last asking
@@ -285,12 +285,13 @@ object SatoriPageRules {
      */
     class Cover(atDraw: (Runnable) -> Unit, later: (Long, Runnable) -> Unit) {
         private val asked = Asked(atDraw, later)
-        private var on = false
+        var on = false
+            private set
 
-        /** [on] is asked: [then] when [Asked] does it, [view] being how the view up stands, where one is. */
-        fun ask(on: Boolean, view: Sight?, then: () -> Unit) {
+        /** [on] is asked: [then] when [Asked] does it, [seen] being whether a view of the tab's is on the screen. */
+        fun ask(on: Boolean, seen: Boolean, then: () -> Unit) {
             this.on = on
-            asked.once(coversAtOnce(on, view), then)
+            asked.once(coversAtOnce(on, seen), then)
         }
 
         /** How a view stands as it is made. [front]: the app is the one in use. */

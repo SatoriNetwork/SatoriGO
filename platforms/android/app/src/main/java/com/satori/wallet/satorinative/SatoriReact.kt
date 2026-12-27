@@ -2,20 +2,23 @@ package com.satori.wallet.satorinative
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.ReactHost
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import com.facebook.react.defaults.DefaultReactHost
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.facebook.react.soloader.OpenSourceMergedSoMapping
 import com.facebook.soloader.SoLoader
+import com.satori.wallet.daily.DailyPhone
 
 /** Our own native modules, one line each: the name the JavaScript asks for, and what makes it. */
 private val OURS: Map<String, (ReactApplicationContext) -> NativeModule> = mapOf(
-    SatoriProofModule.NAME to ::SatoriProofModule,
+    SatoriFrameModule.NAME to ::SatoriFrameModule,
     SatoriKeysModule.NAME to ::SatoriKeysModule,
     SatoriDailyModule.NAME to ::SatoriDailyModule,
 )
@@ -30,8 +33,18 @@ object SatoriReact {
         val app = context.applicationContext as Application
         SoLoader.init(app, OpenSourceMergedSoMapping)
         DefaultNewArchitectureEntryPoint.load()
-        DefaultReactHost.getDefaultReactHost(app, autolinked(app) + Ours, useDevSupport = false)
+        DefaultReactHost.getDefaultReactHost(app, autolinked(app) + Ours, useDevSupport = false, exceptionHandler = { crashed(app, it) })
     }.also { host = it }
+
+    // Not thrown on, as React Native's own handler does: that closes the whole app, the wallet with it. React Native
+    // ends its instance itself; its view comes down, and a run in it ends.
+    private fun crashed(app: Application, e: Exception) {
+        Log.e("Satori", "the section crashed", e)
+        UiThreadUtil.runOnUiThread {
+            DailyPhone.native(app).lost()
+            SatoriNativeView.up?.lost()
+        }
+    }
 }
 
 private object Ours : BaseReactPackage() {

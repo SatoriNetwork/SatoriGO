@@ -56,6 +56,15 @@ class DailyNative(private val daily: Daily, private val engine: TaskEngine, priv
         if (left && made) left()
     }
 
+    /**
+     * React Native is gone, or started anew, its tasks with it: none of them ends by itself. A run going is one that
+     * could not be had, and a reading is asked anew when next wanted.
+     */
+    fun lost() {
+        tasks.clear()
+        daily.failed()
+    }
+
     // As Daily.left: nothing is read while a run goes, whose own end sets the job.
     private fun left() {
         if (true !in tasks) ask(false)

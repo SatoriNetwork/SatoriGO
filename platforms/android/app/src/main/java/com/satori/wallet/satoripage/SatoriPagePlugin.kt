@@ -10,7 +10,7 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import com.satori.wallet.MainActivity
 import com.satori.wallet.daily.DailyPhone
 import com.satori.wallet.satorinative.SATORI_NATIVE
-import com.satori.wallet.satorinative.SatoriNativeJob
+import com.satori.wallet.satorinative.Look
 import com.satori.wallet.satorinative.SatoriNativeView
 import com.satori.wallet.satoripage.SatoriPageRules.Asked
 import com.satori.wallet.satoripage.SatoriPageRules.Cover
@@ -38,23 +38,26 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         tab.drop()
         if (stopped) return@onScreen stands(SatoriPageRules.Load.STOPPED)
         fun at(name: String) = call.getDouble(name) ?: 0.0
+        val dark = call.getBoolean("dark") != false
         if (SATORI_NATIVE) {
-            SatoriNativeJob.set(context)
-            val shown = native ?: SatoriNativeView(activity as MainActivity).also { native = it }
+            val look = Look(dark, at("top"), at("edge"))
+            val shown = native ?: SatoriNativeView(activity as MainActivity, this, look, cover.on).also { native = it }
             DailyPhone.native(context).shown(true)
-            return@onScreen shown.show(at("top"), at("bottom"))
+            return@onScreen shown.show(look)
         }
         val made = page ?: SatoriPageView(activity, this, DailyPhone.daily(context), cover::made).also {
             page = it
             (activity as MainActivity).addUnderCover(it.holder)
         }
-        made.show(at("top"), at("bottom"), at("edge"), call.getBoolean("dark") != false)
+        made.show(at("top"), at("bottom"), at("edge"), dark)
     }
 
     @PluginMethod
     fun hide(call: PluginCall) = onScreen(call) {
-        tab.once { page?.hide() }
-        native?.visible(false)
+        tab.once {
+            page?.hide()
+            native?.hide()
+        }
         if (SATORI_NATIVE) DailyPhone.native(context).shown(false)
     }
 
@@ -67,9 +70,9 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     fun cover(call: PluginCall) {
         activity.runOnUiThread {
             val on = call.getBoolean("on") == true
-            cover.ask(on, page?.sight) {
+            cover.ask(on, page?.sight?.visible == true || native?.seen == true) {
                 page?.cover(on)
-                native?.visible(!on)
+                native?.cover(on)
                 call.resolve()
             }
         }
@@ -83,6 +86,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     fun reload(call: PluginCall) = onScreen(call) {
         stopped = false
         page?.reload()
+        native?.reload()
     }
 
     override fun handleOnPause() {
@@ -134,11 +138,14 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         bridge.webView.evaluateJavascript("document.dispatchEvent(new Event('pointerdown'))", null)
     }
 
-    // The app's page was drawn by the same process: the activity is made anew (MainActivity).
+    // A web view's process: the app's page was drawn by it too, and the activity is made anew (MainActivity). React
+    // Native's crash leaves the app as it is.
     override fun lost() {
         stopped = true
         page?.destroy()
         page = null
+        native?.destroy()
+        native = null
     }
 
     // The view goes, or comes back, once the app's page has drawn what it changed: at once, it would uncover the

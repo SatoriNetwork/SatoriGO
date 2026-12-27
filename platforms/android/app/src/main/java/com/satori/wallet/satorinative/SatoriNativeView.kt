@@ -1,47 +1,139 @@
 package com.satori.wallet.satorinative
 
+import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
+import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
+import com.facebook.react.runtime.ReactSurfaceImpl
 import com.satori.wallet.MainActivity
-import kotlin.math.roundToInt
+import com.satori.wallet.daily.DailyPhone
+import com.satori.wallet.satorinative.SatoriSectionRules.Sight
+import com.satori.wallet.satoripage.SatoriPageRules.Event
+import com.satori.wallet.satoripage.SatoriPageRules.Load
+import com.satori.wallet.satoripage.SatoriPageView
 
-/** React Native's screen on the Satori tab, where the site's web view would stand. */
-class SatoriNativeView(private val activity: MainActivity) {
+/** How the section is drawn (src/shell/Root.js): the wallet's dark, and the phone's own room above and below, in dp. */
+data class Look(val dark: Boolean, val top: Double, val edge: Double) {
+    fun props() = Bundle().apply {
+        putBoolean("dark", dark)
+        putDouble("top", top)
+        putDouble("edge", edge)
+    }
+}
+
+/**
+ * React Native's screen on the Satori tab, over the whole window: its own bar is the one shown. What it decides is
+ * SatoriSectionRules'. Made on the UI thread, one at a time.
+ */
+class SatoriNativeView(
+    private val activity: MainActivity,
+    private val app: SatoriPageView.Events,
+    private var look: Look,
+    covered: Boolean,
+) {
     private val host = SatoriReact.host(activity)
-    private val surface = host.createSurface(activity, "SatoriNative", null)
-    private val holder = FrameLayout(activity)
+    private val surface = host.createSurface(activity, "SatoriNative", look.props()) as ReactSurfaceImpl
+    private var sight = Sight(covered = covered)
+
+    val seen get() = sight.visible
+
+    private val holder = object : FrameLayout(activity) {
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (SatoriSectionRules.isTouch(event.actionMasked)) app.touched()
+            return super.dispatchTouchEvent(event)
+        }
+    }
+
+    private val press: OnBackPressedCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (!host.onBackPressed()) back.unwanted()
+        }
+    }
+    private val back: SatoriSectionRules.Back =
+        SatoriSectionRules.Back({ press.isEnabled = it }) { activity.onBackPressedDispatcher.onBackPressed() }
+
+    // JavaScript with nothing open to close hands the press back.
+    private val unwanted = DefaultHardwareBackBtnHandler { back.unwanted() }
 
     init {
-        surface.start()
-        holder.addView(checkNotNull(surface.view), FrameLayout.LayoutParams(FILL, FILL))
+        up = this
+        val screen = checkNotNull(surface.view)
+        // Seen once its first screen is there: until then the app's "Opening Satori" shows.
+        screen.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) = see(sight.after(Event.ARRIVED))
+            override fun onChildViewRemoved(parent: View, child: View) {}
+        })
+        holder.visibility = View.INVISIBLE
+        holder.addView(screen, FrameLayout.LayoutParams(FILL, FILL))
         activity.addUnderCover(holder)
+        activity.onBackPressedDispatcher.addCallback(press)
+        surface.start()
         front(true)
     }
 
-    /** [top] CSS px below the screen's upper edge and [bottom] above its lower one, as the app says. */
-    fun show(top: Double, bottom: Double) {
-        val density = activity.resources.displayMetrics.density
-        holder.layoutParams = FrameLayout.LayoutParams(FILL, FILL).apply {
-            topMargin = (top * density).roundToInt()
-            bottomMargin = (bottom * density).roundToInt()
+    /** Onto the app's tab. */
+    fun show(look: Look) {
+        if (look != this.look) {
+            this.look = look
+            surface.updateInitProps(look.props())
         }
-        visible(true)
+        see(sight.copy(tab = true))
+        app.stands(sight.load)
     }
 
-    fun visible(on: Boolean) {
-        holder.visibility = if (on) View.VISIBLE else View.GONE
+    fun hide() = see(sight.copy(tab = false))
+
+    fun cover(on: Boolean) = see(sight.copy(covered = on))
+
+    fun front(on: Boolean) = if (on) host.onHostResume(activity, unwanted) else host.onHostPause(activity)
+
+    /** A secret came on the section's screen, or left it. */
+    fun secret(on: Boolean) = see(sight.copy(secret = on))
+
+    /** The Wallet button in the section's bar. */
+    fun walletAsked() = app.walletAsked()
+
+    /** A fresh JavaScript runtime, which starts again with what is on. */
+    fun reload() {
+        DailyPhone.native(activity).lost()
+        see(sight.after(Event.ASKED))
+        host.reload("Satori starts again")
     }
 
-    fun front(on: Boolean) = if (on) host.onHostResume(activity) else host.onHostPause(activity)
+    /** React Native ended on a crash of the section's: this view comes down, and the next one asked for starts anew. */
+    fun lost() {
+        app.lost()
+        app.stands(Load.STOPPED)
+    }
 
     fun destroy() {
+        up = null
+        app.secret(false)
+        app.covers(false)
+        press.remove()
         surface.stop()
         host.onHostDestroy(activity)
         (holder.parent as? ViewGroup)?.removeView(holder)
     }
 
-    private companion object {
-        const val FILL = ViewGroup.LayoutParams.MATCH_PARENT
+    private fun see(next: Sight) {
+        val was = sight
+        sight = next
+        holder.visibility = if (next.visible) View.VISIBLE else View.INVISIBLE
+        if (next.visible != was.visible) app.covers(next.visible)
+        if (next.secure != was.secure) app.secret(next.secure)
+        if (next.load != was.load) app.stands(next.load)
+        back.stands(next)
+    }
+
+    companion object {
+        private const val FILL = ViewGroup.LayoutParams.MATCH_PARENT
+
+        /** The one there is, for what the section asks of it (SatoriFrameModule). */
+        var up: SatoriNativeView? = null
+            private set
     }
 }

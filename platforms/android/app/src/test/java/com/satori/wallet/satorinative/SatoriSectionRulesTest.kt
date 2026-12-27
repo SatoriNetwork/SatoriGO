@@ -24,6 +24,17 @@ class SatoriSectionRulesTest {
     }
 
     @Test
+    fun `what the wallet asks over the tab takes the section off it, its secret and its Back with it`() {
+        val covered = up.copy(secret = true, covered = true)
+        assertFalse(covered.visible)
+        assertFalse(covered.secure)
+        assertTrue(covered.copy(covered = false).secure)
+        val phone = Phone()
+        phone.back.stands(covered)
+        assertFalse(phone.sections)
+    }
+
+    @Test
     fun `a section that could not start stays failed until it is asked for again`() {
         val failed = Sight(tab = true).after(Event.FAILED)
         assertEquals(Load.FAILED, failed.load)

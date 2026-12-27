@@ -13,10 +13,16 @@ import com.satori.wallet.satoripage.SatoriPageRules.Load
 object SatoriSectionRules {
     /**
      * [tab]: the app is on its tab (not on another, and not at its lock screen); [load]: how its first
-     * screen stands (ARRIVED once drawn, ASKED when started anew); [secret]: it says a secret is on it.
+     * screen stands (ARRIVED once drawn, ASKED when started anew); [secret]: it says a secret is on it;
+     * [covered]: the wallet asks the person something over it.
      */
-    data class Sight(val tab: Boolean = false, val load: Load = Load.LOADING, val secret: Boolean = false) {
-        val visible get() = tab && load == Load.SHOWN
+    data class Sight(
+        val tab: Boolean = false,
+        val load: Load = Load.LOADING,
+        val secret: Boolean = false,
+        val covered: Boolean = false,
+    ) {
+        val visible get() = tab && !covered && load == Load.SHOWN
 
         /** Whether the window is to be secure for it. One not seen asks nothing, and its word is kept. */
         val secure get() = secret && visible
