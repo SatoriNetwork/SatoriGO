@@ -1,0 +1,44 @@
+// What the pages for the wallet's own powers share (Dev Fee, Admin, the special keys, the Safe): an action's outcome, a
+// field with its button under it, and an address typed twice.
+import { useState } from 'react';
+import { View } from 'react-native';
+import { Button, Field } from '../parts/kit.js';
+import { T } from '../parts/text.js';
+import { TxLink } from './TxLink.js';
+
+/** What the action asked from `card` did, in that card: `d` the page's state slice, `test` the testIDs' first word. */
+export function Outcome({ d, card, test }) {
+  if (d.did !== card) return null;
+  return (
+    <View>
+      {d.result ? <T testID={`${test}-result`} small accessibilityLiveRegion="polite" style={{ marginTop: 8 }}>{d.result}</T> : null}
+      {d.txs.length ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4 }}>
+          {d.txs.map((t) => <TxLink key={t.hash} hash={t.hash} label={t.label} />)}
+        </View>
+      ) : null}
+      {d.actionError ? <T testID={`${test}-error`} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{d.actionError}</T> : null}
+    </View>
+  );
+}
+
+/** Fields over their button. */
+export const Form = ({ children, testID }) => <View testID={testID} style={{ marginTop: 8, marginBottom: 8, gap: 8 }}>{children}</View>;
+
+/** A form's field, with no words over it: its placeholder says what goes in, `label` to a screen reader. */
+export const Input = ({ label, placeholder = label, ...input }) => <Field accessibilityLabel={label} placeholder={placeholder} {...input} />;
+
+export const Send = (props) => <Button {...props} style={{ alignSelf: 'flex-start' }} />;
+
+/** An address typed twice, then the action (one that can't be undone): nothing is asked until both are filled. */
+export function Twice({ label, button, testID, buttonTestID, disabled, onSend }) {
+  const [to, setTo] = useState('');
+  const [again, setAgain] = useState('');
+  return (
+    <Form testID={testID}>
+      <Input label={label} placeholder={`${label}: 0x…`} value={to} onChangeText={setTo} />
+      <Input label="The same address again" value={again} onChangeText={setAgain} />
+      <Send testID={buttonTestID} label={button} disabled={disabled} onPress={() => { if (to && again) onSend(to, again); }} />
+    </Form>
+  );
+}

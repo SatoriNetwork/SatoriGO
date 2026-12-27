@@ -97,6 +97,28 @@ export function LineChart({ points, mark, onWidth, testID, style, ...touch }) {
   );
 }
 
+/** `d`'s cubics, each 'M x y C x y x y x y', as points in a box `width` across: its x runs 0 to 100, its y in px. */
+const cubicsOf = (d, width) => d.split('M').filter(Boolean).map((run) => {
+  const [x0, y0, x1, y1, x2, y2, x3, y3] = run.split(/[C ]+/).filter(Boolean).map(Number);
+  return Array.from({ length: 17 }, (_, i) => {
+    const t = i / 16;
+    const u = 1 - t;
+    const mix = (a, b, c, e) => u * u * u * a + 3 * u * u * t * b + 3 * u * t * t * c + t * t * t * e;
+    return [(mix(x0, x1, x2, x3) * width) / 100, mix(y0, y1, y2, y3)];
+  });
+});
+
+/** The Dev Fee picture's curved lines (parts/devfeetree.js's paths), under what stands on them. */
+export function Curves({ d, width, color, thick, testID }) {
+  return (
+    <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', top: 0, left: 0, width }}>
+      {cubicsOf(d, width).flatMap((points, i) => points.slice(1).map((to, j) => (
+        <Segment key={`${i}-${j}`} testID={testID} from={points[j]} to={to} thick={thick} color={color} />
+      )))}
+    </View>
+  );
+}
+
 /** The strokes of a path as parts/drill.js writes them ('M x y L x y …'; a new M breaks the line): [[from, to], …]. */
 const strokesOf = (d) => d.split('M').filter(Boolean).flatMap((run) => {
   const points = run.split('L').map((p) => p.trim().split(/\s+/).map(Number));
