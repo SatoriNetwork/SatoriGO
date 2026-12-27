@@ -75,6 +75,10 @@ export const ScrollContext = createContext(() => {});
 
 export const useDark = () => useContext(DarkContext) ?? false;
 
+/** A heading's face, the logo's, spread into its style. Android finds it by both: at a weight under 700 it takes the
+ *  phone's own face. The file is in the app's assets/fonts, the site's 900 as TrueType, its licence beside it. */
+export const HEADING_FONT = { fontFamily: 'ZenMaruGothic', fontWeight: '900' };
+
 /** While `open`, Android's Back calls `close`. */
 export function useBack(open, close) {
   const frame = useContext(FrameContext);
