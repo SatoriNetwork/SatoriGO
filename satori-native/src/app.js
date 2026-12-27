@@ -159,7 +159,10 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       }
     }
     // a first list opens on the newest; later the one in use stays while it is on
-    if (on.length && (!stored || !on.some((a) => same(a, activeOf(list).address)))) list = withActive(list, list.wallets.find((w) => same(w.address, on[0])).id);
+    if (on.length && (!stored || !on.some((a) => same(a, activeOf(list).address)))) {
+      list = withActive(list, list.wallets.find((w) => same(w.address, on[0])).id);
+      dropSnapshot(); // another account is in use: the saved Home is not its own
+    }
     if (list !== stored) await store.writeWallets(list);
     return { list, on, accounts };
   });
@@ -520,7 +523,10 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       return;
     }
     if (state.screen !== 'home') return;
-    if (!on.some((a) => same(a, state.wallet))) return void platform.reload(); // turned off: start again with what is on
+    if (!on.some((a) => same(a, state.wallet))) { // turned off: start again with what is on
+      dropSnapshot(); // here too: the day's job may have moved the stored choice, with this account's page still saving
+      return void platform.reload();
+    }
     await showWallets((await syncWallets()).list);
     await activity.beat();
     catchUpAll({ poll: poller.catchUp, base: base.catchUp, relays: nostr.catchUp, train: () => void trainer.run() }, why);

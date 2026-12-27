@@ -9,6 +9,7 @@ import { openDb } from './db/index.js';
 import { evmAddress, publicKey } from './keys/keys.js';
 import { nostrPubkey, signEvent } from './nostr/event.js';
 import { observationEvent, relayUuid } from './nostr/satori.js';
+import { dropSnapshot, readSnapshot } from './parts/prefs.js';
 import { state } from './parts/state.js';
 import { FIRST_FILE } from './wallets.js';
 
@@ -177,6 +178,40 @@ describe('opening the section', () => {
     on = [ONE];
     wake();
     await until(() => expect(platform.reload).toHaveBeenCalled());
+  });
+
+  it("drops the saved Home when the account in use goes, so that it is never shown under another", async () => {
+    let painted; // the saved Home a start paints, as it opens its account's database
+    const open = databases.open;
+    databases.open = async (path, o) => {
+      painted = state.cached;
+      return open(path, o);
+    };
+    const restart = async () => {
+      await app.stop();
+      app = make();
+      await app.start();
+    };
+    dropSnapshot();
+    on = [TWO, ONE];
+    await app.start();
+    await until(() => expect(readSnapshot()).toBeTruthy());
+    await restart();
+    expect(painted).toBeTruthy(); // the same account: painted at once
+
+    on = [ONE]; // turned off with the section open
+    wake();
+    await until(() => expect(platform.reload).toHaveBeenCalled());
+    expect(readSnapshot()).toBeNull();
+
+    await restart();
+    await until(() => expect(readSnapshot()).toBeTruthy());
+    await app.stop();
+    on = [TWO]; // turned off with the app closed
+    app = make();
+    await app.start();
+    expect(state.wallet).toBe(TWO);
+    expect(painted).toBeNull();
   });
 
   it('says why when the keys cannot be read, and starts at the next try', async () => {
