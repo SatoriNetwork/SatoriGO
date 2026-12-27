@@ -147,6 +147,30 @@ describe('opening the section', () => {
     expect(state.wallet).toBe(ONE);
   });
 
+  it("opens each account's own file after the stored list is lost and built again in another order", async () => {
+    const restart = async () => {
+      await app.stop();
+      app = make();
+      await app.start();
+    };
+    const switchTo = async (a) => {
+      await app.actions.switchWallet(state.wallets.wallets.find((w) => w.address === a).id);
+      await restart();
+    };
+    const own = (a) => ({ wallet: a, alias: evmAddress(publicKey(Uint8Array.from(Buffer.from(entryOf(a).alias, 'hex')))) });
+    on = [TWO, ONE]; // ONE turned on first
+    await app.start();
+    await switchTo(ONE); // both files now hold their account's record
+    on = [ONE, TWO]; // ONE off and on again: the vault now says it is the later one
+    list = null;
+    await restart();
+    for (const a of [ONE, TWO]) {
+      await switchTo(a);
+      expect(state).toMatchObject({ screen: 'home', ...own(a) });
+    }
+    expect(list.wallets.map((w) => w.file).sort()).toEqual([ONE, TWO].map((a) => `satori-${a.toLowerCase()}.db`).sort());
+  });
+
   it('starts again when Satori is turned off for the account in use', async () => {
     on = [TWO, ONE];
     await app.start();
@@ -176,8 +200,9 @@ describe('opening the section', () => {
     expect(state.screen).toBe('damaged');
     damaged = false;
     await app.actions.setAside();
-    expect(state).toMatchObject({ screen: 'home', setAside: 'satori-mvp.duckdb', wallet: ONE });
-    expect(list.wallets[0].file).not.toBe('satori-mvp.duckdb');
+    const file = `satori-${ONE.toLowerCase()}`;
+    expect(state).toMatchObject({ screen: 'home', setAside: `${file}.db`, wallet: ONE });
+    expect(list.wallets[0].file).toMatch(new RegExp(`^${file}-\\d+\\.db$`)); // the fresh one: the address and the time
   });
 });
 

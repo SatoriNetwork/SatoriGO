@@ -38,7 +38,6 @@ import { fakeSafeService } from '../../test/fake-safe-service.js';
 import { fakeSatori, E18, SAFE, SAFE_OWNERS, SPLIT_C } from '../../test/fake-satori.js';
 import { box } from '../parts/models.js';
 import { state } from '../parts/state.js';
-import { FIRST_FILE } from '../wallets.js';
 import { absentReads } from '../parts/testWatch.js';
 import Root from '../shell/Root.js';
 import { createStart } from '../shell/start.js';
@@ -51,6 +50,7 @@ const address = (byte) => evmAddress(publicKey(Uint8Array.from(Buffer.from(hex(b
 const lc = (a) => a.toLowerCase();
 const ONE = address('11');
 const TWO = address('22');
+const ONE_FILE = `satori-${ONE.toLowerCase()}.db`; // ONE's database, as app.js names it
 const ALIAS = address('3a');
 const POOL_REEF = getAddress(`0x${'9a'.repeat(20)}`);
 const POOL_ANCHOR = getAddress(`0x${'9b'.repeat(20)}`);
@@ -263,7 +263,7 @@ async function seedBought(now, channels) {
   channels.map.get(stopped).closeRequestedAt = now - 3600;
   const bought = (channelId, stream, name, status) => ({ pubkey: nostrPubkey(PROVIDER), stream, name, channel: channelId, price: String(1000n * SATS),
     deposit: String(5000n * SATS), cumulative: String(2000n * SATS), settled: String(1000n * SATS), seq: 2, status, closeAt: status === 'open' ? null : now - 60, grace: 86_400 });
-  const db = await databases.open(`opfs://${FIRST_FILE}`);
+  const db = await databases.open(`opfs://${ONE_FILE}`);
   await db.set('market', { prices: {}, settledAt: now, sales: {}, buys: { [open]: bought(open, 'surf', 'Surf', 'open'), [stopped]: bought(stopped, 'wind', 'Wind', 'stopped') } });
   await db.close();
   return { open, stopped };
@@ -571,7 +571,7 @@ test('Game, played by hand', async () => {
 test('Settings', async () => {
   kv.set('daily', { on: true, minute: 600 }); // the run keeps a time of day, and writes what it did
   await opened({ before: async () => {
-    const db = await databases.open(`opfs://${FIRST_FILE}`);
+    const db = await databases.open(`opfs://${ONE_FILE}`);
     await db.set('nostr_relays', ['wss://mine.test']);
     await db.set('base_rpc_url', `${DEFAULTS.rpc}/mine`);
     await db.set('base_max_fee_gwei', 3);

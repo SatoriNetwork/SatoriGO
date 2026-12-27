@@ -53,7 +53,7 @@ import { healthOf, toneOf } from './neuron/health.js';
 import { createWork, workText, leading, HERO } from './neuron/work.js';
 import { createDaily } from './neuron/daily.js';
 import { createClosedWallets, sendOwn, walletRunner } from './neuron/dailywallet.js';
-import { activeOf, pathOf, withAdded, withActive, withName, walletsView, FIRST_FILE, appGet, appPut, readWallets, writeWallets } from './wallets.js';
+import { activeOf, pathOf, withAdded, withActive, withName, walletsView, appGet, appPut, readWallets, writeWallets } from './wallets.js';
 import { createSession } from './session.js';
 import { createActions } from './actions.js';
 import { isHttps, serial } from './util.js';
@@ -140,6 +140,8 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   const oneAtATime = serial();
   const addresses = async () => (await keys.accounts()).map((a) => a.address);
   const isOn = (on) => (w) => on.some((a) => same(a, w.address));
+  /** An account's database, named by its address: no list, and no order the accounts came in, decides whose a file is. */
+  const fileOf = (address, setAsideAt) => `satori-${address.toLowerCase()}${setAsideAt ? `-${setAsideAt}` : ''}.db`;
   /**
    * The stored list brought up to what Satori is on for: a new entry for a new account, the newest in use when the one
    * in use is off. An account turned off keeps its entry and its database. → { list, on }
@@ -150,10 +152,10 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     const stored = await store.readWallets();
     let list = stored;
     for (const address of [...on].reverse()) { // the oldest first, so ids follow the order they were turned on
-      if (!list) list = { v: 1, active: 1, wallets: [{ id: 1, file: FIRST_FILE, address }] };
+      if (!list) list = { v: 1, active: 1, wallets: [{ id: 1, file: fileOf(address), address }] };
       else if (!list.wallets.some((w) => same(w.address, address))) {
         const added = withAdded(list);
-        list = { ...added, active: list.active, wallets: added.wallets.map((w) => (w.id === added.active ? { ...w, address } : w)) };
+        list = { ...added, active: list.active, wallets: added.wallets.map((w) => (w.id === added.active ? { ...w, address, file: fileOf(address) } : w)) };
       }
     }
     // a first list opens on the newest; later the one in use stays while it is on
@@ -648,7 +650,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     if (state.screen !== 'damaged') throw new Error(`Nothing to set aside (screen: ${state.screen}).`);
     state.setAsideError = '';
     const old = activeOf(wallets);
-    const file = `satori-${old.id}-${Date.now()}.db`;
+    const file = fileOf(old.address, Date.now());
     try {
       await keepWallets({ ...wallets, wallets: wallets.wallets.map((w) => (w.id === old.id ? { ...w, file } : w)) });
     } catch (err) {
