@@ -4,8 +4,6 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { state } from '../parts/state.js';
 import Service from './Service.js';
 
-jest.mock('../neuron/base.js', () => ({ NEED_ALIAS_GAS: 'You must preload some gas.' }), { virtual: true });
-jest.mock('../neuron/pool.js', () => ({ offered: (open) => open.filter((p) => (p.commission ?? 0) < 90) }), { virtual: true });
 
 const ALIAS = '0xAbC0000000000000000000000000000000001234';
 const POOL = '0x1111111111111111111111111111111111112222';
