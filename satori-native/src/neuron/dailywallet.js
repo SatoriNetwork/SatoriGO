@@ -99,8 +99,9 @@ export const walletRunner = ({ closed, page }) => async (w, step, since) => {
 /**
  * The wallets not open in the page, each from its own database file, opened for its run alone. No passphrase: the alias
  * and the Nostr key are sealed with this device's key (`restKey`).
- * `has(path)` / `open(path)`: db/opfs.js hasDatabase and openOpfsDb. `defaults`: config.js's (central, rpc, relays,
- * centralWrite, wss). `central`, `engine`, `transport`, `makeRelay`: tests' stand-ins.
+ * `has(path)` / `open(path)`: whether there is a database, and db/opfs.js openOpfsDb, which makes a missing one.
+ * `defaults`: config.js's (central, rpc, relays, centralWrite, wss). `central`, `engine`, `transport`, `makeRelay`:
+ * tests' stand-ins.
  */
 export function createClosedWallets({ has, open, restKey, version, defaults, ws = false, now = nowS,
   central: makeCentral = createCentral, engine, transport, makeRelay }) {
