@@ -146,9 +146,22 @@ class SatoriPageRulesTest {
     }
 
     @Test
-    fun whatIsAskedOverTheTabTakesTheBarsRoomOnlyWhileTheViewIsAskedOutOfItsWay() {
-        assertEquals("document.documentElement.style.setProperty('--satori-sheet-floor', '0px')", SatoriPageRules.sheetFloor(true))
-        assertEquals("document.documentElement.style.removeProperty('--satori-sheet-floor')", SatoriPageRules.sheetFloor(false))
+    fun whatIsAskedOverTheTabWaitsForNoViewThatIsNotOnTheScreen() {
+        val seen = Sight(tab = true, load = Load.SHOWN)
+        assertFalse(SatoriPageRules.coversAtOnce(true, seen))
+        // None made, or stopped and so gone; then the tab not shown, the page on its way or not had, and one
+        // covered already, its uncovering still to be done.
+        val unseen = listOf(
+            null,
+            seen.copy(tab = false),
+            seen.copy(load = Load.LOADING),
+            seen.copy(load = Load.FAILED),
+            seen.copy(load = Load.STOPPED),
+            seen.copy(covered = true),
+        )
+        for (view in unseen) assertTrue("$view", SatoriPageRules.coversAtOnce(true, view))
+        // The way back waits for its draw, whatever the view.
+        for (view in unseen + seen) assertFalse("$view", SatoriPageRules.coversAtOnce(false, view))
     }
 
     @Test
@@ -372,6 +385,19 @@ class SatoriPageRulesTest {
         // The draws told in the other order.
         for (draw in draws.asReversed()) draw.run()
         assertEquals(listOf("uncovered", "gone"), done)
+    }
+
+    @Test
+    fun whatWaitsForNoDrawIsDoneAtOnceAndWhatWaitedIsDropped() {
+        val done = mutableListOf<String>()
+        val cover = asked()
+        cover.once { done.add("uncovered") }
+        cover.once(true) { done.add("covered") }
+        assertEquals(listOf("covered"), done)
+        assertEquals(1, draws.size) // the uncovering's alone
+        for (draw in draws) draw.run()
+        for ((_, then) in bounds) then.run()
+        assertEquals(listOf("covered"), done)
     }
 
     @Test

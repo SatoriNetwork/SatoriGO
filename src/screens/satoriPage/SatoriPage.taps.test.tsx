@@ -53,6 +53,10 @@ function fakePage() {
   let listener: ((text: string, origin: string) => void) | null = null;
   const heard: unknown[] = [];
   const covered: boolean[] = [];
+  // The shell's word that the view is gone: at once, as with no view, or kept back until [say]. An
+  // uncovering asked while it is kept back is never answered, as one overtaken is not.
+  let holding = false;
+  const unsaid: (() => void)[] = [];
   const seam: NativeSatoriPage = {
     onMessage(fn) {
       listener = fn;
@@ -61,7 +65,13 @@ function fakePage() {
       };
     },
     send: (text) => void heard.push(JSON.parse(text)),
-    cover: (on) => void covered.push(on),
+    cover: (on) => {
+      covered.push(on);
+      return new Promise<void>((said) => {
+        if (!holding) said();
+        else if (on) unsaid.push(said);
+      });
+    },
     show: () => undefined,
     hide: () => undefined,
     reload: () => undefined,
@@ -72,8 +82,18 @@ function fakePage() {
     seam,
     heard,
     covered: () => covered.at(-1) === true,
+    asks: () => covered.length,
+    hold: () => void (holding = true),
+    say: () => act(async () => unsaid.shift()?.()),
     says: (id: string, method: string, params?: unknown) =>
       act(async () => listener?.(JSON.stringify({ id, method, params }), ORIGIN)),
+    /** The waiting request is turned down and the next one taken before the app's page draws again. */
+    follows: (id: string, method: string, params?: unknown) =>
+      act(async () => {
+        fireEvent.click(screen.getByTestId('dapp-reject'));
+        listener?.(JSON.stringify({ id, method, params }), ORIGIN);
+        await new Promise<void>((r) => void setImmediate(r));
+      }),
   };
 }
 
@@ -120,6 +140,17 @@ const answers = async (n: number) => {
   while (page.heard.length < n && Date.now() < until) await turn();
 };
 const takesNoPress = () => (screen.getByTestId('dapp-approve') as HTMLButtonElement).disabled;
+/** Where the sheet ends: above the app's bar, or at the window's lower edge. */
+const foot = () => screen.getByTestId('dapp-host-overlay').style.bottom;
+const ABOVE_THE_BAR = 'var(--satori-bar-room, 0px)';
+/** A second from here, no sooner, the yes takes a press. */
+const armsInASecond = async () => {
+  expect(takesNoPress()).toBe(true);
+  await pass(999);
+  expect(takesNoPress()).toBe(true);
+  await pass(1);
+  expect(takesNoPress()).toBe(false);
+};
 const connected = () => getStorage().set('dappEvmApprovedOrigins', [{ origin: ORIGIN, walletId: 'w1', chainKey: 'base' }]);
 let visibility: DocumentVisibilityState;
 
@@ -183,6 +214,17 @@ describe('a yes takes no press in its first second', () => {
     expect(personal).not.toHaveBeenCalled();
   });
 
+  it('the second starts at the shell’s word that the view is gone: a sheet still covered counts nothing', async () => {
+    page.hold();
+    render(app());
+    await page.says('c', 'eth_requestAccounts');
+    await drawn('dapp-approve');
+    await pass(5000);
+    expect(takesNoPress()).toBe(true);
+    await page.say();
+    await armsInASecond();
+  });
+
   it('for one that waited behind the lock, the second starts when the lock opens', async () => {
     const view = render(app({ unlocked: false }));
     await page.says('c', 'eth_requestAccounts');
@@ -230,6 +272,67 @@ describe('a yes takes no press in its first second', () => {
     await answers(1);
     expect(page.heard).toEqual([expect.objectContaining({ id: 'c' })]);
     expect(page.heard).not.toContainEqual(expect.objectContaining({ error: expect.anything() }));
+  });
+});
+
+describe('the shell’s word of an asking since ended', () => {
+  it.each([
+    ['said, the sheet whole and its yes armed', true],
+    ['still on its way', false],
+  ])('%s: back on the tab the sheet ends above the bar and its yes is dead until a word of its own', async (_name, said) => {
+    page.hold();
+    const view = render(app());
+    await page.says('c', 'eth_requestAccounts');
+    await drawn('dapp-approve');
+    if (said) {
+      await page.say();
+      await armsInASecond();
+    }
+    view.rerender(app({ onTab: false }));
+    if (!said) await page.say();
+    view.rerender(app());
+    await drawn('dapp-approve');
+    await pass(5000);
+    expect(foot()).toBe(ABOVE_THE_BAR);
+    expect(takesNoPress()).toBe(true);
+    await page.say();
+    expect(foot()).toBe('0px');
+    await armsInASecond();
+  });
+});
+
+// The next one is another thing to read: none of the first's second is its own.
+describe('a request that follows another before the view is back', () => {
+  const first = async () => {
+    await connected();
+    page.hold();
+    render(app());
+    await page.says('a', 'personal_sign', [LINK, ADDR]);
+    await drawn('dapp-approve');
+    await page.say();
+    await armsInASecond();
+  };
+
+  it('with the asking never ended, is whole at once and counts its own second', async () => {
+    await first();
+    const asked = page.asks();
+    await page.follows('b', 'personal_sign', [LINK, ADDR]);
+    expect(page.asks()).toBe(asked); // the view was never asked back
+    await drawn('dapp-approve');
+    expect(foot()).toBe('0px');
+    await armsInASecond();
+  });
+
+  it('with the uncovering still waited for, is whole at its own word and counts its own second', async () => {
+    await first();
+    await press('dapp-reject');
+    await answers(1);
+    expect(page.covered()).toBe(false);
+    await page.says('b', 'personal_sign', [LINK, ADDR]);
+    await drawn('dapp-approve');
+    await page.say();
+    expect(foot()).toBe('0px');
+    await armsInASecond();
   });
 });
 

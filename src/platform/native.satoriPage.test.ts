@@ -11,13 +11,17 @@ let platform = 'android';
 const calls: unknown[] = [];
 const listeners = new Map<string, (event: unknown) => void>();
 const removed = vi.fn();
+let answerCover = () => undefined as void;
 const call = (name: string) => async (options?: unknown) => void calls.push(options === undefined ? [name] : [name, options]);
 
 const plugins: Record<string, unknown> = {
   SatoriPage: {
     show: call('show'),
     hide: call('hide'),
-    cover: call('cover'),
+    cover: (options: unknown) => {
+      calls.push(['cover', options]);
+      return new Promise<void>((answer) => void (answerCover = answer));
+    },
     send: call('send'),
     reload: call('reload'),
     addListener: async (name: string, fn: (event: unknown) => void) => {
@@ -62,6 +66,16 @@ describe('the Satori page’s adapter', () => {
     expect(wallet).toHaveBeenCalledTimes(1);
     stop();
     await vi.waitFor(() => expect(removed).toHaveBeenCalledWith('message'));
+  });
+
+  it('says the view is gone when the plugin does, and not before', async () => {
+    const page = (await load())!;
+    let said = false;
+    void page.cover(true).then(() => (said = true));
+    await new Promise((r) => setTimeout(r));
+    expect(said).toBe(false);
+    answerCover();
+    await vi.waitFor(() => expect(said).toBe(true));
   });
 
   it('is not there on the iPhone', async () => {

@@ -23,7 +23,7 @@ const page = {
   send: vi.fn(),
   show: vi.fn(),
   hide: vi.fn(),
-  cover: vi.fn(),
+  cover: vi.fn(async () => undefined),
   reload: vi.fn(),
   onLoad: vi.fn((listener: (load: SatoriPageLoad) => void) => {
     tell = listener;

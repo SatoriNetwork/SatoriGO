@@ -31,6 +31,9 @@ const LINK = '0x5361746f72693a206c696e6b'; // "Satori: link"
 /** The page's end of the seam: what it says goes in, what the wallet answers is kept. */
 function fakePage() {
   const covered: boolean[] = [];
+  // The shell's word that the view is gone: at once, as with no view, or kept back until [say].
+  let holding = false;
+  const unsaid: (() => void)[] = [];
   let listener: ((text: string, origin: string) => void) | null = null;
   const heard: unknown[] = [];
   const seam: NativeSatoriPage = {
@@ -41,7 +44,10 @@ function fakePage() {
       };
     },
     send: (text) => void heard.push(JSON.parse(text)),
-    cover: (on) => void covered.push(on),
+    cover: (on) => {
+      covered.push(on);
+      return new Promise<void>((said) => (holding && on ? unsaid.push(said) : said()));
+    },
     show: () => undefined,
     hide: () => undefined,
     reload: () => undefined,
@@ -53,6 +59,8 @@ function fakePage() {
     heard,
     /** Whether the wallet has the page out of its way now. */
     covered: () => covered.at(-1) === true,
+    hold: () => void (holding = true),
+    say: () => act(async () => unsaid.shift()?.()),
     listening: () => listener !== null,
     says: (id: string, method: string, params?: unknown, origin = ORIGIN) =>
       act(async () => listener?.(JSON.stringify({ id, method, params }), origin)),
@@ -184,11 +192,16 @@ describe('the page itself', () => {
 // The view may end above the app's bar, the site having none: a sheet drawn over that bar before the view has
 // gone would leave the site's page with neither under it.
 describe('what is asked over the tab', () => {
-  it('ends above the app’s bar until the shell, taking the view away, lifts it', async () => {
+  const foot = () => screen.getByTestId('dapp-host-overlay').style.bottom;
+
+  it('ends above the app’s bar until the shell says the view is gone, and then at the window’s lower edge', async () => {
+    page.hold();
     show();
     await page.says('1', 'eth_requestAccounts');
     await waitFor(() => expect(approval()).not.toBeNull());
-    expect(screen.getByTestId('dapp-host-overlay').style.bottom).toBe('var(--satori-sheet-floor, var(--satori-bar-room, 0px))');
+    expect(foot()).toBe('var(--satori-bar-room, 0px)');
+    await page.say();
+    expect(foot()).toBe('0px');
   });
 });
 

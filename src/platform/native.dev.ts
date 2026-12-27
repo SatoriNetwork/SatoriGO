@@ -219,7 +219,7 @@ export const nativeSatoriPage: NativeSatoriPage | null = fake && {
   // No web view here to put anywhere: the page is the test's own.
   show: () => undefined,
   hide: () => undefined,
-  cover: () => undefined,
+  cover: async () => undefined,
   onLoad: () => () => undefined,
   onWallet: () => () => undefined,
   reload: () => undefined,

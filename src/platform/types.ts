@@ -254,8 +254,9 @@ export interface NativeSatoriPage {
   show(place: { top: number; bottom: number; edge: number; dark: boolean }): void;
   /** Off the screen and at rest, with what it had kept. */
   hide(): void;
-  /** Out of the way while the wallet asks the person something over the app. */
-  cover(on: boolean): void;
+  /** Out of the way while the wallet asks the person something over the app. With `on`, it settles once the
+   *  view is gone, at once where none is on the screen; an asking overtaken first never settles. */
+  cover(on: boolean): Promise<void>;
   /** How the page stands, told at each change. Returns the way to stop. */
   onLoad(listener: (load: SatoriPageLoad) => void): () => void;
   /** The Wallet button in the page's bar was pressed. Returns the way to stop. */

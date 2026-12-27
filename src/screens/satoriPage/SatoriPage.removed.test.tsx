@@ -43,7 +43,7 @@ function fakePage() {
       };
     },
     send: (text) => void heard.push(JSON.parse(text)),
-    cover: () => undefined,
+    cover: async () => undefined,
     show: () => undefined,
     hide: () => undefined,
     reload: () => undefined,

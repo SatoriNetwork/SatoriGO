@@ -50,7 +50,7 @@ const seam: NativeSatoriPage = {
     heard.push(JSON.parse(text));
     port.onmessage?.({ data: text });
   },
-  cover: () => undefined,
+  cover: async () => undefined,
   show: () => undefined,
   hide: () => undefined,
   reload: () => undefined,

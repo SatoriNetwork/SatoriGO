@@ -44,13 +44,16 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         tab.once { page?.hide() }
     }
 
-    /** `{on}`. */
+    /** `{on}`. Answered only once done, the view's visibility set: what is asked over the tab waits for that. */
     @PluginMethod
-    fun cover(call: PluginCall) = onScreen(call) {
-        val on = call.getBoolean("on") == true
-        // Before the draw waited for: the app's sheet takes its bar's room in the draw the view goes in.
-        bridge.webView.evaluateJavascript(SatoriPageRules.sheetFloor(on), null)
-        cover.once { page?.cover(on) }
+    fun cover(call: PluginCall) {
+        activity.runOnUiThread {
+            val on = call.getBoolean("on") == true
+            cover.once(SatoriPageRules.coversAtOnce(on, page?.sight)) {
+                page?.cover(on)
+                call.resolve()
+            }
+        }
     }
 
     /** `{text}`: an answer or an event, to the page. */

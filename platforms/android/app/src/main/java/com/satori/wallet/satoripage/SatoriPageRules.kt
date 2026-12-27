@@ -105,15 +105,6 @@ object SatoriPageRules {
             "document.documentElement.dataset.theme = '$it'"
     }
 
-    /**
-     * Put into the app's page as it asks for the view out of its way, or back. What it asks over the tab ends
-     * above the app's bar (src/screens/satoriPage/SatoriPageHost.tsx) until [lifted]: drawn over the bar while
-     * the view still ends above it, it would leave the site's page with no bar, the site having none.
-     */
-    fun sheetFloor(lifted: Boolean) =
-        if (lifted) "document.documentElement.style.setProperty('--satori-sheet-floor', '0px')"
-        else "document.documentElement.style.removeProperty('--satori-sheet-floor')"
-
     /** How the page stands. STOPPED: its process was lost, and no view is made until it is asked for. */
     enum class Load { LOADING, SHOWN, FAILED, STOPPED }
 
@@ -246,6 +237,12 @@ object SatoriPageRules {
         "document.documentElement&&(document.documentElement.style.paddingBottom='${if (px > 0) "${px}px" else ""}')"
 
     /**
+     * Whether what is asked over the tab has no view to wait out: [on], and [view], where one is made, is not on
+     * the screen. An uncovering waits for its draw whatever the view.
+     */
+    fun coversAtOnce(on: Boolean, view: Sight?) = on && view?.visible != true
+
+    /**
      * What is asked of the view and waits for the app's page to draw what it changed, only the last asking
      * counting. Android says that the draw after its word shows the change, not that the word comes (to an app
      * left, or with the screen off), so it is not waited for past [LATEST_MS]: the view left over the wallet, or
@@ -254,8 +251,9 @@ object SatoriPageRules {
     class Asked(private val atDraw: (Runnable) -> Unit, private val later: (Long, Runnable) -> Unit) {
         private var last = 0
 
-        /** [then], once: at the draw or at the bound, unless something else is asked first. */
-        fun once(then: () -> Unit) {
+        /** [then], once: at the draw or at the bound, unless something else is asked first. With [now] there is
+         *  nothing to wait for: it is done at once, and what waited is dropped. */
+        fun once(now: Boolean = false, then: () -> Unit) {
             val mine = ++last
             val done = Runnable {
                 if (mine == last) {
@@ -263,6 +261,7 @@ object SatoriPageRules {
                     then()
                 }
             }
+            if (now) return done.run()
             atDraw(done)
             later(LATEST_MS, done)
         }

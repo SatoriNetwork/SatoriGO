@@ -69,7 +69,8 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         outlineProvider = ViewOutlineProvider.BOUNDS
         clipToOutline = true
     }
-    private var sight = Sight()
+    var sight = Sight()
+        private set
     // Where the app put the view, in CSS px from the screen's edges (show).
     private var top = 0.0
     private var overBar = 0.0

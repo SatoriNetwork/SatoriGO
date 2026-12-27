@@ -75,7 +75,8 @@ export interface DappApprovalEvmProps {
   /** The app's Satori tab: Connect is for the open account alone, and says where Satori's keys come from.
    *  Its yes takes no press in its first second, and typed data asks the password where a send does. */
   satoriTab?: boolean;
-  /** Kept, but not on the screen now (a send is out, and the wallet locked or the tab was left). */
+  /** Not before the person's eyes, so no first second runs: still under the Satori view, or kept off the
+   *  screen with a send out (the wallet locked, or the tab left). */
   unshown?: boolean;
   settle(payload: { result?: unknown; error?: unknown; approveOrigin?: string; walletId?: string }): Promise<void>;
   /** Told while a send is out: Confirm was pressed and its end is not known yet. */

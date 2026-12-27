@@ -40,7 +40,18 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
   const inFront = useTabInFront();
   const shown = session.unlocked && inFront;
   const asking = !!pending && shown;
-  useEffect(() => page.cover(asking), [page, asking]);
+  // The view goes first: until the shell's word that it is gone, what is asked ends above the app's bar
+  // and counts no first second. The word of an asking since ended counts for nothing.
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!asking) return void page.cover(false);
+    let current = true;
+    void page.cover(true).then(() => current && setGone(true));
+    return () => {
+      current = false;
+      setGone(false);
+    };
+  }, [page, asking]);
 
   // That a send is out is known to the screen it was confirmed on and to no other: that screen is
   // kept through a lock or a change of screen, unshown. Asked anew, the same request could be
@@ -66,12 +77,11 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
         pending={pending}
         hosted
         satoriTab
-        unshown={!shown}
+        unshown={!gone}
         session={session}
         settle={(outcome) => bridge.settle(pending.id, outcome)}
         onSendOut={setSending}
-        // Above the app's bar until the shell has the view go, and lifts this as it does.
-        frame={(children) => hostedFrame(pending.id, children, 'var(--satori-sheet-floor, var(--satori-bar-room, 0px))')}
+        frame={(children) => hostedFrame(pending.id, children, gone ? 0 : 'var(--satori-bar-room, 0px)')}
       />
     </div>
   );

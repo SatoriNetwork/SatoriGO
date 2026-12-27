@@ -238,23 +238,32 @@ describe('The Satori page’s own bar on Android', () => {
     expect(satoriPlugin).toMatch(/private val tab = Asked\(::atDraw, ::later\)\s*private val cover = Asked\(::atDraw, ::later\)/);
     expect(satoriPlugin).toMatch(/fun show\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.drop\(\)/);
     expect(satoriPlugin).toMatch(/fun hide\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.once \{ page\?\.hide\(\) \}/);
-    // The sheet's limit is changed before the draw is waited for: it takes the bar's room in that draw.
-    expect(satoriPlugin).toMatch(
-      /val on = call\.getBoolean\("on"\) == true\s*(?:\/\/.*\s*)*bridge\.webView\.evaluateJavascript\(SatoriPageRules\.sheetFloor\(on\), null\)\s*cover\.once \{ page\?\.cover\(on\) \}/,
-    );
     expect(satoriPlugin).toMatch(
       /private fun atDraw\(then: Runnable\) =\s*bridge\.webView\.postVisualStateCallback\(0, object : WebView\.VisualStateCallback\(\) \{\s*override fun onComplete\(requestId: Long\) = then\.run\(\)/,
     );
     expect(satoriPlugin).toMatch(/private fun later\(ms: Long, then: Runnable\) \{\s*bridge\.webView\.postDelayed\(then, ms\)/);
   });
 
-  // The sheet reads in the app's page what the shell sets there: one name on both sides.
-  it('lifts the limit of what is asked over the tab by the name that sheet goes by', () => {
-    const file = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-    const [, floor] = file('../screens/satoriPage/SatoriPageHost.tsx').match(/var\((--[a-z-]+), var\(--satori-bar-room/) ?? [];
-    const rules = file('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPageRules.kt');
-    expect(rules).toContain(`setProperty('${floor}', '0px')`);
-    expect(rules).toContain(`removeProperty('${floor}')`);
+  // What is asked over the tab takes the bar's room at this answer. Given before the view's visibility is set,
+  // a frame could show the site's page with no bar. When it waits for no draw is SatoriPageRulesTest's: here,
+  // that the plugin asks that rule, and answers only after the view was told, which sets it in the same turn.
+  it('answers what is asked over the tab only once the view’s visibility is set', () => {
+    const cover = satoriPlugin.split('fun cover(call: PluginCall)')[1].split('@PluginMethod')[0];
+    expect(cover).toMatch(/cover\.once\(\s*SatoriPageRules\.coversAtOnce\(/);
+    expect(cover.match(/\.resolve\(/g)).toHaveLength(1);
+    expect(cover).not.toContain('onScreen'); // that one answers as it returns, the view still to be told
+    const told = cover.indexOf('page?.cover(');
+    const answered = cover.indexOf('.resolve(');
+    expect(told).toBeGreaterThan(-1);
+    expect(answered).toBeGreaterThan(told);
+    expect(cover.slice(told, answered)).not.toMatch(/[{}]|post/); // one block, one turn
+    // Told, the view sets its visibility before it returns.
+    expect(view()).toMatch(/fun cover\(on: Boolean\) = see\(/);
+    const see = view().split('private fun see(next: Sight)')[1].split('\n    }')[0];
+    expect(see).toContain('view.visibility = ');
+    expect(see.split('view.visibility = ')[0]).not.toContain('post');
+    // Nothing is put into the app's page for it: the answer is the one word.
+    expect(cover).not.toContain('evaluateJavascript');
   });
 
   // The app's bar is drawn under the view: not seen, it is not to be had by a screen reader either.
