@@ -7,6 +7,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useEffect } from 'react';
+import { create } from 'zustand';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import { LiveNav, NavProvider, type HomeTab } from '../live/LiveNav';
 import { SatoriSite, satoriSiteTab } from './SatoriSite';
@@ -164,6 +166,41 @@ describe('the Satori tab as the site', () => {
 
   it('is open: where the shell has the site’s view, the tab is the site', () => {
     expect(satoriSiteTab).toBe(shellView);
+  });
+});
+
+// The shell closes the view for the day's run while the app is left (Daily.kt). This screen is still up
+// then, and its view is there again only once it is put.
+describe('back in the app', () => {
+  const comesBack = () => act(async () => void window.dispatchEvent(new Event('satori-resume')));
+
+  it('the page is put anew, which makes one where it was closed for a run', async () => {
+    draw();
+    act(() => tell('shown'));
+    act(() => tell('closed'));
+    page.show.mockClear();
+    await comesBack();
+    expect(page.show).toHaveBeenCalledTimes(1);
+    expect(page.show).toHaveBeenLastCalledWith({ top: 0, bottom: 70, edge: 0, dark: true });
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(screen.queryByText('The Satori page stopped last time.')).toBeNull();
+  });
+
+  it('nothing is put where a lock due at the same return takes the screen', async () => {
+    // As the wallet's own window does it (LiveApp.tsx): at the word itself, in its store.
+    const lock = create(() => ({ locked: false }));
+    const due = () => lock.setState({ locked: true });
+    window.addEventListener('satori-resume', due); // heard first: it was listening before the tab was
+    function Wallet() {
+      const locked = lock((s) => s.locked);
+      useEffect(() => () => window.removeEventListener('satori-resume', due), []);
+      return locked ? null : tab();
+    }
+    render(<Wallet />);
+    page.show.mockClear();
+    await comesBack();
+    expect(page.show).not.toHaveBeenCalled();
+    expect(page.hide).toHaveBeenCalled();
   });
 });
 

@@ -105,8 +105,11 @@ object SatoriPageRules {
             "document.documentElement.dataset.theme = '$it'"
     }
 
-    /** How the page stands. STOPPED: its process was lost, and no view is made until it is asked for. */
-    enum class Load { LOADING, SHOWN, FAILED, STOPPED }
+    /**
+     * How the page stands. STOPPED: its process was lost, and no view is made until it is asked for. CLOSED:
+     * its view was closed for a run made out of sight, and the next show makes another.
+     */
+    enum class Load { LOADING, SHOWN, FAILED, STOPPED, CLOSED }
 
     /** What happens to the page: asked for again, then the web view's own telling of it. */
     enum class Event { ASKED, STARTED, COMMITTED, ARRIVED, FAILED }

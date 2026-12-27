@@ -349,3 +349,41 @@ describe('the site may have been disconnected in Settings', () => {
     expect(bridge.pending()?.id).toBe('c');
   });
 });
+
+describe('the page is closed, for a run made out of sight', () => {
+  const send1 = [{ from: ADDR, to: ADDR2, value: '0x1' }];
+
+  it('what waits for the person goes with it: nothing is answered, and an answer given late counts for nothing', async () => {
+    await ask('c', 'eth_requestAccounts');
+    const seen = vi.fn();
+    bridge.subscribe(seen);
+    bridge.closed(false);
+    expect(bridge.pending()).toBeNull();
+    expect(seen).toHaveBeenCalledTimes(1);
+    await bridge.settle('c', { result: [ADDR], approveOrigin: ORIGIN, walletId: 'evm1' });
+    expect(send).not.toHaveBeenCalled();
+    expect(await connections()).toBeUndefined();
+  });
+
+  it('a send already out is left to its own screen', async () => {
+    await connect('evm1');
+    await ask('t', 'eth_sendTransaction', send1);
+    bridge.closed(true);
+    expect(bridge.pending()?.id).toBe('t');
+  });
+
+  it('what it asked that was still being read is not put to the person after', async () => {
+    const asked = ask('c', 'eth_requestAccounts');
+    bridge.closed(false);
+    await asked;
+    expect(bridge.pending()).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('the page made after it asks as any page does', async () => {
+    await ask('c', 'eth_requestAccounts');
+    bridge.closed(false);
+    await ask('n', 'eth_requestAccounts');
+    expect(bridge.pending()?.id).toBe('n');
+  });
+});

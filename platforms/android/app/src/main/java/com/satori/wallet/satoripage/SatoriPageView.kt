@@ -23,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
@@ -39,7 +40,8 @@ import kotlin.math.roundToInt
  * content (SiteWeb), nothing shared with the app's page. The wallet is reached by one object the web view
  * itself puts in the site's pages and hears with its own word on who spoke. The scripts that
  * make a wallet of it are the app's own assets (public/). What it decides is SatoriPageRules'.
- * While it lives, the site's daily run ([daily]) is asked of its page and of no other.
+ * A run of the site's daily run ([daily]) that starts while this is on the screen is asked of its page;
+ * one that starts otherwise closes it.
  */
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 class SatoriPageView(private val activity: ComponentActivity, private val app: Events, private val daily: Daily) : Tab {
@@ -58,6 +60,8 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         fun touched()
         /** The page's process is gone: this view is done with. */
         fun lost()
+        /** The day's run is made out of sight: this view is done with. */
+        fun closedForRun()
     }
 
     val view = WebView(activity)
@@ -69,7 +73,7 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         outlineProvider = ViewOutlineProvider.BOUNDS
         clipToOutline = true
     }
-    var sight = Sight()
+    var sight = Sight(front = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
         private set
     // Where the app put the view, in CSS px from the screen's edges (show).
     private var top = 0.0
@@ -147,7 +151,11 @@ class SatoriPageView(private val activity: ComponentActivity, private val app: E
         }
     }
 
+    override val running get() = sight.running
+
     override fun ask(run: Boolean) = questions.put(run, sight.load)
+
+    override fun close() = app.closedForRun()
 
     /**
      * Onto the app's tab: [top] CSS px below the screen's upper edge, and above its lower one by [overBar], on

@@ -101,9 +101,13 @@ and after each run; a page just set up
 is waited on for up to 5 minutes, for the time its first prediction saves. The job is never set more
 than 25 hours ahead. After a force stop the app sets the job again when it is opened.
 
-The run is asked of the Satori tab's web view while that is alive, and else of `DailyPage`, a web
-view drawn nowhere, on the site, in the same web view profile, with none of the wallet's scripts:
-the phone's wallet does not answer there, so nothing is asked of the person. Never of two at once.
+The run is asked of the Satori tab's web view while that is on the screen with the app in front, and
+else of `DailyPage`, a web view drawn nowhere, on the site, in the same web view profile, with none of
+the wallet's scripts: the phone's wallet does not answer there, so nothing is asked of the person. A
+view of the tab's that is not on the screen as a run starts is closed first (Chromium stops a page
+out of sight after some minutes, its storage and timers with it), and the tab makes a new one when the
+person is next on it: never two pages at once. A run going in the tab's page as the person leaves is
+left to that page.
 A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is
 run again by Android's backoff (30 seconds, doubled each time, up to 5 hours). There is no
 foreground service and no notice. A run's log: `adb logcat -s Daily`.

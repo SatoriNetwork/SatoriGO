@@ -236,9 +236,10 @@ export interface NativeAlerts {
   onTap(listener: () => void): () => void;
 }
 
-/** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down), or
- *  stopped with the process that drew it, to be loaded again only when asked. */
-export type SatoriPageLoad = 'loading' | 'shown' | 'failed' | 'stopped';
+/** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down),
+ *  stopped with the process that drew it, to be loaded again only when asked, or closed for a day's run made
+ *  out of sight, to be made anew at the next `show`. */
+export type SatoriPageLoad = 'loading' | 'shown' | 'failed' | 'stopped' | 'closed';
 
 /** The Satori page, which the Android app shows in a web view of its own with the wallet connected to it
  *  (services/satoriPage): what its relay says, the way back to it, and where it is. */

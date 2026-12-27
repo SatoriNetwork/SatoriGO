@@ -14,7 +14,7 @@ import { lossyNode, type LossyNode } from '../../test/lossyNode';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../services/storage';
 import { resetUnansweredEvmSendsForTests } from '../../store/evmSend';
 import { decodeSignedTx, signTx, toHexData, type EvmTxRequest } from '../../services/chain/evm';
-import type { NativeSatoriPage } from '../../platform/types';
+import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import type { DappHostSession } from '../dapp/DappApproval';
 import SatoriPageHost from './SatoriPageHost';
 import { useStandsInFront } from './tabFront';
@@ -80,6 +80,7 @@ vi.mock('../../store/evmBalances', () => ({
 
 function fakePage() {
   let listener: ((text: string, origin: string) => void) | null = null;
+  let stands: ((load: SatoriPageLoad) => void) | null = null;
   const heard: { id?: string; result?: unknown; error?: { code: number; message: string } }[] = [];
   const seam: NativeSatoriPage = {
     onMessage(fn) {
@@ -93,12 +94,18 @@ function fakePage() {
     show: () => undefined,
     hide: () => undefined,
     reload: () => undefined,
-    onLoad: () => () => undefined,
+    onLoad: (fn) => {
+      stands = fn;
+      return () => {
+        stands = null;
+      };
+    },
     onWallet: () => () => undefined,
   };
   return {
     seam,
     heard,
+    closes: () => act(async () => stands?.('closed')),
     says: (id: string, method: string, params?: unknown) =>
       act(async () => listener?.(JSON.stringify({ id, method, params }), ORIGIN)),
   };
@@ -207,6 +214,22 @@ describe('a transaction from the Satori tab', () => {
     await tap('dapp-approve');
     await tap('dapp-confirm');
     await waitFor(() => expect(page.heard).toEqual([{ id: 't', result: hashOfTaken() }]));
+    expect(node.taken).toHaveLength(1);
+  });
+
+  it('the page closed while the send is out: it goes on, on its own screen, which stays until it is done', async () => {
+    render(<SatoriPageHost page={page.seam} session={session(true)} />);
+    await claims();
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    const out = node.holdNext('eth_sendRawTransaction');
+    await tap('dapp-confirm');
+    await out.asked;
+
+    await page.closes();
+    expect(screen.queryByTestId('dapp-host-overlay')).not.toBeNull();
+    out.release();
+    await waitFor(() => expect(approval()).toBeNull());
     expect(node.taken).toHaveLength(1);
   });
 

@@ -93,6 +93,19 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
     put();
   };
 
+  // The shell closes the view for a day's run made while the app is left, this screen still up: put anew at
+  // each return, which makes one. By an effect, so that a lock due at the same return takes this screen
+  // first and no page is made behind it.
+  const [returns, setReturns] = useState(0);
+  useEffect(() => {
+    const back = () => setReturns((n) => n + 1);
+    window.addEventListener('satori-resume', back);
+    return () => window.removeEventListener('satori-resume', back);
+  }, []);
+  useEffect(() => {
+    if (returns) put();
+  }, [returns, put]);
+
   // Back, once the page has nothing of its own to go back to (the shell asks that first), leaves the tab.
   useEffect(() => {
     const back = (e: Event) => {

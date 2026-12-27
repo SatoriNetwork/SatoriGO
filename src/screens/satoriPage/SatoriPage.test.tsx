@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../services/storage';
-import type { NativeSatoriPage } from '../../platform/types';
+import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import type { DappHostSession } from '../dapp/DappApproval';
 import SatoriPageHost from './SatoriPageHost';
 import { useStandsInFront } from './tabFront';
@@ -31,6 +31,7 @@ const LINK = '0x5361746f72693a206c696e6b'; // "Satori: link"
 /** The page's end of the seam: what it says goes in, what the wallet answers is kept. */
 function fakePage() {
   const covered: boolean[] = [];
+  let stands: ((load: SatoriPageLoad) => void) | null = null;
   // The shell's word that the view is gone: at once, as with no view, or kept back until [say].
   let holding = false;
   const unsaid: (() => void)[] = [];
@@ -51,7 +52,12 @@ function fakePage() {
     show: () => undefined,
     hide: () => undefined,
     reload: () => undefined,
-    onLoad: () => () => undefined,
+    onLoad: (fn) => {
+      stands = fn;
+      return () => {
+        stands = null;
+      };
+    },
     onWallet: () => () => undefined,
   };
   return {
@@ -65,6 +71,8 @@ function fakePage() {
     says: (id: string, method: string, params?: unknown, origin = ORIGIN) =>
       act(async () => listener?.(JSON.stringify({ id, method, params }), origin)),
     sends: (text: string) => act(async () => listener?.(text, ORIGIN)),
+    /** The shell's word of how the page stands. */
+    stands: (load: SatoriPageLoad) => act(async () => stands?.(load)),
   };
 }
 
@@ -186,6 +194,34 @@ describe('the page itself', () => {
     show(false);
     await page.says('c', 'eth_requestAccounts');
     expect(page.covered()).toBe(false);
+  });
+});
+
+// The shell closes the page for the day's run where it is out of sight (Daily.kt). A page that loads or
+// fails is the same view still.
+describe('the page is closed, for a run made out of sight', () => {
+  it('what it asked goes with it: the sheet goes, nothing is answered and nothing connected', async () => {
+    show();
+    await page.says('c', 'eth_requestAccounts');
+    await waitFor(() => expect(approval()).toBeTruthy());
+    await page.stands('loading');
+    await page.stands('failed');
+    expect(approval()).toBeTruthy();
+    await page.stands('closed');
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+    expect(page.covered()).toBe(false);
+    expect(page.heard).toEqual([]);
+    expect(await connections()).toBeUndefined();
+  });
+
+  it('a signature that waited behind the lock is not asked after the unlock', async () => {
+    await getStorage().set('dappEvmApprovedOrigins', [{ origin: ORIGIN, walletId: 'w1', chainKey: 'base' }]);
+    const view = show(false);
+    await page.says('s', 'personal_sign', [LINK, ADDR]);
+    await page.stands('closed');
+    view.rerender(<SatoriPageHost page={page.seam} session={session(true)} />);
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+    expect(sign).not.toHaveBeenCalled();
   });
 });
 

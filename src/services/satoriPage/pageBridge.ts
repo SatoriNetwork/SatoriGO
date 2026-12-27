@@ -58,6 +58,9 @@ export interface PageBridge {
    *  extension tells a site, and what it asked to have signed or sent is refused: all but one that is
    *  `out`, sent or on its way, which its own screen answers. */
   disconnected(out: boolean): Promise<void>;
+  /** The page was closed, for a day's run made out of sight: what it asked goes with it, unanswered, all
+   *  but a request that is `out`, which its own screen answers. */
+  closed(out: boolean): void;
 }
 
 /** The wallet as it is open in the app. */
@@ -96,6 +99,7 @@ async function derivedKeys(
 export function createPageBridge(deps: { send(message: PageBridgeMessage): void; wallet(): PageWallet }): PageBridge {
   let waiting: PendingEvmRequest | null = null;
   const listeners = new Set<() => void>();
+  let closes = 0; // what a page since closed asked is not put to the person
   const setWaiting = (next: PendingEvmRequest | null) => {
     waiting = next;
     for (const fn of [...listeners]) fn();
@@ -108,10 +112,12 @@ export function createPageBridge(deps: { send(message: PageBridgeMessage): void;
       const m = message as { id?: unknown; method?: unknown; params?: unknown } | null;
       if (!m || typeof m.id !== 'string' || typeof m.method !== 'string') return;
       const { id, method, params } = m as { id: string; method: string; params?: unknown };
+      const page = closes;
       try {
         const asked: EvmDappRequestMessage = { type: 'evm-dapp', id, method, params, origin };
         const evmDeps: EvmDappDeps = {
           defer: async (walletId, extra) => {
+            if (page !== closes) return { deferred: true };
             if (waiting) return { error: 'approval-already-open' };
             setWaiting({ id, origin, method, params, ...(walletId ? { walletId } : {}), chainKey: extra.chainKey });
             return { deferred: true };
@@ -162,6 +168,11 @@ export function createPageBridge(deps: { send(message: PageBridgeMessage): void;
         await bridge.settle(waiting.id, { error: { code: 4100, message: 'This site is no longer connected.' } });
       }
       deps.send({ event: 'accountsChanged', data: [] });
+    },
+
+    closed(out) {
+      closes++;
+      if (waiting && !out) setWaiting(null);
     },
   };
   return bridge;

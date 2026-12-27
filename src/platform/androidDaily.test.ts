@@ -115,6 +115,19 @@ describe('The Satori tab’s view and the daily run', () => {
     expect(view()).toContain('if (was.tab && !next.tab || was.front && !next.front) daily.left()');
   });
 
+  // DailyTest says what the run does with these. A view made while the app is not in front must not be
+  // taken to be in front: nothing would tell it otherwise until the app was.
+  it('says whether it is on the screen with the app in front, as it is now, and can be closed', () => {
+    expect(view()).toContain('override val running get() = sight.running');
+    expect(view()).toContain('var sight = Sight(front = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))');
+    expect(view()).toContain('override fun close() = app.closedForRun()');
+  });
+
+  // Not as a lost process: that one is not made again until asked for (`stopped`).
+  it('closed for a run is gone before the call returns, and the app’s page is told', () => {
+    expect(plugin()).toMatch(/override fun closedForRun\(\) \{\s*page\?\.destroy\(\)\s*page = null\s*stands\(SatoriPageRules\.Load\.CLOSED\)\s*\}/);
+  });
+
   it('is asked by the script’s own names', () => {
     const port = /const val JOB_PORT = "(\w+)"/.exec(rules())![1];
     const file = /const val DAILY_SCRIPT = "([\w.-]+)"/.exec(rules())![1];

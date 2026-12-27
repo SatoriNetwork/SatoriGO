@@ -79,6 +79,12 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         page = null
     }
 
+    override fun closedForRun() {
+        page?.destroy()
+        page = null
+        stands(SatoriPageRules.Load.CLOSED)
+    }
+
     // Kept until the app's page listens: its side of the wallet loads after it does.
     override fun said(text: String, origin: String) =
         notifyListeners("message", JSObject().put("text", text).put("origin", origin), true)

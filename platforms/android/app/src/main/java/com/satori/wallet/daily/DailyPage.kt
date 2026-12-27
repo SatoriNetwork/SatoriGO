@@ -9,7 +9,7 @@ import com.satori.wallet.satoripage.SiteClient
 import com.satori.wallet.satoripage.SiteWeb
 
 /**
- * The day's run while the tab has no view: a web view drawn nowhere, on the site, in the app's one web
+ * The day's run while the tab is not on the screen: a web view drawn nowhere, on the site, in the app's one web
  * view profile, so that it finds the site's wallets and keys as the tab left them. It has none of the
  * wallet's scripts and no port of the wallet's: nothing of the phone's wallet answers in it, so the
  * person is asked nothing and the site's wallets stay as they are.

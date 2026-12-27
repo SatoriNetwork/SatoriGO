@@ -69,6 +69,11 @@ export default function SatoriPageHost({ page, session }: { page: NativeSatoriPa
     if (off.current) void bridge.disconnected(sending);
   }, [bridge, listed, session.activeWalletId, sending]);
 
+  // The shell closed the page for a day's run made out of sight: what it asked goes with it.
+  const out = useRef(sending);
+  useEffect(() => void (out.current = sending), [sending]);
+  useEffect(() => page.onLoad((load) => void (load === 'closed' && bridge.closed(out.current))), [page, bridge]);
+
   if (!pending || (!shown && !sending)) return null;
   return (
     <div hidden={!shown}>

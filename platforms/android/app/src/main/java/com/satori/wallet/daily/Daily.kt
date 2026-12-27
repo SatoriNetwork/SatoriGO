@@ -4,9 +4,15 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /** The Satori tab's web view, while it is alive. */
-fun interface Tab {
+interface Tab {
+    /** Whether it is on the screen with the app in front. */
+    val running: Boolean
+
     /** Ask its page for the day's [run], or only when the next would start. It answers by [Daily.said] or [Daily.failed]. */
     fun ask(run: Boolean)
+
+    /** Be done with the view: its page is gone as this returns. */
+    fun close()
 }
 
 /** A web view shown nowhere, made for one run, which asks its page for it as the page arrives. */
@@ -30,7 +36,8 @@ interface Kept {
 /**
  * The phone app's side of the Satori site's daily run. The site runs it (every wallet in turn, once
  * a day, going on where one was cut off) and says when the next would start; the app asks for it
- * then, open or not, of the tab's page where that is alive and else of a hidden one, never of two.
+ * then, open or not, of the tab's page where that is on the screen with the app in front and else of a
+ * hidden one, never of two.
  * Nothing of the run is kept here.
  *
  * One instance in the app's process, on the main thread only.
@@ -53,7 +60,7 @@ class Daily(
     private var tab: Tab? = null
     private var going: Run? = null
 
-    /** The tab's view is made: from now it alone is asked, and a run going in a hidden page goes on in it. */
+    /** The tab's view is made: a run going in a hidden page goes on in it. */
     fun opened(view: Tab) {
         tab = view
         val run = going ?: return
@@ -78,6 +85,12 @@ class Daily(
 
     /** Android started the job. [finished] tells it the job is done: true where Android is to run it again. */
     fun start(finished: (Boolean) -> Unit) {
+        // A page out of sight is stopped by Chromium after some minutes, storage and timers with it, and
+        // nothing says so: such a view of the tab's is closed, so that the hidden page is the only one.
+        tab?.takeUnless { it.running }?.let {
+            log("tab closed for the run")
+            it.close()
+        }
         val run = Run(finished)
         going = run
         val view = tab
