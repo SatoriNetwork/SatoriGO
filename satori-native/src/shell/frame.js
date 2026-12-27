@@ -35,16 +35,17 @@ export function createFrame({ onSecret = () => {} } = {}) {
       };
     },
     /** The app's actions as the pages get them: `go` also keeps the section it names, for that part of the page. */
-    actions: (a) => ({
-      ...a,
-      go(where, section = '') {
+    actions(a) {
+      const go = (where, section = '') => {
         wanted = section;
         top = !section;
         asked++;
         a.go(where, section);
         for (const listener of [...listeners]) listener();
-      },
-    }),
+      };
+      // Read by name, not copied: a stand-in may answer any name it is asked (picture.js).
+      return new Proxy(a, { get: (all, name) => (name === 'go' ? go : all[name]) });
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
