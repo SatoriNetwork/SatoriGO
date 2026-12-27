@@ -6,8 +6,11 @@ The React Native part of the Android app: the Satori section, as native screens.
 
 Logic is copied as code from the Satori website (app.satorinet.io) at its source commit `cb8bd21`: the same file names and tests, under `src/`. A copied file changes only where it leans on a browser feature, and that feature goes behind `src/platform/`.
 
-Files that differ from the source, and why:
+Files that differ from the source, and why. Every other copied file of the logic is the site's, byte for byte.
 
+- `src/chain/config.js`: the chain comes from `src/platform/env.js`, as the phone's engine cannot read `import.meta.env`.
+- `src/nostr/nip04.js`: AES from `@noble/ciphers`, as the phone's engine has no `crypto.subtle`.
+- `src/chain/abi.test.js`, `src/chain/config.test.js`: the contracts' own repository is named by `SATORI_CONTRACTS`, not by a fixed path.
 - `src/parts/phone.js`: this is the phone app, always, and it runs the daily job
 - `src/parts/record.js`: an unused name is marked for the linter
 - `src/parts/theme.js`: the choice is only kept; the section draws it itself (`useColors()`, from `state.theme`), and nothing is set on the page or the app
@@ -18,6 +21,8 @@ Files that differ from the source, and why:
 - `src/parts/parts.js`: the site's `ui/parts.js` as components; the passphrase prompt, the word list and the backup panel left out
 - `src/parts/{style,text,draw,kit,table,clipboard,turnOn}.js`: new here, the look of the site's `style.css` and the pieces the screens share
 - `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's
+
+`test/fixtures` holds the site's files that the copied tests read.
 
 ## Folders
 
