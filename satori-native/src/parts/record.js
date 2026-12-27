@@ -74,7 +74,7 @@ export function recordGroups(list) {
       announced: !!r.source?.announced, note: r.source?.announced ? '' : NOT_ANNOUNCED, rows: sorted.map(recordRow) };
   });
   groups.sort((a, b) => (b.announced - a.announced) || compareRecords(a.best, b.best) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
-  return groups.map(({ best, ...g }) => g);
+  return groups.map(({ best: _best, ...g }) => g);
 }
 
 /** The first `n` rows across the groups, in order (a group cut where the limit falls). */
