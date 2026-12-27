@@ -14,6 +14,7 @@ import { loginSignature } from '../central/login.js';
 import { generateNostrSecret, nostrPubkey } from '../nostr/event.js';
 import { SATORI_GO } from './connect.js';
 import { SATORI_OFF } from './said.js';
+import { linkMessage } from './link.js';
 
 export const RECORD_VERSION = 1;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -43,9 +44,7 @@ function signer(secret) {
   };
 }
 
-/** The text a wallet signs to link its alias for the Satori Service. */
-export const linkMessage = ({ alias, wallet, issued }) =>
-  `Satori: link this alias to my wallet\nalias: ${alias}\nwallet: ${wallet}\nissued: ${issued}`;
+export { linkMessage };
 
 const nostrOf = (secret) => {
   try {
