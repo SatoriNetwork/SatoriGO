@@ -1,0 +1,21 @@
+{
+ "nostr_sdk": "0.45.2",
+ "sender": "3333333333333333333333333333333333333333333333333333333333333331",
+ "recipient": "c6620f39a517c238736c840a187558a43f69e0876aa5e968d91e1ddddf480add",
+ "sender_pubkey": "9b9386ad0b909054f77de5b44d55409f70c938f98ded9700c21b279c0b934acb",
+ "recipient_pubkey": "44cc744e07840399c1169b2586b9003ff2f54db6d5f9068b1eab1b075bebade2",
+ "vectors": [
+  {
+   "text": "101.25",
+   "ciphertext": "QEjs6cjyYTuxg4WpaBZlfw==?iv=CLomHmRty8ks7AvEC2QSVA=="
+  },
+  {
+   "text": "{\"from_pubkey\": \"ab\", \"seq_num\": 3}",
+   "ciphertext": "Hk7MXj0wY2yCJJhyIcX3Hb6v+D4DG1q10U/WfF1eY1fOZdAA7HytXbEI0MY42RrN?iv=JpFy1HWGUyaPL3kkKXfwUw=="
+  },
+  {
+   "text": "Ünïcode ✓ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "ciphertext": "1Aj1P1Ofoyb/+7Or1DvFXaqhULkuq4Hhm1GR7Kww5UW5AiBvFDMBWbBXopaQSlC58NUAj7j78dQeKf0+C+UZ8w==?iv=+Izr34nVvJVonsbpP7QFbw=="
+  }
+ ]
+}
