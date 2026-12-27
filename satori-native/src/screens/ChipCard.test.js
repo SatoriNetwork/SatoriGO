@@ -1,6 +1,5 @@
 // Home's chip cards (the site's ui/contract.js): the Satori Service, the Satori contract and the Satori Network, each its
 // picture, its words and its checks with their fixes.
-jest.mock('../central/index.js', () => ({ SERVICE_STAKE: 250 }), { virtual: true });
 jest.mock('../neuron/base.js', () => ({ NEED_ALIAS_GAS: 'Before you can stake with this app, you must preload some gas.' }), { virtual: true });
 jest.mock('../neuron/play.js', () => require('../parts/testStandIns.js').play, { virtual: true });
 
