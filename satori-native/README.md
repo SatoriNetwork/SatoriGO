@@ -9,6 +9,7 @@ Logic is copied as code from the Satori website (app.satorinet.io) at its source
 Files that differ from the source, and why. Every other copied file of the logic is the site's, byte for byte.
 
 - `src/chain/config.js`: the chain comes from `src/platform/env.js`, as the phone's engine cannot read `import.meta.env`.
+- `src/neuron/records.test.js`: a Nostr key made for this test where the site's has its own; DuckDB's `range()` is a recursive query
 - `src/nostr/nip04.js`: AES from `@noble/ciphers`, as the phone's engine has no `crypto.subtle`.
 - `src/chain/abi.test.js`, `src/chain/config.test.js`: the contracts' own repository is named by `SATORI_CONTRACTS`, not by a fixed path.
 - `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker
