@@ -109,7 +109,12 @@ Back closes the menu, then what the page has open, then an open stream; then it 
 
 In a test a page renders alone, with a stand-in for `a`.
 
-To see how the screens look, `node src/shell/pictures.mjs <folder> [page ...]` saves a picture of every page, dark and light, from an emulator that has the picture build: an app of its own whose entry is `src/shell/pictureEntry.js`, which draws one page on a stand-in for the app, with no real account or data. The Android side of that build is not here yet.
+To see how the screens look, `node src/shell/pictures.mjs <folder> [page ...]` saves a picture of every page, dark and light, from an emulator that has the picture build: an app of its own (`com.satori.wallet.pictures`) whose entry is `src/shell/pictureEntry.js`, which draws one page on a stand-in for the app, with no real account or data. To build and install it:
+
+```
+(cd platforms/android && ./gradlew assemblePictures -PsatoriNative=true -PsatoriPictures=true -PreactNativeArchitectures=x86_64)
+adb install -r platforms/android/app/build/outputs/apk/pictures/app-pictures.apk
+```
 
 ## In the Android app
 

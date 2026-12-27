@@ -2,6 +2,9 @@
 // Off: its classes are there to compile Kotlin and tests against, and nothing of it is packed or started.
 // On: React Native's own plugin bundles satori-native/index.js into the APK and links the native libraries.
 def on = findProperty('satoriNative') == 'true'
+// The picture build, with the switch on: see the end of this file.
+def picturing = findProperty('satoriPictures') == 'true'
+if (picturing && !on) throw new GradleException('satoriPictures needs -PsatoriNative=true with it')
 def nativeDir = file('../../../satori-native')
 def reactNative = new groovy.json.JsonSlurper().parse(new File(nativeDir, 'package.json')).dependencies['react-native']
 
@@ -37,9 +40,25 @@ if (on) {
         root = nativeDir
         reactNativeDir = new File(nativeDir, 'node_modules/react-native')
         codegenDir = new File(nativeDir, 'node_modules/@react-native/codegen')
-        entryFile = new File(nativeDir, 'index.js')
+        entryFile = new File(nativeDir, picturing ? 'src/shell/pictureEntry.js' : 'index.js')
         cliFile = new File(nativeDir, 'node_modules/react-native/cli.js')
         debuggableVariants = [] // no dev server: every APK carries its JavaScript
         autolinkLibrariesWithApp()
     }
+}
+
+// The picture build (satori-native/src/shell/pictures.mjs), an app of its own that draws one page of the section on
+// made-up data: com.satori.wallet.pictures, signed with this machine's debug key, its screen in src/pictures. It is the
+// only one that build makes, so neither that screen nor its JavaScript is in a release or a test build.
+if (picturing) {
+    android.buildTypes {
+        pictures {
+            initWith release
+            matchingFallbacks = ['release']
+            applicationIdSuffix '.pictures'
+            minifyEnabled false
+            signingConfig = android.signingConfigs.debug
+        }
+    }
+    androidComponents.beforeVariants(androidComponents.selector().all()) { it.enable = it.buildType == 'pictures' }
 }
