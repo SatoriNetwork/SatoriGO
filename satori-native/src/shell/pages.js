@@ -21,7 +21,7 @@ export const PAGES = [
   ['appoint', 'Appoint', null, role('appoint')],
   ['wiring', 'Wiring', null, role('wiring')],
   ['safe', 'Safe', null, (state) => !!state.safe.safes?.length],
-  ['settings', 'Settings', null],
+  ['settings', 'Settings', () => require('../screens/Settings.js').default],
 ].map(([id, label, screen, listed]) => ({ id, label, screen, listed }));
 
 export const isListed = (page, state) => !page.listed || page.listed(state);
