@@ -46,6 +46,20 @@ describe('NaN', () => {
     expect(sent).toHaveLength(1);
   });
 
+  test("retrain's and the training pass's writers only fill columns that take one: a NaN there loses no row", async () => {
+    const spec = { spec: {}, score: 1, persist: 1, generation: 0, accepted: 0 };
+    const fit = (uuid, n) => ({ uuid, spec: '{}', score: n, persist: n, influence: null, fit_key: 'k' });
+    await db.saveSpecs(new Map([['u', spec], ['v', spec]]), T0);
+    expect(await db.saveFits([fit('u', NaN), fit('v', 2)], T0)).toBe(2);
+    expect([...(await db.specs()).values()].map((r) => [r.score, r.persist])).toEqual([[null, null], [2, 2]]);
+    expect(await db.saveRetrained({ uuid: 'v', from: '{}', spec: {}, score: NaN, persist: NaN, influence: null, fit_key: 'k', retrain: {} }, T0)).toBe(1);
+    await db.subscribeRelay({ uuid: 'r', stream_name: 's', provider_pubkey: 'p', now: T0 });
+    await db.addRelayPrediction({ stream_uuid: 'r', seq: 1, value: '1', made_at: T0, event_id: 'e', relays: 0 });
+    await db.setRelayFit('r', 1, { score: NaN, persist: NaN, tests: 0 });
+    const relay = await db.relayStream('r');
+    expect([relay.p_seq, relay.p_score, relay.p_persist, relay.p_tests]).toEqual([1, null, null, 0]);
+  });
+
   test('Infinity, the other number a backtest of such a stream gives, is kept as it is', async () => {
     await db.saveSpecs(new Map([['u', { spec: {}, score: Infinity, persist: Infinity, generation: 0, accepted: 0 }]]), T0);
     const { score, persist } = (await db.specs()).get('u');
