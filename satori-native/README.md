@@ -127,7 +127,7 @@ A switch, the Gradle property `satoriNative`, puts this into the app. It is off 
 (cd platforms/android && ./gradlew assembleQa -PsatoriNative=true)
 ```
 
-`-PreactNativeArchitectures=x86_64` builds for an emulator alone. It needs Android's NDK 27.1.12297006, CMake 3.22.1, and a JDK 17 beside the one Gradle runs on (React Native's plugin is compiled with it). The page asks whether a build has the switch on with the `SatoriPage` plugin's `nativeSection()`, answered `{on}`.
+It carries native libraries for `arm64-v8a` (phones) and `x86_64` (emulators), the `reactNativeArchitectures` line of `platforms/android/gradle.properties`; `-PreactNativeArchitectures=x86_64` builds for an emulator alone. The native compile runs one compiler fewer at a time than the processors Java may use. It needs Android's NDK 27.1.12297006, CMake 3.22.1, and a JDK 17 beside the one Gradle runs on (React Native's plugin is compiled with it). The page asks whether a build has the switch on with the `SatoriPage` plugin's `nativeSection()`, answered `{on}`.
 
 - `index.js` is what the APK runs; what it shows today is `src/shell/proof.js`. It installs `crypto.getRandomValues` (react-native-get-random-values) before anything else loads, for the screens and the job alike
 - The packages with native code in `package.json` are linked by React Native's autolinking: `@op-engineering/op-sqlite` (the database, SQLite built into the app), `react-native-svg`, `react-native-get-random-values`. op-sqlite's Gradle file needs `platforms/package.json` to be there, and `variables.gradle` names its `kotlinVersion` and where react-native-svg finds React Native

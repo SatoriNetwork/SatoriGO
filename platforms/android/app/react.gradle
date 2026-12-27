@@ -30,6 +30,18 @@ dependencies {
 }
 
 if (on) {
+    // Ninja starts a compiler for every processor the machine has, whatever Gradle's own workers say and however few of
+    // them a container may use. Java counts those it may use: one fewer than that compile or link at a time, in every
+    // module with native code.
+    def compilers = Math.max(1, Runtime.runtime.availableProcessors() - 1)
+    rootProject.allprojects {
+        ['com.android.application', 'com.android.library'].each { id ->
+            pluginManager.withPlugin(id) {
+                android.defaultConfig.externalNativeBuild.cmake.arguments(
+                    "-DCMAKE_JOB_POOLS=native=$compilers", '-DCMAKE_JOB_POOL_COMPILE=native', '-DCMAKE_JOB_POOL_LINK=native')
+            }
+        }
+    }
     project.pluginManager.apply('com.facebook.react')
     android.ndkVersion = rootProject.ext.ndkVersion
     // The bundle names the commit it was built from (satori-native/babel.config.js): a new commit bundles again.
