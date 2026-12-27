@@ -11,6 +11,8 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/chain/config.js`: the chain comes from `src/platform/env.js`, as the phone's engine cannot read `import.meta.env`.
 - `src/nostr/nip04.js`: AES from `@noble/ciphers`, as the phone's engine has no `crypto.subtle`.
 - `src/chain/abi.test.js`, `src/chain/config.test.js`: the contracts' own repository is named by `SATORI_CONTRACTS`, not by a fixed path.
+- `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`
+- `src/neuron/health.test.js`: it expects the app's words where the site's say a browser's
 - `src/parts/phone.js`: this is the phone app, always, and it runs the daily job
 - `src/parts/record.js`: an unused name is marked for the linter
 - `src/parts/theme.js`: the choice is only kept; the section draws it itself (`useColors()`, from `state.theme`), and nothing is set on the page or the app
