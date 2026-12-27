@@ -3,4 +3,4 @@
 // device-storage.android.js.
 import { ANDROID_FILES_PATH, Storage } from '@op-engineering/op-sqlite';
 
-export const openStorage = () => new Storage({ name: 'satori-device.db', location: ANDROID_FILES_PATH });
+export const openStorage = (name = 'satori-device.db') => new Storage({ name, location: ANDROID_FILES_PATH });
