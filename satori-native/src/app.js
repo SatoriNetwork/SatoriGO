@@ -519,8 +519,9 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     state.now = nowS();
     const on = await addresses();
     if (state.screen === 'setup') {
-      if (on.length) await openAccounts();
-      return;
+      if (!on.length) return;
+      state.screen = 'loading'; // before the first wait: a look made at the same moment opens nothing
+      return void (await openAccounts());
     }
     if (state.screen !== 'home') return;
     if (!on.some((a) => same(a, state.wallet))) { // turned off: start again with what is on
@@ -1055,11 +1056,11 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   let starting = null;
   let stopping = null;
   let screened = false; // a screen asked for the section: it stays until stop()
-  /** The section up: once, again after a start that failed, and after a stop under way. */
+  /** The section up: once, again after a start that failed (its "Try again"), and after a stop under way. */
   function open() {
     if (stopping) return stopping.then(open);
     if (!starting) starting = boot();
-    else if (state.screen === 'fatal') starting = starting.then(halt).then(boot);
+    else if (state.screen === 'fatal' || state.screen === 'damaged') starting = starting.then(halt).then(boot);
     return starting;
   }
   /** A screen opens the section. One the day's job started is the screen's from here. */

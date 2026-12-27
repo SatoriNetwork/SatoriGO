@@ -224,6 +224,29 @@ describe('opening the section', () => {
     expect(state.screen).toBe('home');
   });
 
+  it('opens a database that would not open, at the next try', async () => {
+    const open = databases.open;
+    databases.open = async () => {
+      throw Object.assign(new Error('unable to open database file'), { dbFile: true });
+    };
+    await app.start();
+    expect(state.screen).toBe('damaged');
+    databases.open = open;
+    await app.start(); // the screen's "Try again"
+    expect(state).toMatchObject({ screen: 'home', wallet: ONE, setAside: null });
+  });
+
+  it('opens an account once, however many look for it at once', async () => {
+    on = [];
+    await app.start();
+    on = [ONE];
+    wake(); // back in the app: the wake and the heartbeat that was due come together
+    wake();
+    await until(() => expect(state.screen).toBe('home'));
+    await until(() => expect(state.central.registration).toBeTruthy());
+    expect(twice).toEqual([]);
+  });
+
   it('offers to set a damaged database aside, and runs on a fresh one', async () => {
     const open = databases.open;
     let damaged = true;
