@@ -57,10 +57,11 @@ test('this device: how it runs, the daily row, and what is known of storage and 
   expect(a.setDaily).toHaveBeenCalledWith(false);
 });
 
-test('backup: the words are the wallet’s, and no key is shown', async () => {
+test('backup: it is the wallet’s, said so as to be true of every account, and no key is shown', async () => {
   await draw();
-  expect(screen.getByText('The wallet is 24 words.')).toBeTruthy();
-  expect(screen.getByText("Wallet words: in the wallet's Settings.")).toBeTruthy();
+  // an account made from a private key has no words, and no sentence here says it has
+  expect(screen.getByText("Back up the wallet in the wallet's Settings: its recovery phrase or private key.")).toBeTruthy();
+  expect(said()).not.toMatch(/24 words|[Ww]allet words|wallet's words/);
   expect(byId('keys-note')).toHaveTextContent('The alias and the Nostr key are derived from your wallet: no need to back them up.', { exact: true });
   expect(screen.queryByRole('button', { name: /key/i })).toBeNull();
 });
@@ -85,6 +86,8 @@ test('help: Discord, a lost phone, and leaving', async () => {
   expect(said()).not.toContain('What stays.');
   await press('Leaving Satori');
   for (const lead of ['Stop.', 'Off this device.', 'What stays.']) expect(said()).toContain(lead);
+  expect(said()).toContain("First save the wallet's recovery phrase or private key, in the wallet's Settings.");
+  expect(said()).not.toMatch(/wallet's words|[Ww]ithout the words/);
   expect(said()).toContain('turn Satori off for each account in the wallet: Settings, then Satori');
 });
 

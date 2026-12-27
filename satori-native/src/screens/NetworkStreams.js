@@ -1,5 +1,5 @@
 // The relays' streams to discover (the site's ui/streams.js network): folded; opening it asks the relays when nothing is
-// read yet. A priced stream sold on the Satori contract goes to the Market; buying there is left out.
+// read yet. A priced stream sold on the Satori contract shows its price and no button: buying is left out.
 import { View } from 'react-native';
 import { formatEther } from 'viem';
 import { listingOf } from '../neuron/market.js';
@@ -42,10 +42,6 @@ function Row({ a, s, row }) {
   const paid = !l && (row.price_per_obs > 0 || row.encrypted || row.approval_required);
   const predicting = !!subOf(s, row)?.predict;
   const { title, desc } = catalogTitle(row);
-  const toMarket = () => {
-    state.forSaleOpen = true;
-    a.go('market');
-  };
   return (
     <View testID="catalog-row" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 8 }}>
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -56,10 +52,9 @@ function Row({ a, s, row }) {
         </T>
         {desc ? <T muted small>{desc}</T> : null}
       </View>
-      {l ? <Button small testID="catalog-market" label="On the Market" onPress={toMarket} />
-        : <Button small testID="catalog-action" pressed={predicting} disabled={paid || !!s.subscribing}
-          label={s.subscribing === `${row.pubkey}:${row.stream_name}` ? '…' : predicting ? 'Stop predicting' : 'Predict'}
-          onPress={() => a.predictStream(row.pubkey, row.stream_name, !predicting)} />}
+      {l ? null : <Button small testID="catalog-action" pressed={predicting} disabled={paid || !!s.subscribing}
+        label={s.subscribing === `${row.pubkey}:${row.stream_name}` ? '…' : predicting ? 'Stop predicting' : 'Predict'}
+        onPress={() => a.predictStream(row.pubkey, row.stream_name, !predicting)} />}
     </View>
   );
 }

@@ -189,15 +189,14 @@ describe('Network Streams', () => {
     expect(screen.getByRole('button', { name: '…' })).toBeTruthy();
   });
 
-  test('one sold on the Satori contract shows its price and goes to the Market', async () => {
+  test('one sold on the Satori contract shows its price, with no button: buying is left out', async () => {
     const market = { chain: DEFAULTS.chainId, contract: DEFAULTS.channels, token: DEFAULTS.token, payee: `0x${'1'.repeat(40)}` };
     state.catalog = [s({ price_per_obs: Number(parseEther('0.00001') / 10_000_000_000n), metadata: { market }, pred: true })];
-    const a = await draw();
+    await draw();
     await open();
     expect(byId('catalog-price')).toHaveTextContent(/SATORI each/);
-    await press('On the Market');
-    expect(state.forSaleOpen).toBe(true);
-    expect(a.go).toHaveBeenCalledWith('market');
+    expect(screen.queryByRole('button', { name: 'On the Market' })).toBeNull();
+    expect(screen.queryByTestId('catalog-action')).toBeNull();
   });
 });
 

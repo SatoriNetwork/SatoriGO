@@ -1,5 +1,5 @@
 // The Settings page (the site's ui/settings.js settingsTab): this device, backup, keys, help and the settings few change.
-// No Appearance (the section wears the wallet's theme), and no key's secret: the wallet's words bring the keys back.
+// No Appearance (the section wears the wallet's theme), and no key's secret: the wallet's own backup brings the keys back.
 import { useEffect, useState } from 'react';
 import { Linking, Switch, View } from 'react-native';
 import { BLOCKED_NOTE, relayText, storageText } from '../parts/format.js';
@@ -17,7 +17,7 @@ const DISCORD_URL = 'https://discord.gg/va6FK77R3F'; // the one satorinet.io giv
 const LOST = 'Lost a phone with this app? Its wallet stays locked behind the phone and your password, but whoever can open the app there can predict as you and change where your rewards go. If that phone had no lock, or the password is a weak one, move your SATORI to a new wallet.';
 const LEAVING = [
   ['Stop.', `To stop, turn Satori off for each account in the wallet: ${TURN_ON_AT}. While it is on, the app goes on predicting once a day, even closed, unless Daily predictions is Off.`],
-  ['Off this device.', "This app's Satori data goes when you uninstall the app or clear its storage, and the phone's wallet goes with it. First save the wallet's words in the wallet's Settings. They bring back the alias and Nostr keys too. Without the words or key, what a wallet holds is gone."],
+  ['Off this device.', "This app's Satori data goes when you uninstall the app or clear its storage, and the phone's wallet goes with it. First save the wallet's recovery phrase or private key, in the wallet's Settings. It brings back the alias and Nostr keys too. Without it, what a wallet holds is gone."],
   ['What stays.', 'Staking never moved your SATORI out of your wallet. What is on Base or on Nostr relays is public, and this app cannot take it back. The Satori Service keeps your addresses, your Nostr public key, your predictions and rewards, and server logs with your IP address. Nothing in Satori erases them on request.'],
 ];
 
@@ -40,8 +40,7 @@ function Backup() {
   const s = useAppState();
   return (
     <Card title="Backup">
-      <T muted small>The wallet is 24 words.</T>
-      <Note>Wallet words: in the wallet&apos;s Settings.</Note>
+      <T muted small>Back up the wallet in the wallet&apos;s Settings: its recovery phrase or private key.</T>
       <Note testID="keys-note">{s.keysFrom === 'random' ? 'The alias and the Nostr key are random.' : 'The alias and the Nostr key are derived from your wallet: no need to back them up.'}</Note>
     </Card>
   );
