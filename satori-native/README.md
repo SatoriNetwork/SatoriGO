@@ -34,7 +34,9 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/db/index.js`: SQLite's SQL where the site's is DuckDB's; it takes a driver (`src/db/driver.js`), many rows go as `VALUES` in one statement, a relay stream's `active` and `predict` are turned back into true and false, and a fraction for a whole-number column is rounded as DuckDB rounded it; a NaN is kept as NULL where DuckDB kept NaN (only the engine hands one, as `phi` or `weight` for values near a number's limits)
 - `src/db/schema.js`: the same 18 migrations in SQLite: STRICT tables, `AUTOINCREMENT` for the sequences, 1 and 0 for booleans, bare columns beside `max()` for `arg_max`. Migration 7 does nothing: it moved the keys of the site's Docker texts, which a phone's database never held
 - `src/db/db.test.js`: raw SQL goes through the driver; the checkpoint test says what SQLite gives (every commit is in the database file, no journal beside it); the 12 tests of migration 7 are gone with it; DuckDB's `range()` is a recursive query
-- `src/db/{opfs,recover}.js`: not copied yet
+- `src/db/opfs.js`: SQLite in place of DuckDB on the browser's private files, with the site's names `openOpfsDb` and `opfs://<name>` (the file `<name>`). One step is reported, `open`; `db.recovered` is always null, as SQLite settles its own journal; `dbFile` is not said of a newer version's database, a locked one, a full disk, or a build with no database. Gone: `connectOpfs` and the download's progress (there is no engine to download); `hasDatabase` (the app opens an account's database, made where there is none); `setAsideOpfsDb` (the app leaves a file that will not open and takes a new name); `readStoredKeys` (the database holds no keys); `DB_PATH` (`wallets.js` names the first file)
+- `src/db/recover.js` and its test are not here: nothing is ever set aside by renaming, removed or copied. The app leaves a file that will not open where it is and gives the account a new file name, one write of the wallet list; no wallet is removed; SQLite has no WAL an older version left behind. `src/db/progress.js` and its test are not here either
+- `src/db/driver-app.js`, `src/db/opfs.test.js`: new here
 - `src/db/{driver,driver-node,driver-phone}.js`, `src/db/{driver,numbers}.test.js`, `test/memory-db.js`: new here, SQLite where the site has DuckDB (the phone's op-sqlite, Node's `node:sqlite` in tests)
 - `src/db/{device,device-storage,device-phone}.js`, `src/db/device.test.js`: new here, what the site keeps in `localStorage`. The values are kept in memory (`device-storage.js`) until the app has op-sqlite: then `device-phone.js` becomes `device-storage.android.js`
 - `src/session.js`: the record stored holds no secret (`src/keys/atrest.js`); the passphrase's methods (Unlock, a reset, Backup, Send) and the web push's handoff are not here
@@ -49,6 +51,12 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `test/fixtures/{nostr-parity,nip04-vectors}.json`: made again with that key by the site's `scripts/nostr_vectors.py` and `scripts/nip04_vectors.py` (nostr-sdk 0.45.2); the site's `alias-parity.json` is not copied
 
 `test/fixtures` holds the site's files that the copied tests read, `test/fake-*.js` are the site's stand-ins, and `scripts/` the site's two Nostr relay scripts that a test runs.
+
+## Where the data lives
+
+The database is a file a wallet in the app's own files folder (`/data/data/<app>/files/`, where op-sqlite's `ANDROID_FILES_PATH` points), never a cache folder: Android does not clear it to make room. Only clearing the app's data or removing the app does. It is not backed up and not copied to a new phone, the same as the vault: `allowBackup="false"`, and `res/xml/data_extraction_rules.xml` excludes the `file` domain. A database that will not open stays where it is, under its name and with its journal; when the person asks, the account takes a new file name (`src/app.js`). The app never removes or renames a database. SQLite itself settles a journal as it first reads a file: it applies an interrupted write to the file, and drops a journal it cannot read.
+
+Until the app has op-sqlite, `src/db/driver-app.js` opens nothing, and a start says the section has no database. Then `driver-phone.js` becomes `driver-app.android.js`, and `device-phone.js` `device-storage.android.js`.
 
 ## Folders
 
