@@ -3,6 +3,7 @@
 // to list it, from the state, as the site decides it.
 /* global require */ // Metro's, for a screen asked for when first opened
 const role = (id) => (state) => !!state.roles.of?.[id]?.held;
+const roleScreen = (id) => () => require('../screens/Roles.js').default[id];
 
 export const PAGES = [
   ['game', 'Game', () => require('../screens/Game.js').default],
@@ -15,11 +16,11 @@ export const PAGES = [
   ['wallet', 'Wallet', () => require('../screens/Wallet.js').default],
   ['devfee', 'Dev Fee', () => require('../screens/DevFee.js').default, (state) => !!state.devFee.shown],
   ['admin', 'Admin', () => require('../screens/Admin.js').default, (state) => !!state.admin.shown],
-  ['split', 'Emission Split', null, role('split')],
-  ['schedule', 'Emission Schedule', null, role('schedule')],
-  ['publisher', 'Root Publisher', null, role('publisher')],
-  ['appoint', 'Appoint', null, role('appoint')],
-  ['wiring', 'Wiring', null, role('wiring')],
+  ['split', 'Emission Split', roleScreen('split'), role('split')],
+  ['schedule', 'Emission Schedule', roleScreen('schedule'), role('schedule')],
+  ['publisher', 'Root Publisher', roleScreen('publisher'), role('publisher')],
+  ['appoint', 'Appoint', roleScreen('appoint'), role('appoint')],
+  ['wiring', 'Wiring', roleScreen('wiring'), role('wiring')],
   ['safe', 'Safe', null, (state) => !!state.safe.safes?.length],
   ['settings', 'Settings', () => require('../screens/Settings.js').default],
 ].map(([id, label, screen, listed]) => ({ id, label, screen, listed }));
