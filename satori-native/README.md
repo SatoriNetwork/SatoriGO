@@ -11,6 +11,7 @@ Files that differ from the source, and why:
 - `src/parts/phone.js`: this is the phone app, always, and it runs the daily job
 - `src/parts/record.js`: an unused name is marked for the linter
 - `src/parts/theme.js`: the choice is only kept; the section draws it itself (`useColors()`, from `state.theme`), and nothing is set on the page or the app
+- `src/parts/devfeetree.js`: only the layout of the picture (`treeLayout`), not the page that draws it
 - `src/parts/state.js`: ArrowJS `reactive` is `src/parts/reactive.js`, and `useAppState()` draws a screen again
 - `src/parts/{market,streams,settings,models}.js`: only what the logic and other screens use of those screens
 - `src/parts/parts.js`: the site's `ui/parts.js` as components; the passphrase prompt, the word list and the backup panel left out
