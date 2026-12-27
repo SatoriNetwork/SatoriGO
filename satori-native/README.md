@@ -37,6 +37,11 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/db/{opfs,recover}.js`: not copied yet
 - `src/db/{driver,driver-node,driver-phone}.js`, `src/db/{driver,numbers}.test.js`, `test/memory-db.js`: new here, SQLite where the site has DuckDB (the phone's op-sqlite, Node's `node:sqlite` in tests)
 - `src/db/{device,device-storage,device-phone}.js`, `src/db/device.test.js`: new here, what the site keeps in `localStorage`. The values are kept in memory (`device-storage.js`) until the app has op-sqlite: then `device-phone.js` becomes `device-storage.android.js`
+- `src/session.js`: the record stored holds no secret (`src/keys/atrest.js`); the passphrase's methods (Unlock, a reset, Backup, Send) and the web push's handoff are not here
+- `src/session.test.js`: the keys are entries of a stand-in vault, made as it runs; the cases of the passphrase and of the browser's own key are gone, and earlier keys are not stored
+- `src/central/login.test.js`: a vector of a key made for this test, signed by eth_account, where the site's has central's
+- `src/neuron/dailywallet.test.js`: each wallet's file is a SQLite file of its own; the case of an earlier version's wallet is gone, as a phone holds none
+- `src/neuron/{nostr,nostr-direct}.test.js`: a Nostr key made for this test; SQLite's recursive query where DuckDB has `range()`
 
 `test/fixtures` holds the site's files that the copied tests read, and `test/fake-*.js` are the site's stand-ins.
 
