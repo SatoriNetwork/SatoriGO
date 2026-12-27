@@ -86,20 +86,32 @@ test('a card per lever, in the site’s order and words', async () => {
 
 test('the capabilities: switches as the chain has them; Save sends the whole set ticked', async () => {
   const a = await draw();
-  const caps = () => card('admin-capabilities'); // asked for anew: a new set from the chain draws a new card
+  const caps = () => card('admin-capabilities');
   const on = () => caps().getAllByRole('switch').map((s) => s.props.value);
   expect(on()).toEqual([true, true, false, false, false, true, false, true]);
-  expect(caps().getByRole('switch', { name: 'Name a claimer' }).props.value).toBe(false);
   await fireEvent(caps().getByRole('switch', { name: 'Name a claimer' }), 'valueChange', true);
   await fireEvent(caps().getByRole('switch', { name: 'Create streams' }), 'valueChange', false);
   expect(on()).toEqual([false, true, false, false, false, true, true, true]);
   await press('Save', caps());
   expect(a.admin).toHaveBeenLastCalledWith('admin-capabilities', 'capabilities', [[1, 5, 6, 7]]);
-  // as the chain says once read again
+});
+
+test('a capability that changes on the chain resets its own row alone; what was ticked in the others stays', async () => {
+  await draw();
+  const sw = (name) => card('admin-capabilities').getByRole('switch', { name });
+  const on = () => card('admin-capabilities').getAllByRole('switch').map((s) => s.props.value);
+  await fireEvent(sw('Name a claimer'), 'valueChange', true);
+  await fireEvent(sw('Create streams'), 'valueChange', false);
+  // once read again, 'Author games' (bit 1) and 'Vote' (bit 7) are off on the chain
   await set({ levers: await read((s) => { s.caps = 0x21n; }) });
-  expect(on()).toEqual([true, false, false, false, false, true, false, false]);
-  await set({ levers });
-  expect(on()).toEqual([true, true, false, false, false, true, false, true]);
+  expect(on()).toEqual([false, false, false, false, false, true, true, false]);
+  await fireEvent(sw('Author games'), 'valueChange', true);
+  await set({ levers: await read((s) => { s.caps = 0x21n; }) }); // read again, nothing changed: every tick stays
+  expect(on()).toEqual([false, true, false, false, false, true, true, false]);
+  await set({ levers }); // bits 1 and 7 on again: as the chain has them, the others as ticked
+  expect(on()).toEqual([false, true, false, false, false, true, true, true]);
+  await set({ levers: await read((s) => { s.caps = 0x21n; }) }); // and off again: an old tick does not come back
+  expect(on()).toEqual([false, false, false, false, false, true, true, false]);
 });
 
 test('a game is approved or disapproved; the default one has no button', async () => {

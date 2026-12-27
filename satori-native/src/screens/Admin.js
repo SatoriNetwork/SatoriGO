@@ -15,21 +15,28 @@ import { Form, Head, Input, Note, Outcome, Send, Twice, Warning } from './Forms.
 const who = (a) => (!a || a === zeroAddress ? 'None' : shortHash(a));
 const KINDS = [{ value: 'stream', label: 'Stream adapter' }, { value: 'game', label: 'Game adapter' }];
 
-// Its ticks are its own until the chain says otherwise: a new set from there makes a new one (the key, below).
+// A row keeps its tick until the chain's value for that row changes (the site keys each row by it).
 function Capabilities({ a, capabilities }) {
   const s = useAppState();
   const c = useColors();
   const card = 'admin-capabilities';
-  const [on, setOn] = useState(() => capabilities.filter((x) => x.on).map((x) => x.bit));
-  const save = () => a.admin(card, 'capabilities', [capabilities.filter((x) => on.includes(x.bit)).map((x) => x.bit)]);
+  const [seen, setSeen] = useState(capabilities);
+  const [ticks, setTicks] = useState({}); // bit → as ticked here, where a person has
+  if (seen !== capabilities) {
+    const was = new Map(seen.map((x) => [x.bit, x.on]));
+    setSeen(capabilities);
+    setTicks((now) => Object.fromEntries(Object.entries(now).filter(([bit]) => capabilities.find((x) => x.bit === Number(bit))?.on === was.get(Number(bit)))));
+  }
+  const ticked = (x) => ticks[x.bit] ?? x.on;
+  const save = () => a.admin(card, 'capabilities', [capabilities.filter(ticked).map((x) => x.bit)]);
   return (
     <Card title="Capabilities" testID={card}>
       <T muted small>What everyone may do. Off means only the admin may: the admin can always do all of them.</T>
       <View style={{ marginTop: 10, gap: 10 }}>
         {capabilities.map((x) => (
           <View key={x.bit} testID="admin-cap" style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-            <Switch accessibilityLabel={x.name} value={on.includes(x.bit)} trackColor={{ true: c.accent, false: c.line }}
-              onValueChange={(v) => setOn((now) => (v ? [...now, x.bit] : now.filter((bit) => bit !== x.bit)))} />
+            <Switch accessibilityLabel={x.name} value={ticked(x)} trackColor={{ true: c.accent, false: c.line }}
+              onValueChange={(v) => setTicks((now) => ({ ...now, [x.bit]: v }))} />
             <View style={{ flex: 1 }}>
               <T bold>{x.name}</T>
               <T muted small>{x.text}</T>
@@ -128,7 +135,7 @@ export default function Admin({ a }) {
       </Head>
       {l ? (
         <>
-          <Capabilities key={l.capabilities.map((x) => Number(x.on)).join('')} a={a} capabilities={l.capabilities} />
+          <Capabilities a={a} capabilities={l.capabilities} />
           <Games a={a} games={l.games} />
           <Setting a={a} card="admin-relayer" title="Official relayer" op="relayer" now={who(l.relayer)} field="Relayer address (empty: none)"
             text="The one relayer that may be paid out of a person's unclaimed rewards after they predict. Anyone can still relay; this only decides who can be paid that way." />
