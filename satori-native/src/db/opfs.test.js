@@ -120,10 +120,10 @@ describe('a file that will not open is left where it is', () => {
     expect([err.message, err.dbFile, phone.closed]).toEqual([says, undefined, 2]);
   });
 
-  test('no database in this build of the app is no damage', async () => {
+  test('an opener that fails, before anything of the file is read, is no damage', async () => {
     phone.missing = true;
     const err = await failure();
-    expect(err.message).toBe('The Satori section has no database in this version of the app yet.');
+    expect(err.message).toBe("The phone's database is not in Node.");
     expect(err.dbFile).toBeUndefined();
   });
 });
@@ -141,7 +141,7 @@ test("the phone's SQLite opens its file in the app's own files folder, never its
       };
     },
   }));
-  const { openPhoneDb } = await import('./driver-phone.js');
+  const { openPhoneDb } = await import('./driver-app.android.js');
   const db = openPhoneDb('satori-2.duckdb');
   expect(opened).toEqual([{ name: 'satori-2.duckdb', location: '/the/files' }]);
   expect([await db.all('SELECT a FROM t WHERE b = ?', [1]), await db.run('DELETE FROM t WHERE b = ?', [2])]).toEqual([[{ a: 7 }], 3]);

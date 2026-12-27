@@ -38,7 +38,7 @@ describe("the phone's file", () => {
       ANDROID_FILES_PATH: '/the/files',
       Storage: class { constructor(options) { opened.push(options); } },
     }));
-    const { openStorage } = await import('./device-phone.js');
+    const { openStorage } = await import('./device-storage.android.js');
     openStorage();
     expect(opened).toEqual([{ name: 'satori-device.db', location: '/the/files' }]);
   });
@@ -72,7 +72,7 @@ describe("the phone's file, damaged", () => {
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'satori-device-'));
     vi.doMock('@op-engineering/op-sqlite', () => ({ ANDROID_FILES_PATH: dir, Storage }));
-    vi.doMock('./device-storage', () => import('./device-phone.js'));
+    vi.doMock('./device-storage', () => import('./device-storage.android.js'));
   });
   afterEach(() => {
     vi.doUnmock('./device-storage');

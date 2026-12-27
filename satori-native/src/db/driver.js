@@ -1,5 +1,5 @@
-// The database's driver: one SQLite connection, the same from either make (driver-phone.js in the app, driver-node.js in
-// the tests). run(sql, params) → how many rows changed; all(sql, params) → rows as plain objects; transaction(fn) with
+// The database's driver: one SQLite connection, the same from either make (driver-app.android.js in the app, driver-node.js
+// in the tests). run(sql, params) → how many rows changed; all(sql, params) → rows as plain objects; transaction(fn) with
 // fn({ run, all }), alone on the connection until it commits or rolls back; close(). Calls run one at a time, in order.
 import { serial } from '../util.js';
 

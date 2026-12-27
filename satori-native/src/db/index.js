@@ -22,7 +22,7 @@
 //   db.pruneWatch({ buckets, now })
 //   the activity log (docs/design/health.md): db.addActivity(row) → id / updateActivity(id, fields) / activity(since) / firstSession() / pruneActivity(before)
 //   await db.checkpoint() / db.close()
-// `conn` is a driver: openPhoneDb() (driver-phone.js, the app) or openNodeDb() (driver-node.js, the tests).
+// `conn` is a driver: openPhoneDb() (driver-app.android.js, the app) or openNodeDb() (driver-node.js, the tests).
 import { MIGRATIONS, ADDITIVE } from './schema.js';
 import { serial } from '../util.js';
 import { DEFAULT_CADENCE_S } from '../window.js';

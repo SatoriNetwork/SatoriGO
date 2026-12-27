@@ -3,7 +3,7 @@
 // synchronous and need no setup: the site's code reads these at start. The file is opened by the first of them, never as
 // this loads. One that is damaged stays where it is, under its name, and a new file takes its place: what it kept is
 // lost. Any other failure (a lock, a full disk) is that call's own, and the next one opens again. The import has no
-// extension, so that React Native can take a device-storage.android.js in its place.
+// extension, so that the app takes device-storage.android.js.
 import { openStorage } from './device-storage';
 
 // SQLite's words for a damaged file, and op-sqlite's for a value that is no longer text
