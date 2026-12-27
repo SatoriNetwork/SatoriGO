@@ -16,6 +16,7 @@ import com.facebook.soloader.SoLoader
 /** Our own native modules, one line each: the name the JavaScript asks for, and what makes it. */
 private val OURS: Map<String, (ReactApplicationContext) -> NativeModule> = mapOf(
     SatoriProofModule.NAME to ::SatoriProofModule,
+    SatoriKeysModule.NAME to ::SatoriKeysModule,
 )
 
 /** The app's React Native: one runtime a process. To be asked for only where [SATORI_NATIVE]. */

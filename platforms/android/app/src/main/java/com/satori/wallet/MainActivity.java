@@ -23,6 +23,7 @@ import com.satori.wallet.launch.LaunchOnce;
 import com.satori.wallet.launch.LaunchPlugin;
 import com.satori.wallet.launch.LaunchView;
 import com.satori.wallet.phonedata.PhoneDataPlugin;
+import com.satori.wallet.satorinative.SatoriKeysPlugin;
 import com.satori.wallet.satoripage.SatoriPagePlugin;
 
 public class MainActivity extends BridgeActivity {
@@ -152,6 +153,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PhoneDataPlugin.class);
         registerPlugin(AlertsPlugin.class);
         registerPlugin(SatoriPagePlugin.class);
+        registerPlugin(SatoriKeysPlugin.class);
         registerPlugin(SecureWindowPlugin.class);
         registerPlugin(LaunchPlugin.class);
         registerPlugin(PageThemePlugin.class);

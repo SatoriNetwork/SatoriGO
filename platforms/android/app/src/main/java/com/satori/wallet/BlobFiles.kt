@@ -45,11 +45,13 @@ class BlobFiles(
         if (file.exists() && !file.delete()) throw IOException("could not remove the entry")
     }
 
-    fun keys(): List<String> =
-        (folder.listFiles() ?: emptyArray())
-            .filter { it.isFile }
-            .mapNotNull { decodeName(it.name) }
-            .sorted()
+    fun keys(): List<String> = names(folder.listFiles() ?: emptyArray())
+
+    /** [keys], for a reader to whom "could not list" must never look like "nothing there": that throws. */
+    fun keysForCertain(): List<String> =
+        names(folder.listFiles() ?: if (folder.exists()) throw IOException("could not list the entries") else emptyArray())
+
+    private fun names(files: Array<File>) = files.filter { it.isFile }.mapNotNull { decodeName(it.name) }.sorted()
 
     // A name becomes hex, so no name can reach outside the folder.
     private fun fileOf(name: String) = File(folder, name.toByteArray(Charsets.UTF_8).joinToString("") { "%02x".format(it) })

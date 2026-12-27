@@ -19,6 +19,7 @@ import javax.crypto.SecretKey
  */
 object KeystoreKey {
     private const val VAULT = "com.satori.wallet.vault.v1"
+    private const val SATORI_KEYS = "com.satori.wallet.satori-keys.v1"
     private const val PROVIDER = "AndroidKeyStore"
     private val androidKeystore = { KeyStore.getInstance(PROVIDER).apply { load(null) } }
 
@@ -30,6 +31,10 @@ object KeystoreKey {
         named(VAULT, keystore, make) {
             BlobFiles(vault).holdsNothing() && BlobFiles(copies).holdsNothing { MagicKeys.isList(it) }
         }
+
+    /** The Satori keys' own (SatoriKeysStore), never the vault's: made only while their [folder] holds no entry. */
+    fun satoriKeys(folder: File, keystore: () -> KeyStore = androidKeystore, make: (String) -> SecretKey = ::generate) =
+        named(SATORI_KEYS, keystore, make) { BlobFiles(folder).holdsNothing() }
 
     /** The key under [alias], for a [VaultCrypto]: made for sealing alone, and then only where [mayMake]. */
     fun named(
