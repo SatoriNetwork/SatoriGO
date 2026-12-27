@@ -1,4 +1,4 @@
-// The device's small store (device.js): what the site keeps in localStorage.
+// The device's small store (device.js): what the site keeps in localStorage and IndexedDB.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

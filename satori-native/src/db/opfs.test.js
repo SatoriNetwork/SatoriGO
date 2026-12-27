@@ -28,7 +28,7 @@ vi.mock('./driver-app.js', async (actual) => {
 
 beforeEach(() => Object.assign(phone, { dir: mkdtempSync(join(tmpdir(), 'satori-db-')), closed: 0, full: false, missing: false, says: null }));
 afterEach(() => rmSync(phone.dir, { recursive: true, force: true }));
-const FIRST = 'satori-mvp.duckdb';
+const FIRST = 'satori-first.db';
 const PATH = `opfs://${FIRST}`;
 const file = (name = FIRST) => join(phone.dir, name);
 const row = { stream_uuid: 'u', name: 'n', meta: null, ts: 1000, value: 1 };
@@ -43,8 +43,8 @@ const failure = (path = PATH) => openOpfsDb(path).then(() => { throw new Error('
 describe("a database file a wallet, in the app's own folder", () => {
   test("the site's path names a file of that name, one a wallet", async () => {
     await written();
-    await written('opfs://satori-2.duckdb');
-    expect(readdirSync(phone.dir).sort()).toEqual(['satori-2.duckdb', FIRST]);
+    await written('opfs://satori-2.db');
+    expect(readdirSync(phone.dir).sort()).toEqual(['satori-2.db', FIRST]);
   });
 
   test('opening says its step, recovered nothing, and what was written is there at the next open', async () => {
@@ -142,8 +142,8 @@ test("the phone's SQLite opens its file in the app's own files folder, never its
     },
   }));
   const { openPhoneDb } = await import('./driver-app.android.js');
-  const db = openPhoneDb('satori-2.duckdb');
-  expect(opened).toEqual([{ name: 'satori-2.duckdb', location: '/the/files' }]);
+  const db = openPhoneDb('satori-2.db');
+  expect(opened).toEqual([{ name: 'satori-2.db', location: '/the/files' }]);
   expect([await db.all('SELECT a FROM t WHERE b = ?', [1]), await db.run('DELETE FROM t WHERE b = ?', [2])]).toEqual([[{ a: 7 }], 3]);
   await db.close();
   expect(asked).toEqual([['SELECT a FROM t WHERE b = ?', [1]], ['DELETE FROM t WHERE b = ?', [2]], 'closed']);

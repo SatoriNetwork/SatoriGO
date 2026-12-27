@@ -174,7 +174,7 @@ export async function openDb(conn) {
 
     /**
      * Upsert each row's stream (its last row in the list names it); insert or ignore the observations (a second
-     * seen twice keeps the first). Two statements, one commit. The uuids that got a new row, in the list's order.
+     * seen twice keeps the first). Two writes, one commit. The uuids that got a new row, in the list's order.
      */
     addObservations: inOrder(async (list) => {
       if (!list.length) return [];
@@ -257,7 +257,7 @@ export async function openDb(conn) {
         updated_at: r.updated_at, fit_key: r.fit_key ?? null, retrain: r.retrain == null ? null : JSON.parse(r.retrain) }]))),
     /**
      * Store the specs a poll touched: Map(uuid → {spec, score, persist?, influence?, generation, accepted, fit_key?}). One
-     * statement. persist and influence: what the Models tab shows (migration 11); fit_key: the data they were computed on (12).
+     * commit. persist and influence: what the Models tab shows (migration 11); fit_key: the data they were computed on (12).
      */
     saveSpecs: inOrder(async (specs, at) => {
       if (!specs.size) return;
@@ -272,7 +272,7 @@ export async function openDb(conn) {
     }),
     /**
      * The training pass's scores ([{ uuid, spec (the stored text it fit), score, persist, influence, fit_key }]), one
-     * statement: only where that spec is still the stored one (a poll that evolved it meanwhile wins); the spec, its
+     * commit: only where that spec is still the stored one (a poll that evolved it meanwhile wins); the spec, its
      * generation and accepted untouched; updated_at = at (when it last trained). → how many rows took it
      */
     saveFits: inOrder(async (list, at) => {
@@ -443,7 +443,7 @@ export async function openDb(conn) {
     watchStreams: inOrder(() => rows('SELECT * FROM watch_streams ORDER BY kind, uuid')),
     /**
      * A scan's selection (watchRows: { uuid, pubkey, stream_name, kind, source_uuid, name, cadence_seconds, meta, seen_at }),
-     * one statement: new ones added (added_at = seen_at), known ones updated; added_at kept.
+     * one commit: new ones added (added_at = seen_at), known ones updated; added_at kept.
      */
     saveWatch: inOrder(async (list) => {
       if (!list.length) return;

@@ -177,7 +177,7 @@ describe('predictions', () => {
     expect(await db.predictions('bitcoin')).toMatchObject([{ id: a, status: 'sent', sent_at: 3000 }]);
     await db.markSent([], 4000); // nothing to do
   });
-  test('addPredictions: a poll\'s predictions in one transaction (one checkpoint); their ids in order', async () => {
+  test('addPredictions: a poll\'s predictions in one transaction; their ids in order', async () => {
     await db.addObservations([obs(), obs({ stream_uuid: 'u-eth', name: 'eth' })]);
     const ids = await db.addPredictions([pred({ t2: 1 }), pred({ stream_uuid: 'u-eth', t2: 2 }), pred({ t2: 3 })]);
     expect(ids).toHaveLength(3);
