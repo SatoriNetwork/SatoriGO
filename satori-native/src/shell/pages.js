@@ -6,7 +6,7 @@ const role = (id) => (state) => !!state.roles.of?.[id]?.held;
 
 export const PAGES = [
   ['game', 'Game', () => require('../screens/Game.js').default],
-  ['home', 'Home', null],
+  ['home', 'Home', () => require('../screens/Home.js').default],
   ['service', 'Satori Service', () => require('../screens/Service.js').default],
   ['contract', 'Satori Contract', () => require('../screens/Contract.js').default],
   ['streams', 'Streams', () => require('../screens/Streams.js').default],
