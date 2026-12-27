@@ -12,5 +12,5 @@ test('the pages are the site\'s, in its menu\'s order, some listed for their peo
 });
 
 test('every screen a line names can be had', () => {
-  for (const page of PAGES) if (page.screen) expect(typeof page.screen()).toBe('function');
+  for (const page of PAGES) expect(typeof page.screen()).toBe('function');
 });

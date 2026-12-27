@@ -5,13 +5,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useAppState } from '../parts/state.js';
 import { GUTTER } from '../parts/style.js';
-import { Heading } from '../parts/text.js';
 import { Boundary, Failed } from './Failed.js';
 import { ScrollContext, ShownContext } from './frame.js';
 
 function Content({ page, a }) {
-  const Screen = page.screen?.();
-  return Screen ? <Screen a={a} /> : <Heading>{page.label}</Heading>;
+  const Screen = page.screen();
+  return <Screen a={a} />;
 }
 
 export function PageView({ page, shown, a, frame }) {

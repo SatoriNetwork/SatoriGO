@@ -23,7 +23,7 @@ const screens = PAGES.map((p) => p.screen);
 let said;
 beforeEach(() => {
   Object.assign(state, { lastCard: undefined, cached: null }, JSON.parse(fresh));
-  for (const page of PAGES) page.screen = null;
+  for (const page of PAGES) page.screen = () => () => null;
   NativeModules.SatoriFrame = undefined; // the picture screen needs none
   said = jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.useFakeTimers();

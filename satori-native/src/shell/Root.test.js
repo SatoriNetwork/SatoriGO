@@ -52,7 +52,7 @@ beforeEach(() => {
     dismissNotice: () => { state.noticeDismissed = true; },
   };
   app = { actions, start: jest.fn(async () => { state.screen = 'home'; }) };
-  for (const page of PAGES) page.screen = null;
+  for (const page of PAGES) page.screen = () => () => null;
 });
 
 const open = (props) => render(<Root section={createStart(() => app)} {...props} />);

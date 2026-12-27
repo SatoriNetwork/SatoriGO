@@ -1,8 +1,8 @@
 // What shows in place of the pages until the app is at Home, as the site's screens before it: opening, could not
 // start, a database that will not open, and no account on.
 import { View } from 'react-native';
-import { openingText, WHAT_IS } from '../parts/format.js';
-import { Actions, Button, Card } from '../parts/kit.js';
+import { openingText } from '../parts/format.js';
+import { Button } from '../parts/kit.js';
 import { useAppState } from '../parts/state.js';
 import { T } from '../parts/text.js';
 import { TURN_ON_AT } from '../parts/turnOn.js';
@@ -28,13 +28,8 @@ export function Before({ a, onAgain }) {
     );
   }
   if (s.screen === 'setup') {
-    const First = FIRST?.();
-    return First ? <First a={a} /> : (
-      <Card title="Set up Satori" style={{ margin: 16 }}>
-        <T>{WHAT_IS}</T>
-        <Actions><T>{`Turn Satori on for an account in the wallet: ${TURN_ON_AT}.`}</T></Actions>
-      </Card>
-    );
+    const First = FIRST();
+    return <First a={a} />;
   }
   return <View style={{ padding: 16 }}><T muted center testID="opening">{openingText(s.engine)}</T></View>;
 }
