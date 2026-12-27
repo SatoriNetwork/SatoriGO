@@ -28,9 +28,9 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's
 - `src/keys/{keys.js,keys.test.js}`: only the public key, the address, signing and a new secret, with no words and nothing typed; the test uses published secrets and ones made as it runs
 - `src/keys/index.js`: only what the copied logic calls: `loadKeys` (no wallet signer, no other alias for a job, and no signer hands out a private key), `connectedRecord`, `linkMessage`, `keepRetired`; `recordFromEntry` is new here (an account's record from its entry in the wallet's vault); `recordFromRows` only throws, as a phone has no earlier keys
-- `src/keys/atrest.js`: the same `toRest` and `fromRest`, but no secret and no link is ever stored: they are read from the wallet's vault at each load, so there is no device key. An account with Satori off throws
+- `src/keys/atrest.js`: the same `toRest` and `fromRest`, but no secret and no link is ever stored: they are read from the wallet's vault at each load, so there is no device key. An account with Satori off throws. With no key, `toRest` gives the record whole only in Node, for the copied tests; in the app it throws, and nothing is written
 - `src/keys/connect.js`: only `connectedWallet`
-- `src/keys/{vault,vault.native,said}.js`, and `src/keys/{index,atrest,connect,vault}.test.js`: new here. `vault` is the way to the Kotlin module `SatoriKeys`, which only reads (`vault.native.js` in the app; `vault.js` in Node, where there is none)
+- `src/keys/{vault,vault.native,said}.js`, and `src/keys/{index,atrest,atrest.native,connect,vault}.test.js`: new here. `vault` is the way to the Kotlin module `SatoriKeys`, which only reads (`vault.native.js` in the app; `vault.js` in Node, where there is none)
 - `src/db/index.js`: SQLite's SQL where the site's is DuckDB's; it takes a driver (`src/db/driver.js`), many rows go as `VALUES` in one statement, a relay stream's `active` and `predict` are turned back into true and false, and a fraction for a whole-number column is rounded as DuckDB rounded it; a NaN is kept as NULL where DuckDB kept NaN (only the engine hands one, as `phi` or `weight` for values near a number's limits)
 - `src/db/schema.js`: the same 18 migrations in SQLite: STRICT tables, `AUTOINCREMENT` for the sequences, 1 and 0 for booleans, bare columns beside `max()` for `arg_max`. Migration 7 does nothing: it moved the keys of the site's Docker texts, which a phone's database never held
 - `src/db/db.test.js`: raw SQL goes through the driver; the checkpoint test says what SQLite gives (every commit is in the database file, no journal beside it); the 12 tests of migration 7 are gone with it; DuckDB's `range()` is a recursive query
@@ -105,7 +105,7 @@ npm test
 
 `npm test` runs both kinds:
 
-- vitest, in Node, for every `src/**/*.test.js` outside `screens`, `parts` and `shell`
-- jest, with React Native's preset and Testing Library, for the tests in `screens`, `parts` and `shell`
+- vitest, in Node, for every `src/**/*.test.js` outside `screens`, `parts` and `shell` that is not a `*.native.test.js`
+- jest, with React Native's preset and Testing Library, for the tests in `screens`, `parts` and `shell`, and every `*.native.test.js`: what must be tried with the files the phone takes (`*.native.js`)
 
 `npm run lint` runs eslint.

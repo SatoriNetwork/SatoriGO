@@ -4,19 +4,23 @@
 //   const key = await restKey()                  // the vault, one for every account
 //   const stored = await toRest(record, key)     // to store: no secret and no link, marked `sealed`
 //   const record = await fromRest(stored, key)   // as read: with the alias, Nostr key and link of the stored wallet's account
-import { vault } from './vault';
-import { SATORI_OFF, UNREAD } from './said.js';
+import { vault, wholeWithoutKey } from './vault';
+import { SATORI_OFF, UNREAD, UNSAVED } from './said.js';
 
 export { SATORI_OFF };
 
 export const restKey = async () => vault;
 
 /**
- * The record to store. `key` is restKey's in the app; the copied tests give none (null), and their records stay whole.
+ * The record to store. `key` is restKey's. With none, the app throws, so nothing is written; Node's copied tests give
+ * null and keep their records whole. Which of the two is the loaded vault's (./vault) to say, never the caller's.
  * `sealed` keeps session.load from writing the record again at every load.
  */
 export async function toRest(record, key) {
-  if (!key) return record;
+  if (!key) {
+    if (!wholeWithoutKey) throw new Error(UNSAVED);
+    return record;
+  }
   const { alias: _alias, nostr: _nostr, link: _link, retired: _retired, offchain: _offchain, onchain: _onchain, ...rest } = record;
   return { ...rest, sealed: 'wallet' };
 }

@@ -23,3 +23,6 @@ export const vault = {
   },
   read: (address) => ask('read', address),
 };
+
+// Never on a phone: a record stored whole would put its secrets in the database, unsealed (atrest.js, toRest).
+export const wholeWithoutKey = false;

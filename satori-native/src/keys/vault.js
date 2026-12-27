@@ -8,3 +8,6 @@ const none = async () => {
 };
 
 export const vault = { accounts: none, read: none };
+
+// The copied tests store their records whole (atrest.js, toRest with no key): there is no phone's database here.
+export const wholeWithoutKey = true;
