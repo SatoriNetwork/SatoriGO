@@ -21,7 +21,7 @@ export const PAGES = [
   ['publisher', 'Root Publisher', roleScreen('publisher'), role('publisher')],
   ['appoint', 'Appoint', roleScreen('appoint'), role('appoint')],
   ['wiring', 'Wiring', roleScreen('wiring'), role('wiring')],
-  ['safe', 'Safe', null, (state) => !!state.safe.safes?.length],
+  ['safe', 'Safe', () => require('../screens/Safe.js').default, (state) => !!state.safe.safes?.length],
   ['settings', 'Settings', () => require('../screens/Settings.js').default],
 ].map(([id, label, screen, listed]) => ({ id, label, screen, listed }));
 
