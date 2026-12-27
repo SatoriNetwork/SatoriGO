@@ -12,6 +12,7 @@ import com.satori.wallet.MainActivity
 import com.satori.wallet.daily.DailyPhone
 import com.satori.wallet.satorinative.SATORI_NATIVE
 import com.satori.wallet.satorinative.Look
+import com.satori.wallet.satorinative.SatoriNativeJob
 import com.satori.wallet.satorinative.SatoriNativeView
 import com.satori.wallet.satoripage.SatoriPageRules.Asked
 import com.satori.wallet.satoripage.SatoriPageRules.Cover
@@ -41,6 +42,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         fun at(name: String) = call.getDouble(name) ?: 0.0
         val dark = call.getBoolean("dark") != false
         if (SATORI_NATIVE) {
+            SatoriNativeJob.set(context)
             val look = Look(dark, at("top"), at("edge"))
             val shown = native ?: SatoriNativeView(activity as MainActivity, this, look, cover.on).also { native = it }
             DailyPhone.native(context).shown(true)
