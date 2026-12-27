@@ -1,21 +1,14 @@
 // What app.js takes from the phone: the database's files (db), the wallet's Satori keys (keys) and what a browser did for
 // the site (platform). `reload` and the clipboard are the section's own Kotlin module's (SatoriFrame).
 import { AppState, NativeModules, Share } from 'react-native';
-import { openPhoneDb } from '../db/driver-phone.js';
-import { openDb } from '../db/index.js';
 import { restKey } from '../keys/atrest.js';
 import { recordFromEntry } from '../keys/index.js';
 import { vault } from '../keys/vault';
 import { writeText } from '../parts/clipboard.js';
 
-/** A wallet's database (wallets.js pathOf) → its file in the app's own folder. */
-async function open(path) {
-  try {
-    return await openDb(openPhoneDb(path.replace('opfs://', '')));
-  } catch (err) {
-    if (!err.newer) err.dbFile = true; // app.js offers to set the file aside
-    throw err;
-  }
+/** The database's package is not in this build yet: a start says so (app.js's `fatal`). */
+async function open() {
+  throw new Error('The Satori section has no database in this version of the app yet.');
 }
 
 export const phone = () => ({

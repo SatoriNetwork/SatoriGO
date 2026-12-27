@@ -15,6 +15,7 @@
 //               record(entry) → the keys record of it (session.js); restKey() → what seals and opens it }
 //   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, version? }
 //   store:    { appGet, appPut, readWallets, writeWallets } (wallets.js's)
+import './platform/globals'; // first: the day's job loads this file with no frame to install them
 import { version } from '../package.json';
 import { formatEther, getAddress, isAddress, zeroAddress } from 'viem';
 import { state } from './parts/state.js';
@@ -65,6 +66,8 @@ const wallet = () => null;
 
 const TABS = PAGES.map((p) => p.id);
 const WALLET_TASKS = ['stake', 'unstake', 'claim', 'send'];
+/** The website: what an invite link opens. */
+const ORIGIN = 'https://app.satorinet.io';
 const NOT_SAFE = "The Safe tab is only for an owner of the Safe that holds the token's keys (docs/design/safe.md).";
 const NOT_ADMIN = "The Admin tab is only for the Satori contract's admin (docs/design/admin.md).";
 const NOT_DEV_FEE = "The Dev Fee tab is only for a wallet in the dev fee's splitters (docs/design/devfee.md).";
@@ -444,7 +447,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       alias, walletAddress: walletPublic.evmAddress, wallet, chain: () => base.channels() });
     await refreshNostr();
     base = createBase({ db, alias: session.contractAlias, walletAddress: walletPublic.evmAddress, wallet, central: () => central,
-      defaultRpc: DEFAULTS.rpc, onChange: refreshBase, onCheck: (r) => {
+      defaultRpc: DEFAULTS.rpc, origin: ORIGIN, onChange: refreshBase, onCheck: (r) => {
         activity.base(r);
         if (!r.sent) return;
         publishContract(r.sent.games, r.sent.at);
@@ -750,8 +753,8 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     state.modelRev++;
     if (id && db) loadModel(id);
   }
-  /** Show a page; 'models/<id>' opens a model's drill-in. The frame draws it, and scrolls to a section it was given. */
-  function go(where) {
+  /** Show a page; 'models/<id>' opens a model's drill-in. The frame draws it, and scrolls to `state.section`. */
+  function go(where, section = '') {
     const { tab, model } = routeOf(where);
     if (!tab) throw new Error(`No such tab: ${where}. One of ${TABS.join(', ')}, or models/<id>.`);
     if (tab === 'devfee' && state.devFee.tree && !state.devFee.shown) throw new Error(NOT_DEV_FEE);
@@ -760,6 +763,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     if (tab === 'safe' && state.safe.safes && !state.safe.safes.length) throw new Error(NOT_SAFE);
     if (state.tab !== tab && tab === 'models') state.modelTo = [...DESTS]; // a visit to the page: every filter on
     state.tab = tab;
+    state.section = section;
     state.menuOpen = false;
     if (tab === 'models') showModel(model);
     return model ? `models/${model}` : tab;

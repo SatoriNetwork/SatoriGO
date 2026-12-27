@@ -95,6 +95,12 @@ describe('opening the section', () => {
     await until(() => expect(state.health).toBeTruthy());
   });
 
+  it('gives an invite link to the website', async () => {
+    await app.start();
+    expect(state.base.inviteLink).toContain('https://app.satorinet.io');
+    expect(state.base.inviteLink).toContain(ONE);
+  });
+
   it('lists the accounts Satori is on for, the newest in use, each with its own database', async () => {
     on = [TWO, ONE];
     await app.start();
@@ -188,6 +194,15 @@ describe('what a person does', () => {
     state.admin.address = ONE;
     expect(() => app.actions.go('admin')).toThrow(/only for the Satori contract's admin/);
     expect(() => app.actions.go('nowhere')).toThrow(/No such tab/);
+  });
+
+  it('keeps the section it is sent to, for the frame to scroll to', () => {
+    app.actions.act({ do: 'receive' });
+    expect(state).toMatchObject({ tab: 'wallet', section: 'receive' });
+    app.actions.go('settings', 'keys');
+    expect(state).toMatchObject({ tab: 'settings', section: 'keys' });
+    app.actions.go('home');
+    expect(state.section).toBe('');
   });
 
   it('pauses the Satori Service, and keeps it paused', async () => {
