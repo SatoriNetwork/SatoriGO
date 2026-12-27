@@ -1,17 +1,19 @@
 // The top of the section, as the site's header: its name (to Home), the account in use and Share. The frame puts it above
 // every page.
 import { Pressable, View } from 'react-native';
+import { BrandMark, Icon } from '../parts/draw.js';
 import { shortHash } from '../parts/format.js';
 import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
+import { HEADING_FONT } from '../shell/frame.js';
 
-function IconButton({ id, label, glyph, small, onPress }) {
+function IconButton({ id, label, words, icon, onPress }) {
   const c = useColors();
   return (
     <Pressable testID={id} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
       style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-      <T center color={c.muted} style={small ? { fontSize: 11, lineHeight: 13, width: 40 } : { fontSize: 20 }}>{glyph}</T>
+      {words ? <T center color={c.muted} style={{ fontSize: 11, lineHeight: 13, width: 40 }}>{words}</T> : <Icon name={icon} size={20} color={c.muted} />}
     </Pressable>
   );
 }
@@ -26,9 +28,9 @@ export function Header({ a, top }) {
     <View testID="header" style={{ paddingTop: top, paddingLeft: 16, paddingRight: 4, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Pressable testID="brand" accessibilityRole="button" onPress={() => { if (state.screen === 'home') a.go('home'); }}
         style={{ minHeight: 60, flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: 'auto' }}>
-        <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 4, borderColor: c.text }} />
-        <T color={c.text} style={{ fontSize: 20, lineHeight: 26, fontWeight: '900' }}>
-          Satori <T color={c.muted} style={{ fontWeight: '900' }}>app</T>
+        <BrandMark color={c.text} />
+        <T testID="brand-name" color={c.text} style={{ ...HEADING_FONT, fontSize: 23.7, lineHeight: 30, letterSpacing: 0.24 }}>
+          Satori <T color={c.muted} style={HEADING_FONT}>app</T>
         </T>
       </Pressable>
       {home && name ? (
@@ -39,7 +41,7 @@ export function Header({ a, top }) {
       ) : null}
       {home && s.base.inviteLink ? (
         <IconButton id="share" label="Share your invite link" onPress={a.share}
-          small={s.copied === 'share'} glyph={s.copied === 'share' ? 'Invite link copied' : '↗'} />
+          icon="share" words={s.copied === 'share' ? 'Invite link copied' : ''} />
       ) : null}
     </View>
   );

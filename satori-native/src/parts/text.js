@@ -2,6 +2,7 @@
 import { createContext, useContext } from 'react';
 import { Text } from 'react-native';
 import { MONO, SIZE, useColors } from './style.js';
+import { HEADING_FONT } from '../shell/frame.js';
 
 const Inside = createContext(false); // words within words keep the outer ones' colour and size
 
@@ -32,6 +33,6 @@ export function T({ muted, small, big, label, mono, error, accent, bold, center,
 
 /** A heading: 2 (a card's, a page's) or 3. */
 export function Heading({ level = 2, style, children, ...rest }) {
-  const size = level === 2 ? { fontSize: SIZE.h2, lineHeight: 28, fontWeight: '900', marginBottom: 8 } : { fontSize: SIZE.text, fontWeight: '700' };
+  const size = level === 2 ? { ...HEADING_FONT, fontSize: SIZE.h2, lineHeight: 28, marginBottom: 8 } : { fontSize: SIZE.text, fontWeight: '700' };
   return <T accessibilityRole="header" style={[size, style]} {...rest}>{children}</T>;
 }

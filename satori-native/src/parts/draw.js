@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { PixelRatio, View } from 'react-native';
 import Svg, { Circle, G, Line, Path, Rect } from 'react-native-svg';
 import { sparkPath } from './format.js';
+import { SATORI_MARK } from './satoriMark.js';
 import { T } from './text.js';
 import { useColors } from './style.js';
 
@@ -30,6 +31,7 @@ const ICONS = {
   streams: [<Path d="M3 17l5-6 4 4 8-9" />],
   star: [<Path d={STAR} />, 1.6],
   unstar: [<Path d={STAR} />, 1.6],
+  share: [<>{dot(6, 12, 2.6)}{dot(18, 5.5, 2.6)}{dot(18, 18.5, 2.6)}<Path d="M8.3 10.8l7.4-4.1M8.3 13.2l7.4 4.1" /></>],
   newtab: [<Path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />, 2.2],
   rise: [<Path d="M6 18L18 6M9 6h9v9" />, 3.4],
   fall: [<Path d="M6 6l12 12M18 9v9H9" />, 3.4],
@@ -65,6 +67,15 @@ export function CheckMark({ state }) {
         <Circle cx={12} cy={12} r={10} {...disc} />
         <Path d={d} {...lines} />
       </Svg>
+    </View>
+  );
+}
+
+/** The site's mark, beside its name. */
+export function BrandMark({ size = 26, color }) {
+  return (
+    <View testID="brand-mark" importantForAccessibility="no-hide-descendants" style={{ width: size, height: size }}>
+      <Svg width={size} height={size} viewBox="0 0 128 128"><Path d={SATORI_MARK} fill={color} /></Svg>
     </View>
   );
 }

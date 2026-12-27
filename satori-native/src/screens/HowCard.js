@@ -4,6 +4,7 @@ import { Linking, View } from 'react-native';
 import { Picture } from '../parts/draw.js';
 import { Button, Fold } from '../parts/kit.js';
 import { Heading, T } from '../parts/text.js';
+import { HEADING_FONT } from '../shell/frame.js';
 
 /** The whole picture, in its own site. */
 export const EXPLAIN_URL = 'https://explain.satorinet.io';
@@ -15,7 +16,7 @@ export function HowCard() {
   return (
     <Fold kind="tile" summary="How Satori Works" testID="how">
       <View testID="how-body">
-        <Heading level={3} style={{ textAlign: 'center', fontSize: 27, lineHeight: 34, marginVertical: 10 }}>What is Satori?</Heading>
+        <Heading level={3} style={{ ...HEADING_FONT, textAlign: 'center', fontSize: 27, lineHeight: 34, marginVertical: 10 }}>What is Satori?</Heading>
         <Big>A network of AI agents incentivized to predict the future for all humanity.</Big>
         <Picture name="app" label="Data streams flow into the phone; predictions flow out of it" />
         <Said>This app listens to real world datastreams, makes unique models and broadcasts predictions of them.</Said>

@@ -59,3 +59,11 @@ test('no choice of light or dark: it wears the wallet\'s', async () => {
   expect(screen.queryByTestId('theme-toggle')).toBeNull();
   expect(StyleSheet.flatten(screen.getByText('app').props.style).color).toBe(DARK.muted);
 });
+
+test("the header is the site's: its mark, its name in the logo's face, its share drawing", async () => {
+  state.base = { ...state.base, inviteLink: 'https://app.satorinet.io/?ref=1' };
+  await render(<Header a={{ go: () => {}, share: () => {} }} top={0} />);
+  expect(screen.getByTestId('brand-mark', { includeHiddenElements: true })).toBeTruthy();
+  expect(StyleSheet.flatten(screen.getByTestId('brand-name').props.style).fontFamily).toBe('ZenMaruGothic');
+  expect(screen.getByTestId('icon-share', { includeHiddenElements: true })).toBeTruthy();
+});

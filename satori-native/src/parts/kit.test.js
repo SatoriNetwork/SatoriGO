@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, Text } from 'react-native';
 import { Badge, Button, Card, Checks, Field, Fold, Notice, Segmented, Tile } from './kit.js';
-import { DarkContext } from '../shell/frame.js';
+import { DarkContext, HEADING_FONT } from '../shell/frame.js';
+import { Heading } from './text.js';
 import { DARK, LIGHT } from './style.js';
 
 const dark = ({ children }) => <DarkContext.Provider value>{children}</DarkContext.Provider>;
@@ -116,4 +117,10 @@ test('a field is found by its label and takes typing', async () => {
   await render(<Field label="Pool address" value="" onChangeText={change} />);
   await fireEvent.changeText(screen.getByLabelText('Pool address'), '0xabc');
   expect(change).toHaveBeenCalledWith('0xabc');
+});
+
+test("a card's heading takes the logo's face, as the site's h2; a small one does not", async () => {
+  await render(<><Card title="Big one"><Text>x</Text></Card><Heading level={3}>Small one</Heading></>);
+  expect(StyleSheet.flatten(screen.getByText('Big one').props.style).fontFamily).toBe(HEADING_FONT.fontFamily);
+  expect(StyleSheet.flatten(screen.getByText('Small one').props.style).fontFamily).toBeUndefined();
 });
