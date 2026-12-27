@@ -26,20 +26,22 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/parts/state.js`: ArrowJS `reactive` is `src/parts/reactive.js`, and `useAppState()` draws a screen again
 - `src/parts/{market,streams,settings,models}.js`: only what the logic and other screens use of those screens
 - `src/parts/parts.js`: the site's `ui/parts.js` as components; the passphrase prompt, the word list and the backup panel left out
-- `src/parts/{style,text,draw,kit,table,clipboard,turnOn,motion}.js`: new here, the look of the site's `style.css` and the pieces the screens share
-- `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's
+- `src/parts/{style,text,draw,kit,table,clipboard,turnOn,motion,swipe,testStandIns}.js`: new here (`testStandIns.js` for the tests), the look of the site's `style.css` and the pieces the screens share
+- `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's. `phone.test.js` has 13 cases where the site's has 38: the browser's sentences are gone, and those for the camera, the web reminder and a browser's device key
 - `src/keys/{keys.js,keys.test.js}`: only the public key, the address, signing and a new secret, with no words and nothing typed; the test uses published secrets and ones made as it runs
 - `src/keys/index.js`: only what the copied logic calls: `loadKeys` (no wallet signer, no other alias for a job, and no signer hands out a private key), `connectedRecord`, `linkMessage`, `keepRetired`; `recordFromEntry` is new here (an account's record from its entry in the wallet's vault); `recordFromRows` only throws, as a phone has no earlier keys
 - `src/keys/atrest.js`: the same `toRest` and `fromRest`, but no secret and no link is ever stored: they are read from the wallet's vault at each load, so there is no device key. An account with Satori off throws. With no key, `toRest` gives the record whole only in Node, for the copied tests; in the app it throws, and nothing is written
 - `src/keys/connect.js`: only `connectedWallet`
-- `src/keys/{vault,vault.native,said}.js`, and `src/keys/{index,atrest,atrest.native,connect,vault}.test.js`: new here. `vault` is the way to the Kotlin module `SatoriKeys`, which only reads (`vault.native.js` in the app; `vault.js` in Node, where there is none)
+- `src/keys/{atrest,connect}.test.js`: written again for those two files: the site's cases are of a browser's device key, wallet apps and keys a connected wallet makes or restores
+- `src/keys/{vault,vault.native,said}.js`, and `src/keys/{index,atrest.native,vault}.test.js`: new here. `vault` is the way to the Kotlin module `SatoriKeys`, which only reads (`vault.native.js` in the app; `vault.js` in Node, where there is none)
 - `src/db/index.js`: SQLite's SQL where the site's is DuckDB's; it takes a driver (`src/db/driver.js`), many rows go as `VALUES` in one statement, a relay stream's `active` and `predict` are turned back into true and false, and a fraction for a whole-number column is rounded as DuckDB rounded it; a NaN is kept as NULL where DuckDB kept NaN (only the engine hands one, as `phi` or `weight` for values near a number's limits)
 - `src/db/schema.js`: the same 18 migrations in SQLite: STRICT tables, `AUTOINCREMENT` for the sequences, 1 and 0 for booleans, bare columns beside `max()` for `arg_max`. Migration 7 does nothing: it moved the keys of the site's Docker texts, which a phone's database never held
 - `src/db/db.test.js`: raw SQL goes through the driver; the checkpoint test says what SQLite gives (every commit is in the database file, no journal beside it); the 12 tests of migration 7 are gone with it; DuckDB's `range()` is a recursive query
 - `src/db/opfs.js`: SQLite in place of DuckDB on the browser's private files, with the site's names `openOpfsDb` and `opfs://<name>` (the file `<name>`). One step is reported, `open`; `db.recovered` is always null, as SQLite settles its own journal; `dbFile` is not said of a newer version's database, a locked one, a full disk, or a build with no database. Gone: `connectOpfs` and the download's progress (there is no engine to download); `hasDatabase` (the app opens an account's database, made where there is none); `setAsideOpfsDb` (the app leaves a file that will not open and takes a new name); `readStoredKeys` (the database holds no keys); `DB_PATH` (`wallets.js` names the first file)
 - `src/db/recover.js` and its test are not here: nothing is ever set aside by renaming, removed or copied. The app leaves a file that will not open where it is and gives the account a new file name, one write of the wallet list; no wallet is removed; SQLite has no WAL an older version left behind. `src/db/progress.js` and its test are not here either
 - `src/db/driver-app.js`, `src/db/opfs.test.js`: new here
-- `src/db/{driver,driver-node,driver-phone}.js`, `src/db/{driver,numbers}.test.js`, `test/memory-db.js`: new here, SQLite where the site has DuckDB (the phone's op-sqlite, Node's `node:sqlite` in tests)
+- `src/db/{driver,driver-node,driver-phone}.js`, `src/db/{driver,numbers}.test.js`: new here, SQLite where the site has DuckDB (the phone's op-sqlite, Node's `node:sqlite` in tests)
+- `test/memory-db.js`: the site's helper under the same names, on Node's SQLite
 - `src/db/{device,device-storage,device-phone}.js`, `src/db/device.test.js`: new here, what the site keeps in `localStorage`. The values are kept in memory (`device-storage.js`) until the app has op-sqlite: then `device-phone.js` becomes `device-storage.android.js`
 - `src/session.js`: the record stored holds no secret (`src/keys/atrest.js`); the passphrase's methods (Unlock, a reset, Backup, Send) and the web push's handoff are not here
 - `src/session.test.js`: the keys are entries of a stand-in vault, made as it runs; the cases of the passphrase and of the browser's own key are gone, and earlier keys are not stored
@@ -51,11 +53,27 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/actions.js`: the site's actions under the same names, their forms plain objects, no page to reach into. Not here, each with its screen: Set up, Import and the word check, outside wallets, Unlock, Lock, a forgotten passphrase, Backup, scanning a code (and filling the Send form, which the screen does from `state.base.alias`), the Wallets card's add, name, order, remove and sub-wallets, another alias for a job, restoring typed keys, the web reminder (`setReminder`, `gameRemind`), Install and the page's update, the theme's choice. `pickPool` does nothing: the field is the screen's. The next step's card can be put away; there is no Install card.
 - `src/dailytask.js`: new here, the day's job as React Native's headless task `SatoriDaily`, in place of the site's `public/satori-page-daily.js` on the hidden page: the same words to Kotlin
 - `src/platform/{phone,phone.native}.js`, `src/platform/phone.native.test.js` (jest): new here, what `app.js` takes from the phone.
+- `src/platform/{env,globals,globals.native,store,handoff}.js`, `src/platform/{env,hermes,packages,store}.test.js`, `src/platform/README.md`: new here, what stands in for the browser (that README says what each is)
+- `src/app.test.js`, `src/sample.test.js`: new here
 - `src/app.js`: the site's `src/main.js` without the page. The wallet gives the keys (each account Satori is on for has its own database; switching starts the section again), so there is no Setup, passphrase, backup or `window.satori` (`agent.js` is not copied). No wallet signer: what needs one says `NO_SIGNER`, and a send too. ArrowJS `watch` is a few lines over `reactive.js`; the browser's wake events are `platform.onWake`. The day's job (`runDaily`) starts no section: with none open each account is run from its own file, and a section opening meanwhile takes its account's file from the run (`letGo`, as before a switch). Gone with the page: the address bar (`go` sets `state.tab`, and `state.section` for the frame to scroll to), the chips' glow and the hero's easing (the screens'), the web push's handoff, the invite link this page was opened with. Of `main.js`'s functions, not here: what only `agent.js` called (`centralUuid`, `retrainOf`, `exportModels`, `importModels`, `backupFile`), Setup's and the keys' (`saveKeys`, `storeKeys`, `restoreData`, `setup`, `connectTo`, `findConnected`, `reconnect`, `notHere`, `linker`, `setAliasFor`, `restoreKeys`, `unlock`, `resetPassphrase`, `lock`, `autoLock`, `finishUpdate`, `backupOf`, `retiredText`, `markBackup`, `importAgain`), the wallet list's own editing (`addWallet`, `removeWallet`, `removeNeeds`, `reopenWith`, `listedWith`, `checkNewWallet`, `openWalletHere`, `orderWallets`, `showSubWallets`, `deriveSubWallets`, `useSubWallet`), and `reminderPlayer`, `leaveHandoff`.
 - `src/nostr/{event,test-relay}.test.js`: the key of the fixtures, made for this test, where the site's have their own
 - `test/fixtures/{nostr-parity,nip04-vectors}.json`: made again with that key by the site's `scripts/nostr_vectors.py` and `scripts/nip04_vectors.py` (nostr-sdk 0.45.2); the site's `alias-parity.json` is not copied
 
 `test/fixtures` holds the site's files that the copied tests read, `test/fake-*.js` are the site's stand-ins, and `scripts/` the site's scripts that a test runs: two Nostr relay ones, and `fork.mjs`, the local fork of Base Sepolia that `src/chain/fork.test.js` runs against.
+
+## The site's tests that are not here
+
+- `csp`, `llms`, `page`, `style`: the web page's headers, llms.txt, HTML and CSS
+- `pwa/*`: install, the service worker and web push
+- `keyring`, `keys/{autolock,backupfile,derive,docker,hd,offchain,relay,reset,twokeys,wallet,wipe}`: making, importing, unlocking, backing up and wiping keys, another alias for a job and wallet apps. What the app keeps of these the wallet does
+- `db/{progress,recover}`: see above
+- `ui/appbar`: the website telling the phone app of its bar; the section draws its own
+- `ui/historyentries`: the browser's history; Back is `src/shell/back.js`
+- `ui/removal`: a wallet is removed in the wallet
+- `ui/scan`: the section scans no code
+- `ui/theme`: the section wears the wallet's theme
+
+The site's other `src/ui` tests run under jest, in `src/parts`. The fixtures only the tests above read are not here either.
 
 ## Where the data lives
 
@@ -119,6 +137,6 @@ npm test
 `npm test` runs both kinds:
 
 - vitest, in Node, for every `src/**/*.test.js` outside `screens`, `parts` and `shell` that is not a `*.native.test.js`
-- jest, with React Native's preset and Testing Library, for the tests in `screens`, `parts` and `shell`, and every `*.native.test.js`: what must be tried with the files the phone takes (`*.native.js`)
+- jest, with React Native's preset and Testing Library, for the tests in `screens`, `parts` and `shell`, and every `*.native.test.js`, and every `*.native.test.js`: what must be tried with the files the phone takes (`*.native.js`)
 
 `npm run lint` runs eslint.
