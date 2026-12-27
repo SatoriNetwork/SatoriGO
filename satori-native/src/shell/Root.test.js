@@ -19,7 +19,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { BackHandler, NativeModules, StyleSheet, Text } from 'react-native';
 import Root from './Root.js';
 import { createStart } from './start.js';
-import { FIRST, PAGES } from './pages.js';
+import { PAGES } from './pages.js';
 import { Section, useDark, useSecret } from './frame.js';
 import { state } from '../parts/state.js';
 import { DARK, LIGHT } from '../parts/style.js';
@@ -197,7 +197,6 @@ test('a database that will not open can be set aside', async () => {
 
 test('with no account on, it says where one is turned on', async () => {
   app.start = jest.fn(() => { state.screen = 'setup'; });
-  expect(FIRST).toBeNull();
   await open();
   expect(screen.getByText(/Settings, then Satori/)).toBeTruthy();
 });

@@ -26,5 +26,5 @@ export const PAGES = [
 
 export const isListed = (page, state) => !page.listed || page.listed(state);
 
-// With no account on there is nothing to show but the way to turn one on: the screen for that, as a page's, once built.
-export const FIRST = null;
+// With no account on there is nothing to show but the way to turn one on: the screen for that, as a page's.
+export const FIRST = () => require('../screens/FirstAccount.js').default;
