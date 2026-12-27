@@ -151,3 +151,20 @@ export function Picture({ name, label }) {
     </View>
   );
 }
+
+/** Two lines of values on one scale (the track record's outcomes and what was predicted for each), a dot a value. */
+export function TwoLines({ first, second, height = 80, label, testID }) {
+  const c = useColors();
+  const all = [...first, ...second];
+  const lo = Math.min(...all);
+  const hi = Math.max(...all);
+  const dot = (v, color) => (
+    <View style={{ position: 'absolute', alignSelf: 'center', width: 4, height: 4, borderRadius: 2, backgroundColor: color,
+      bottom: hi === lo ? height / 2 - 2 : ((v - lo) / (hi - lo)) * (height - 4) }} />
+  );
+  return (
+    <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={label} style={{ height, flexDirection: 'row' }}>
+      {first.map((v, i) => <View key={i} style={{ flex: 1 }}>{dot(v, c.text)}{dot(second[i], c.accent)}</View>)}
+    </View>
+  );
+}
