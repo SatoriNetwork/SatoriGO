@@ -42,6 +42,9 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/central/login.test.js`: a vector of a key made for this test, signed by eth_account, where the site's has central's
 - `src/neuron/dailywallet.test.js`: each wallet's file is a SQLite file of its own; the case of an earlier version's wallet is gone, as a phone holds none
 - `src/neuron/{nostr,nostr-direct}.test.js`: a Nostr key made for this test; SQLite's recursive query where DuckDB has `range()`
+- `src/actions.js`: the site's actions under the same names, their forms plain objects, no page to reach into. Not here, each with its screen: Set up, Import and the word check, outside wallets, Unlock, Lock, a forgotten passphrase, Backup, scanning a code (and filling the Send form, which the screen does from `state.base.alias`), the Wallets card's add, name, order, remove and sub-wallets, another alias for a job, restoring typed keys, the web reminder (`setReminder`, `gameRemind`), Install and the page's update, the theme's choice. `pickPool` does nothing: the field is the screen's. The next step's card can be put away; there is no Install card.
+- `src/platform/{phone,phone.native}.js`: new here, what `app.js` takes from the phone.
+- `src/app.js`: the site's `src/main.js` without the page. The wallet gives the keys (each account Satori is on for has its own database; switching starts the section again), so there is no Setup, passphrase, backup or `window.satori` (`agent.js` is not copied). No wallet signer: what needs one says `NO_SIGNER`, and a send too. ArrowJS `watch` is a few lines over `reactive.js`; the browser's wake events are `platform.onWake`. Gone with the page: the address bar (`go` sets `state.tab`), the chips' glow and the hero's easing (the screens'), the web push's handoff, the invite link this page was opened with.
 
 `test/fixtures` holds the site's files that the copied tests read, and `test/fake-*.js` are the site's stand-ins.
 
