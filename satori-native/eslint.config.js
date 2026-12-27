@@ -28,7 +28,7 @@ module.exports = [
     languageOptions: { sourceType: 'commonjs', globals: globals.node },
   },
   {
-    files: ['src/**/*.test.{js,jsx}', 'test/**/*.js'],
+    files: ['src/**/*.test.{js,jsx}', 'test/**/*.{js,mjs}', 'scripts/**/*.{js,mjs}'],
     languageOptions: { globals: { ...globals.node, ...globals.jest } },
   },
 ];
