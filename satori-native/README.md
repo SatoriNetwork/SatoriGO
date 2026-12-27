@@ -132,6 +132,7 @@ A switch, the Gradle property `satoriNative`, puts this into the app. It is off 
 - `index.js` is what the APK runs; what it shows today is `src/shell/proof.js`
 - `platforms/android/app/react.gradle` and `react.settings.gradle` are the switch
 - `satorinative/SatoriReact.kt` starts React Native, once a process; a Kotlin module of our own is one line there
+- the day's run: where `daily/Daily.kt` asked the site's hidden page it starts the task `SatoriDaily` (`daily/DailyNative.kt`, `satorinative/SatoriDaily*.kt`; `src/dailytask.js` says what passes)
 - `patches/` mends React Native's Gradle plugin, which does not compile on this Gradle as published
 
 ## Testing

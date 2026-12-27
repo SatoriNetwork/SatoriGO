@@ -8,6 +8,8 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.satori.wallet.satorinative.SATORI_NATIVE
+import com.satori.wallet.satorinative.SatoriDailyEngine
 import com.satori.wallet.satoripage.SiteWeb
 
 /** The daily run's name in the phone's log. */
@@ -16,6 +18,7 @@ internal const val TAG = "Daily"
 /** This phone, for the daily run: the one [Daily] of the process. */
 object DailyPhone {
     private var daily: Daily? = null
+    private var native: DailyNative? = null
 
     @Synchronized
     fun daily(context: Context): Daily = daily ?: context.applicationContext.let { app ->
@@ -24,10 +27,23 @@ object DailyPhone {
             PhoneJob(app, main),
             PreferencesKept(app.getSharedPreferences("daily", Context.MODE_PRIVATE)),
             { after, what -> main.postDelayed(what, after) },
-            { run -> if (SiteWeb.able) DailyPage(app, run) else null },
+            { run ->
+                when {
+                    SATORI_NATIVE -> native(app).page()
+                    SiteWeb.able -> DailyPage(app, run)
+                    else -> null
+                }
+            },
             log = { Log.i(TAG, it) },
         ).also { daily = it }
     }
+
+    /** The native section's side of the run. To be asked for only where [SATORI_NATIVE]. */
+    @Synchronized
+    fun native(context: Context): DailyNative = native ?: DailyNative(
+        daily(context),
+        SatoriDailyEngine(context.applicationContext),
+    ) { Log.i(TAG, it) }.also { native = it }
 }
 
 private class PreferencesKept(private val preferences: SharedPreferences) : Kept {

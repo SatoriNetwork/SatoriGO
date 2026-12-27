@@ -17,6 +17,7 @@ import com.facebook.soloader.SoLoader
 private val OURS: Map<String, (ReactApplicationContext) -> NativeModule> = mapOf(
     SatoriProofModule.NAME to ::SatoriProofModule,
     SatoriKeysModule.NAME to ::SatoriKeysModule,
+    SatoriDailyModule.NAME to ::SatoriDailyModule,
 )
 
 /** The app's React Native: one runtime a process. To be asked for only where [SATORI_NATIVE]. */

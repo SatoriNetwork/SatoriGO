@@ -41,6 +41,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         if (SATORI_NATIVE) {
             SatoriNativeJob.set(context)
             val shown = native ?: SatoriNativeView(activity as MainActivity).also { native = it }
+            DailyPhone.native(context).shown(true)
             return@onScreen shown.show(at("top"), at("bottom"))
         }
         val made = page ?: SatoriPageView(activity, this, DailyPhone.daily(context), cover::made).also {
@@ -54,6 +55,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     fun hide(call: PluginCall) = onScreen(call) {
         tab.once { page?.hide() }
         native?.visible(false)
+        if (SATORI_NATIVE) DailyPhone.native(context).shown(false)
     }
 
     /** `{on}`: whether this build's Satori section is React Native's (the satoriNative switch). */
@@ -86,11 +88,13 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
     override fun handleOnPause() {
         page?.front(false)
         native?.front(false)
+        if (SATORI_NATIVE) DailyPhone.native(context).front(false)
     }
 
     override fun handleOnResume() {
         page?.front(true)
         native?.front(true)
+        if (SATORI_NATIVE) DailyPhone.native(context).front(true)
     }
 
     override fun handleOnDestroy() {
@@ -98,6 +102,7 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         page = null
         native?.destroy()
         native = null
+        if (SATORI_NATIVE) DailyPhone.native(context).shown(false)
     }
 
     override fun closedForRun() {
