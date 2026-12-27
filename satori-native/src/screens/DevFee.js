@@ -11,7 +11,7 @@ import { Fact, Facts } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { Heading, T } from '../parts/text.js';
 import { DevFeeTree } from './DevFeeTree.js';
-import { Form, Input, Outcome, Send, Twice } from './Forms.js';
+import { Form, Head, Input, Note, Outcome, Send, Twice, Warning } from './Forms.js';
 
 const same = (x, y) => !!x && !!y && x.toLowerCase() === y.toLowerCase();
 const nodeAt = (address) => state.devFee.tree?.nodes.find((n) => same(n.address, address));
@@ -21,8 +21,6 @@ const name = (address) => {
   const n = nodeAt(address);
   return n ? `${n.parent ? 'Splitter' : 'Top splitter'} ${shortHash(n.address)}` : shortHash(address);
 };
-const Note = ({ children, testID }) => <T testID={testID} muted small style={{ marginTop: 8 }}>{children}</T>;
-const Warning = ({ lead, children }) => <T small style={{ marginTop: 8 }}><T small bold>{lead}</T>{` ${children}`}</T>;
 
 function SlotCard({ a, address }) {
   const s = useAppState();
@@ -149,11 +147,9 @@ export default function DevFee({ a }) {
   const nodes = d.tree?.nodes ?? [];
   return (
     <View testID="devfee-tab">
-      <Card title="Dev Fee" right={<Button small testID="devfee-refresh" label="Refresh" disabled={!!s.devFeeBusy} onPress={() => a.devFeeRefresh()} />}>
+      <Head title="Dev Fee" test="devfee" busy={!!s.devFeeBusy} onRefresh={() => a.devFeeRefresh()} error={d.error} reading={d.tree ? '' : 'Reading the splitters…'}>
         <T muted small>A share of every round goes to the dev fee&apos;s splitters, set in the Satori token for good. Each slot&apos;s share in them never changes, and nothing arrives on its own: it waits in its splitter until it is claimed.</T>
-        {d.error ? <T testID="devfee-read-error" error small accessibilityRole="alert" style={{ marginTop: 8 }}>{`The chain did not answer: ${d.error}`}</T> : null}
-        {d.tree ? null : <Note>Reading the splitters…</Note>}
-      </Card>
+      </Head>
       <DevFeeTree tree={d.tree} />
       {(d.tree?.mine ?? []).map((m) => <SlotCard key={`slot:${m.node}`} a={a} address={m.node} />)}
       {nodes.filter((n) => n.parent && n.mySlotId != null).map((n) => <RedirectCard key={`redirect:${n.address}`} a={a} address={n.address} />)}

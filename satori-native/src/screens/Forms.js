@@ -1,10 +1,27 @@
-// What the pages for the wallet's own powers share (Dev Fee, Admin, the special keys, the Safe): an action's outcome, a
-// field with its button under it, and an address typed twice.
+// What the pages for the wallet's own powers share (Dev Fee, Admin, the special keys, the Safe): the first card with
+// Refresh, their notes and warnings, an action's outcome, a field with its button under it, and an address typed twice.
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Button, Field } from '../parts/kit.js';
+import { Button, Card, Field } from '../parts/kit.js';
 import { T } from '../parts/text.js';
 import { TxLink } from './TxLink.js';
+
+export const Note = ({ children, testID }) => <T testID={testID} muted small style={{ marginTop: 8 }}>{children}</T>;
+export const Warning = ({ lead, children }) => <T small style={{ marginTop: 8 }}><T small bold>{lead}</T>{` ${children}`}</T>;
+
+/**
+ * A page's first card: its name with Refresh, what it is (`children`), what a read that failed said (`error`, after
+ * `failed`), and `reading` while nothing has been read yet. `test`: the testIDs' first word.
+ */
+export function Head({ title, test, busy, onRefresh, error, failed = 'The chain did not answer', reading, children }) {
+  return (
+    <Card title={title} right={<Button small testID={`${test}-refresh`} label="Refresh" disabled={busy} onPress={onRefresh} />}>
+      {children}
+      {error ? <T testID={`${test}-read-error`} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{`${failed}: ${error}`}</T> : null}
+      {reading ? <Note>{reading}</Note> : null}
+    </Card>
+  );
+}
 
 /** What the action asked from `card` did, in that card: `d` the page's state slice, `test` the testIDs' first word. */
 export function Outcome({ d, card, test }) {

@@ -14,7 +14,7 @@ export const PAGES = [
   ['market', 'Market', () => require('../screens/Market.js').default],
   ['wallet', 'Wallet', () => require('../screens/Wallet.js').default],
   ['devfee', 'Dev Fee', () => require('../screens/DevFee.js').default, (state) => !!state.devFee.shown],
-  ['admin', 'Admin', null, (state) => !!state.admin.shown],
+  ['admin', 'Admin', () => require('../screens/Admin.js').default, (state) => !!state.admin.shown],
   ['split', 'Emission Split', null, role('split')],
   ['schedule', 'Emission Schedule', null, role('schedule')],
   ['publisher', 'Root Publisher', null, role('publisher')],
