@@ -63,8 +63,7 @@ class BlobFiles(
         if (file.isEmpty() || file.length % 2 != 0 || !file.all { it in "0123456789abcdef" }) null
         else String(ByteArray(file.length / 2) { file.substring(it * 2, it * 2 + 2).toInt(16).toByte() }, Charsets.UTF_8)
 
-    internal companion object {
-        /** What ends the name of an entry still being written. */
+    private companion object {
         const val TEMP = ".tmp"
     }
 }

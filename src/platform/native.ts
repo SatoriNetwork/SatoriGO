@@ -341,6 +341,8 @@ export const nativeSatoriPage: NativeSatoriPage | null = isAndroid
 const SatoriKeys = /* @__PURE__ */ registerPlugin<{
   list(): Promise<{ addresses: string[] }>;
   put(entry: SatoriKeysEntry): Promise<void>;
+  remove(options: { address: string }): Promise<void>;
+  removeAll(): Promise<void>;
 }>('SatoriKeys');
 
 export const nativeSatoriKeys: NativeSatoriKeys | null = isAndroid
@@ -348,5 +350,7 @@ export const nativeSatoriKeys: NativeSatoriKeys | null = isAndroid
       on: async () => (await SatoriPage.nativeSection()).on,
       list: async () => (await SatoriKeys.list()).addresses,
       put: (entry) => SatoriKeys.put(entry),
+      remove: (address) => SatoriKeys.remove({ address }),
+      removeAll: () => SatoriKeys.removeAll(),
     }
   : null;

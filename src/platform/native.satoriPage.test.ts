@@ -18,6 +18,8 @@ const plugins: Record<string, unknown> = {
   SatoriKeys: {
     list: async () => ({ addresses: ['0xab'] }),
     put: call('put'),
+    remove: call('remove'),
+    removeAll: call('removeAll'),
   },
   SatoriPage: {
     nativeSection: async () => ({ on: true }),
@@ -97,7 +99,9 @@ describe('the Satori page’s adapter', () => {
     await expect(keys.list()).resolves.toEqual(['0xab']);
     const entry = { address: '0xAb', name: 'a', alias: 'b', nostr: 'c', link: { message: 'm', signature: 's' }, created: 1 };
     await keys.put(entry);
-    expect(calls).toEqual([['put', entry]]);
+    await keys.remove('0xAb');
+    await keys.removeAll();
+    expect(calls).toEqual([['put', entry], ['remove', { address: '0xAb' }], ['removeAll']]);
 
     platform = 'ios';
     vi.resetModules();

@@ -104,7 +104,6 @@ class SatoriKeysTest {
             assertThrows(other, IllegalArgumentException::class.java) { store().read(other) }
             assertThrows(other, IllegalArgumentException::class.java) { store().remove(other) }
             assertThrows(other, IllegalArgumentException::class.java) { store().put(given(address = other)) }
-            assertThrows(other, IllegalArgumentException::class.java) { store().keep(listOf(spending, other)) }
         }
         assertEquals(before, disk())
     }
@@ -159,7 +158,6 @@ class SatoriKeysTest {
         assertThrows(IOException::class.java) { store().read(savings) }
         assertThrows(IOException::class.java) { store().accounts() }
         assertThrows(IOException::class.java) { store().list() }
-        assertThrows(IOException::class.java) { store().keep(listOf(savings)) }
     }
 
     @Test
@@ -205,48 +203,16 @@ class SatoriKeysTest {
     }
 
     @Test
-    fun keepRemovesTheOthersAndAnEmptyListRemovesNothing() {
-        store().put(given(savings))
-        store().put(given(spending))
-        store().keep(emptyList())
-        assertEquals(listOf(savings.lowercase(), spending.lowercase()), store().list())
-        store().keep(listOf(savings))
-        assertEquals(listOf(savings.lowercase()), store().list())
-    }
-
-    @Test
-    fun noFileOfAnAccountThatIsGoneIsLeftACutWriteIncluded() {
+    fun turningOffLeavesNoFileOfTheAccountACutWriteIncluded() {
         fun entry(address: String) = address.lowercase().toByteArray().joinToString("") { "%02x".format(it) }
-        fun files() = folder.list()!!.toSet()
         // What a write cut before its rename leaves: the sealed entry under its temporary name, beside the old one or alone.
-        fun cutBesideAnEntry(address: String) {
-            store().put(given(address))
-            File(folder, entry(address)).copyTo(File(folder, entry(address) + ".tmp"))
-        }
-        fun cutAlone(address: String) {
-            store().put(given(address))
-            assertEquals(true, File(folder, entry(address)).renameTo(File(folder, entry(address) + ".tmp")))
-        }
-        val third = "0x" + "eF".repeat(20)
-        val fourth = "0x" + "12".repeat(20)
-
-        cutBesideAnEntry(savings)
-        cutAlone(spending)
+        store().put(given(savings))
+        File(folder, entry(savings)).copyTo(File(folder, entry(savings) + ".tmp"))
+        store().put(given(spending))
+        assertEquals(true, File(folder, entry(spending)).renameTo(File(folder, entry(spending) + ".tmp")))
         store().remove(savings)
         store().remove(spending)
-        assertEquals(emptySet<String>(), files())
-
-        store().put(given(third))
-        cutBesideAnEntry(savings)
-        cutAlone(spending)
-        cutBesideAnEntry(fourth)
-        val before = files()
-        store().keep(emptyList())
-        assertEquals(before, files())
-        store().keep(listOf(third, fourth))
-        assertEquals(setOf(entry(third), entry(fourth)), files() - (entry(fourth) + ".tmp"))
-        assertNotNull(store().read(third))
-        assertNotNull(store().read(fourth))
+        assertEquals(emptySet<String>(), folder.list()!!.toSet())
     }
 
     @Test
@@ -269,7 +235,7 @@ class SatoriKeysTest {
         fun marked(type: Class<*>, mark: Class<out Annotation>) =
             type.declaredMethods.filter { it.isAnnotationPresent(mark) }.map { it.name }.toSet()
         assertEquals(setOf("accounts", "read"), marked(SatoriKeysModule::class.java, ReactMethod::class.java))
-        assertEquals(setOf("put", "remove", "keep", "list", "removeAll"), marked(SatoriKeysPlugin::class.java, PluginMethod::class.java))
+        assertEquals(setOf("put", "remove", "list", "removeAll"), marked(SatoriKeysPlugin::class.java, PluginMethod::class.java))
     }
 
     @Test
@@ -301,7 +267,7 @@ class SatoriKeysTest {
     }
 
     @Test
-    fun theWalletPutsListsKeepsAndRemovesThroughThePlugin() {
+    fun theWalletPutsListsAndRemovesThroughThePlugin() {
         val plugin = SatoriKeysPlugin().apply { open = { store() } }
         fun call(data: JSONObject = JSONObject(), method: SatoriKeysPlugin.(PluginCall) -> Unit) =
             Call(data).also { plugin.method(it) }
@@ -309,15 +275,11 @@ class SatoriKeysTest {
             val list = call { list(it) }.answer!!.getJSONArray("addresses")
             return (0 until list.length()).map(list::getString)
         }
-        fun addresses(vararg some: String) = JSONObject().put("addresses", JSONArray(some.toList()))
 
         assertNotNull(call(given()) { put(it) }.answer)
         assertNotNull(call(given(spending)) { put(it) }.answer)
         assertEquals(listOf(savings.lowercase(), spending.lowercase()), listed())
-        assertNotNull(call(addresses()) { keep(it) }.answer)
-        assertEquals(2, listed().size)
-        assertNotNull(call { keep(it) }.refused)
-        assertNotNull(call(addresses(savings)) { keep(it) }.answer)
+        assertNotNull(call(JSONObject().put("address", spending)) { remove(it) }.answer)
         assertEquals(listOf(savings.lowercase()), listed())
         assertNotNull(call(JSONObject().put("address", "liveWallets")) { remove(it) }.refused)
         assertNotNull(call { remove(it) }.refused)
@@ -327,5 +289,18 @@ class SatoriKeysTest {
         call(given()) { put(it) }
         assertNotNull(call { removeAll(it) }.answer)
         assertEquals(emptyList<String>(), listed())
+    }
+
+    @Test
+    fun aRefusalForALostKeySaysToTurnEveryAccountOffThenOn() {
+        val plugin = SatoriKeysPlugin().apply { open = { store() } }
+        fun put(address: String = savings) = Call(given(address)).also { plugin.put(it) }.refused
+        assertNull(put())
+        phone.keys.clear()
+        val lost = "Your phone lost the lock on Satori's keys. In Settings, turn Satori off for every account, then turn it on again."
+        assertEquals(lost, put())
+        assertEquals(lost, put(spending))
+        // Any other failure keeps its own words.
+        assertEquals("Your phone could not save this. Satori was not turned on. Try again.", put("liveWallets"))
     }
 }

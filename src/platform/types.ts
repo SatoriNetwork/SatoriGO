@@ -256,6 +256,10 @@ export interface NativeSatoriKeys {
   list(): Promise<string[]>;
   /** The account's entry, in place of any it had. A refusal's message says why, for the person. */
   put(entry: SatoriKeysEntry): Promise<void>;
+  /** Off for the account: its entry goes. */
+  remove(address: string): Promise<void>;
+  /** Every entry goes: the app's reset. */
+  removeAll(): Promise<void>;
 }
 
 /** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down),

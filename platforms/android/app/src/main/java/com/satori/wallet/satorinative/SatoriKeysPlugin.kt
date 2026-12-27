@@ -6,6 +6,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.satori.wallet.KeyNotThere
 
 /**
  * The wallet's side of the Satori keys ([SatoriKeysStore]): it writes and removes them, and is never given one back.
@@ -29,13 +30,6 @@ class SatoriKeysPlugin : Plugin() {
         JSObject()
     }
 
-    /** Takes {addresses}: every account of the wallet's. */
-    @PluginMethod
-    fun keep(call: PluginCall) = attempt(call, "Your phone could not remove the Satori keys of a removed account.") {
-        store.keep(requireNotNull(call.getArray("addresses")) { "no addresses" }.toList<Any?>())
-        JSObject()
-    }
-
     /** Answers {addresses}: the accounts Satori is on for, in lower case. */
     @PluginMethod
     fun list(call: PluginCall) = attempt(call, "Your phone could not read which accounts have Satori on. Try again.") {
@@ -52,9 +46,17 @@ class SatoriKeysPlugin : Plugin() {
     private fun attempt(call: PluginCall, said: String, work: () -> JSObject) {
         val answer = try {
             work()
+        } catch (e: KeyNotThere) {
+            // Only a put seals. No key is made while an entry is there, so turning every account off comes first.
+            return call.reject(KEY_LOST, e)
         } catch (e: Exception) {
             return call.reject(said, e)
         }
         call.resolve(answer)
+    }
+
+    private companion object {
+        const val KEY_LOST = "Your phone lost the lock on Satori's keys. " +
+            "In Settings, turn Satori off for every account, then turn it on again."
     }
 }

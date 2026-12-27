@@ -22,6 +22,7 @@ import {
 import type { RestoreKey } from '../services/chain/restoreKey';
 import { buildFeeEstimate } from '../services/chain/feePolicy';
 import { forgetLeftPasswords, forgetSavedPasswords, passwordSlot, setBiometricUnlockEnabled } from '../services/biometricUnlock';
+import { forgetLeftSatoriKeys, forgetSatoriKeys } from '../services/satoriKeys/leftKeys';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
 import { inApp } from '../platform/shell';
 import { NotABackupFileError } from '../services/chain/backup';
@@ -3980,6 +3981,8 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       const wallets = await svc.listWallets();
       // A wallet an unlock moved to the app password, or one left from before, has no saved password of its own.
       void forgetLeftPasswords(wallets);
+      // Nor do an account's Satori keys outlive it: a restore or a move leaves by here.
+      void forgetLeftSatoriKeys(wallets);
       const active = wallets.find((w) => w.id === svc.activeWalletId());
       set((s) => ({
         wallets,
@@ -4826,6 +4829,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
     const wallets = await svc.listWallets();
     await forgetLeftPasswords(wallets, !!doomed && listed.length === 1);
+    await forgetLeftSatoriKeys(wallets, !!doomed && listed.length === 1);
 
     // Reclaim the removed wallet's transaction caches. These are by far the
     // biggest values the extension writes (thousands of classified txs per
@@ -8249,6 +8253,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // cache row for a wallet id that no longer exists.
     await get().closeMoneroHost();
     await setBiometricUnlockEnabled(false).catch(() => undefined);
+    await forgetSatoriKeys();
     try {
       await svc.reset();
     } catch {

@@ -8,6 +8,9 @@ import java.security.KeyStore
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
+/** No key under [alias] in the key store, and none may be made. */
+class KeyNotThere(alias: String) : GeneralSecurityException("the key $alias is not in the key store")
+
 /**
  * AES keys made once inside the Android Keystore: the app never holds their bytes, and they cannot
  * be read off the phone. Each works with the phone locked. [vault] is the vault's; its alias is this app's own, not the one Magic's secure storage
@@ -47,7 +50,7 @@ object KeystoreKey {
     @Synchronized
     private fun get(alias: String, keystore: () -> KeyStore, make: (String) -> SecretKey, mayMake: () -> Boolean): SecretKey =
         keystore().getKey(alias, null) as? SecretKey
-            ?: if (mayMake()) make(alias) else throw GeneralSecurityException("the key $alias is not in the key store")
+            ?: if (mayMake()) make(alias) else throw KeyNotThere(alias)
 
     private fun generate(alias: String): SecretKey {
         val spec = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
