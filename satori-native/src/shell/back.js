@@ -34,12 +34,12 @@ export function createTrail() {
   };
 }
 
-// What Back does: the first of these that applies. `open` closes what the page has open, the latest last; `trail` the
-// pages been to; `state` is where the person is (parts/state.js) and `a` the app's actions. False: none applies, and the
-// press is the wallet's, which leaves the section.
+// What Back does: the first of these that applies, what is on top first. `open` closes what the page has open, the
+// latest last; `trail` the pages been to; `state` is where the person is (parts/state.js) and `a` the app's actions.
+// False: none applies, and the press is the wallet's, which leaves the section.
 export function goBack(open, trail, state, a) {
-  if (open.length) open[open.length - 1]();
-  else if (state.menuOpen) state.menuOpen = false;
+  if (state.menuOpen) state.menuOpen = false;
+  else if (open.length) open[open.length - 1]();
   else if (state.tab === 'streams' && state.streamOpen) a.openStream('');
   else {
     const to = trail.back(state);

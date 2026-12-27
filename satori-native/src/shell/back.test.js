@@ -97,13 +97,14 @@ test('a page no longer listed for this person is passed over', () => {
   expect(s.place()).toBe('home');
 });
 
-test('the menu closes first, and what a page has open before that, the latest first', () => {
+test('the menu is on top: it closes first, then what a page has open, the latest first', () => {
   const s = section();
   s.a.go('models');
   s.state.menuOpen = true;
   const closed = [];
-  expect(s.back([() => closed.push('list'), () => closed.push('question')])).toBe(true);
-  expect([closed, s.state.menuOpen]).toEqual([['question'], true]);
-  s.back();
-  expect([s.state.menuOpen, s.place()]).toEqual([false, 'models']);
+  const open = [() => closed.push('list'), () => closed.push('question')];
+  expect(s.back(open)).toBe(true);
+  expect([s.state.menuOpen, closed]).toEqual([false, []]);
+  expect(s.back(open)).toBe(true);
+  expect([closed, s.place()]).toEqual([['question'], 'models']);
 });

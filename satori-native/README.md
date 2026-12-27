@@ -51,7 +51,7 @@ A page gets the prop `a`, the app's actions: `a.go('models')` opens a page, `a.g
 - `useDark()`: whether the section is dark
 - `useSecret(shown)`: say while a secret is on the page, so that screenshots are blocked
 
-Back closes what the page has open, then the menu, then an open stream; then it returns along the pages been to, as the site's history does, a model being a page of its own. At the first page it is the wallet's.
+Back closes the menu, then what the page has open, then an open stream; then it returns along the pages been to, as the site's history does, a model being a page of its own. At the first page it is the wallet's.
 
 In a test a page renders alone, with a stand-in for `a`.
 
