@@ -12,7 +12,7 @@ export const PAGES = [
   ['streams', 'Streams', () => require('../screens/Streams.js').default],
   ['models', 'Models', null],
   ['market', 'Market', () => require('../screens/Market.js').default],
-  ['wallet', 'Wallet', null],
+  ['wallet', 'Wallet', () => require('../screens/Wallet.js').default],
   ['devfee', 'Dev Fee', null, (state) => !!state.devFee.shown],
   ['admin', 'Admin', null, (state) => !!state.admin.shown],
   ['split', 'Emission Split', null, role('split')],
