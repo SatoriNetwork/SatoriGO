@@ -7,7 +7,10 @@ import { createApp, NO_SIGNER } from './app.js';
 import { openNodeDb } from './db/driver-node.js';
 import { openDb } from './db/index.js';
 import { evmAddress, publicKey } from './keys/keys.js';
+import { nostrPubkey, signEvent } from './nostr/event.js';
+import { observationEvent, relayUuid } from './nostr/satori.js';
 import { state } from './parts/state.js';
+import { FIRST_FILE } from './wallets.js';
 
 const hex = (byte) => byte.repeat(32);
 const address = (byte) => evmAddress(publicKey(Uint8Array.from(Buffer.from(hex(byte), 'hex'))));
@@ -242,12 +245,15 @@ describe('what a person does', () => {
 
 /**
  * The Satori Service and a relay, stood in for, for a run that goes through: one stream, predictions taken. `hold(n)`:
- * the n-th poll waits until released, → { asked, release }. `sockets`: the relay connections made.
+ * the n-th poll waits until released, → { asked, release }. `sockets`: the relay connections made. The relay holds
+ * `stored`, answers a REQ with what it asks of them `slow` ms later, and keeps what is `published`.
  */
 function service() {
   const sockets = [];
   const registered = [];
+  const submitted = [];
   const holds = new Map();
+  const relay = { stored: [], published: [], slow: 0 };
   let polls = 0;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal('fetch', vi.fn(async (url, { body } = {}) => {
@@ -264,10 +270,13 @@ function service() {
     }
     if (path === '/api/v1/predictions/batch') {
       const n = JSON.parse(body).predictions?.length ?? 1;
+      submitted.push(n);
       return json({ total_submitted: n, successful: n });
     }
     return json({ detail: 'Not Found' }, 404);
   }));
+  const asks = (f, e) => f.kinds?.includes(e.kind) && (!f.authors || f.authors.includes(e.pubkey))
+    && (!f['#d'] || f['#d'].includes(e.tags.find((t) => t[0] === 'd')?.[1])) && !f['#p'];
   vi.stubGlobal('WebSocket', class {
     constructor() {
       this.readyState = 0;
@@ -279,9 +288,18 @@ function service() {
       });
     }
     send(text) {
-      const [type, a] = JSON.parse(text);
-      const answer = type === 'EVENT' ? ['OK', a.id, true, ''] : type === 'REQ' ? ['EOSE', a] : null;
-      if (answer) queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(answer) }));
+      const [type, a, ...filters] = JSON.parse(text);
+      const say = (m) => { if (this.readyState === 1) this.onmessage?.({ data: JSON.stringify(m) }); };
+      if (type === 'EVENT') {
+        relay.published.push(a);
+        queueMicrotask(() => say(['OK', a.id, true, '']));
+      }
+      if (type === 'REQ') {
+        setTimeout(() => {
+          for (const e of relay.stored) if (filters.some((f) => asks(f, e))) say(['EVENT', a, e]);
+          say(['EOSE', a]);
+        }, relay.slow);
+      }
     }
     close() {
       this.readyState = 3;
@@ -299,7 +317,53 @@ function service() {
   };
   relays = ['wss://relay.test'];
   app = make();
-  return { sockets, registered, hold };
+  return { sockets, registered, submitted, relay, hold, open: () => sockets.filter((x) => x.readyState !== 3) };
+}
+
+/** The intervals and the long timers that are set and not ended. */
+function timers() {
+  const left = new Set();
+  const { setInterval: every, clearInterval: end, setTimeout: once, clearTimeout: drop } = globalThis;
+  const kept = (t) => {
+    left.add(t);
+    return t;
+  };
+  vi.stubGlobal('setInterval', (fn, ms) => kept(every(fn, ms)));
+  vi.stubGlobal('setTimeout', (fn, ms, ...args) => {
+    if (!(ms >= 30_000)) return once(fn, ms, ...args);
+    return kept(once(fn, ms, ...args));
+  });
+  vi.stubGlobal('clearInterval', (t) => {
+    left.delete(t);
+    end(t);
+  });
+  vi.stubGlobal('clearTimeout', (t) => {
+    left.delete(t);
+    drop(t);
+  });
+  return left;
+}
+
+/** The account at ONE follows `weather`, of another's, and the relay holds its latest observation. → { uuid, predicted } */
+async function follows(relay) {
+  const secret = hex('55');
+  const provider = nostrPubkey(secret);
+  const uuid = relayUuid(provider, 'weather');
+  const at = Math.floor(Date.now() / 1000) - 60;
+  list = { v: 1, active: 1, wallets: [{ id: 1, file: FIRST_FILE, address: ONE }] };
+  const db = await databases.open(`opfs://${FIRST_FILE}`);
+  await db.subscribeRelay({ uuid, stream_name: 'weather', provider_pubkey: provider, name: 'weather', cadence_seconds: 3600, now: at, predict: true });
+  await db.close();
+  relay.stored.push(signEvent(observationEvent({ stream: 'weather', value: '21', seq: 1, timestamp: at }), secret));
+  const predicted = async () => {
+    const own = await databases.open(`opfs://${FIRST_FILE}`);
+    try {
+      return await own.relayPredictions(uuid);
+    } finally {
+      await own.close();
+    }
+  };
+  return { uuid, predicted };
 }
 
 describe('the day\'s run', () => {
@@ -321,37 +385,113 @@ describe('the day\'s run', () => {
     expect(stored).not.toHaveProperty('alias'); // the keys stay in the wallet's vault
   }, 30_000);
 
-  it('starts no section for it, and leaves nothing open or running', async () => {
-    const { sockets } = service();
-    const intervals = new Set();
-    const { setInterval: every, clearInterval: end } = globalThis;
-    vi.stubGlobal('setInterval', (fn, ms) => {
-      const t = every(fn, ms);
-      intervals.add(t);
-      return t;
-    });
-    vi.stubGlobal('clearInterval', (t) => {
-      intervals.delete(t);
-      end(t);
-    });
+  it('predicts the latest of a stream the account in use follows, and stops all it started', async () => {
+    const left = timers();
+    const { relay, open } = service();
+    on = [ONE];
+    const stream = await follows(relay);
+    relay.slow = 1500; // the relay answers after the run's own work is over
     platform.onWake = vi.fn(() => () => {});
-    const r = await run();
-    expect(told(r)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
-    expect(sockets.length).toBeGreaterThan(0);
-    expect(sockets.filter((s) => s.readyState !== 3)).toEqual([]);
+    await run();
+    expect(await stream.predicted()).toHaveLength(1);
+    expect(relay.published.filter((e) => e.kind === 34601 && e.tags[0][1] === 'weather_pred')).toHaveLength(1);
+    expect(open()).toEqual([]);
     expect(held).toEqual([]);
-    expect([...intervals]).toEqual([]);
-    expect(platform.onWake).not.toHaveBeenCalled();
-    expect(state.screen).toBe('loading');
+    expect([...left]).toEqual([]);
+    expect(platform.onWake).not.toHaveBeenCalled(); // no screen's parts
+    expect(state).toMatchObject({ screen: 'loading', cached: null }); // a screen opening next takes nothing for running
   }, 30_000);
 
-  it('with the section open, runs its account by what is running: no file opened twice', async () => {
-    const { registered } = service();
+  it('predicts it when nothing else is due, and again only once there is a new one', async () => {
+    const { relay, open } = service();
+    on = [ONE];
+    const stream = await follows(relay);
+    kv.set('daily', { on: true, minute: 0, day: '2999-01-01' });
+    relay.slow = 500;
+    expect((await run()).ran).toBe(false);
+    expect(await stream.predicted()).toHaveLength(1);
+    await run();
+    expect(await stream.predicted()).toHaveLength(1);
+    expect(open()).toEqual([]);
+    expect(held).toEqual([]);
+  }, 30_000);
+
+  it('leaves a section a screen had open running', async () => {
+    const left = timers();
+    const { registered, open } = service();
     await app.start();
     const r = await run();
     expect(told(r)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
-    expect(twice).toEqual([]);
     expect(registered).toHaveLength(2); // the account in use registered once, by the section
+    expect(state.screen).toBe('home');
+    expect(held).toHaveLength(1);
+    expect(open().length).toBeGreaterThan(0);
+    expect(left.size).toBeGreaterThan(0);
+    await app.actions.setServicePaused(true);
+    expect(state.central.paused).toBe(true);
+    expect(twice).toEqual([]);
+  }, 30_000);
+
+  /** What a screen needs of the section: up, on the account in use, its own parts there and its actions working. */
+  const works = async (open) => {
+    expect(state).toMatchObject({ screen: 'home', wallet: TWO });
+    expect(held).toHaveLength(1);
+    expect(twice).toEqual([]);
+    expect(platform.onWake).toHaveBeenCalledTimes(1);
+    await until(() => expect(open().length).toBeGreaterThan(0));
+    await until(() => expect(state.health).toBeTruthy());
+    await app.actions.setServicePaused(true);
+    expect(state.central.paused).toBe(true);
+  };
+
+  it('keeps the section of a screen that opens while it runs', async () => {
+    const { hold, open } = service();
+    platform.onWake = vi.fn(() => () => {});
+    state.health = null;
+    const first = hold(1);
+    const ran = run();
+    await first.asked();
+    const opening = app.start();
+    first.release();
+    await opening;
+    expect(told(await ran)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
+    await works(open);
+  }, 30_000);
+
+  it('gives a screen that opens while it is stopping a section that works', async () => {
+    const { open } = service();
+    platform.onWake = vi.fn(() => () => {});
+    state.health = null;
+    on = [TWO];
+    let stopping = false;
+    let release;
+    const slow = new Promise((r) => { release = r; });
+    const plain = databases.open;
+    databases.open = async (path, o) => {
+      const db = await plain(path, o);
+      if (!o?.onStep || stopping) return db;
+      return { ...db, close: async () => { // the section's own database: its close is the stop's last step
+        stopping = true;
+        await slow;
+        await db.close();
+      } };
+    };
+    const ran = run();
+    await until(() => expect(stopping).toBe(true));
+    const opening = app.start();
+    release();
+    await ran;
+    await opening;
+    await works(open);
+  }, 30_000);
+
+  it('gives a screen that opens after it a section that works', async () => {
+    const { open } = service();
+    platform.onWake = vi.fn(() => () => {});
+    await run();
+    state.health = null;
+    await app.start();
+    await works(open);
   }, 30_000);
 
   it('is one run however many ask for it, the section among them', async () => {
@@ -367,55 +507,17 @@ describe('the day\'s run', () => {
     expect(registered).toHaveLength(2);
   }, 30_000);
 
-  it('gives the section opening its account\'s file from a run that holds it, and tries that account again', async () => {
-    const { hold } = service();
-    on = [ONE];
-    const first = hold(1);
-    const ran = run();
-    await first.asked();
-    await app.start();
-    expect(state.screen).toBe('home');
-    expect(twice).toEqual([]);
-    first.release();
-    const r = await ran;
-    expect(r.wallets).toEqual([expect.objectContaining({ address: ONE, why: 'the wallet is being switched to or removed' })]);
-    expect(r.wallets[0]).not.toHaveProperty('done');
-    expect((await app.dailyStatus()).next).toBeGreaterThan(Date.now() / 1000 + 60);
-  }, 30_000);
-
-  it('runs an account the section opened meanwhile by its running parts, once they are up', async () => {
-    const { hold } = service();
-    const first = hold(1); // the run is at ONE; TWO, the newest, is the one the section opens
-    const ran = run();
-    await first.asked();
-    const open = databases.open; // the section's own open is slow: the run reaches TWO while it is still opening
-    let opened;
-    const slow = new Promise((r) => { opened = r; });
-    databases.open = async (path, o) => {
-      if (o?.onStep) await slow;
-      return open(path, o);
-    };
-    const opening = app.start();
-    first.release();
-    await until(() => expect(Object.values(kv.get('daily').run.wallets).some((w) => w.done)).toBe(true));
-    await new Promise((r) => setTimeout(r, 100));
-    opened();
-    const r = await ran;
-    await opening;
-    expect(told(r)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
-    expect(twice).toEqual([]);
-  }, 30_000);
-
   it('goes on after the app was killed part way, what was sent not made again', async () => {
-    const { registered, hold } = service();
-    const second = hold(2); // never released: the process ends here
+    const { submitted, hold } = service();
+    const second = hold(2); // never answered: the process ends here
     void run();
     await second.asked();
-    expect(registered).toHaveLength(2);
+    await until(() => expect(submitted).toHaveLength(1));
+    held = [];
     app = make(); // a new process on the same files
     const r = await run();
     expect(told(r)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
-    expect(registered).toHaveLength(3); // TWO alone predicts again: ONE's part is answered
+    expect(submitted).toHaveLength(2);
   }, 30_000);
 
   it('offline, answers that both are left, to try again in two minutes, with nothing open', async () => {

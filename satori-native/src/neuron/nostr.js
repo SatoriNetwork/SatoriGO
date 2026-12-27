@@ -943,6 +943,22 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     reconcile,
     nextOpen,
     /**
+     * For a neuron about to be stopped (the phone's daily job): what the relays hold now of what start() follows (and of
+     * what buyers sent us) asked once more, until EOSE, taken in and sent. The follow REQ has no end to wait for; an
+     * event it brought too is taken once.
+     */
+    async takeLatest() {
+      if (![...relays.values()].some((e) => !e.peer)) return;
+      const from = await readable().catch(() => []); // none open: nothing to take
+      const ask = async (list) => (await Promise.all(from.map((e) => e.relay.fetch(list)))).flat();
+      const take = (events) => Promise.all(events.map((ev) => { const at = now(); return work(() => intake(ev, at)); }));
+      await take(await ask([{ kinds: [KIND.SUBSCRIPTION, KIND.PAYMENT], '#p': [key.pubkey] }]));
+      await Promise.all([...sending]); // a buyer's payment first: a prediction goes to those paid up
+      const list = await filters();
+      for (let i = 0; i < list.length; i += MAX_FILTERS) await take(await ask(list.slice(i, i + MAX_FILTERS)));
+      await idle();
+    },
+    /**
      * The catch-up pass (the device slept, so timers fired late or not at all): each relay whose reconnect is due
      * connects now, and the hourly pass runs once an hour has gone by since the last. → a promise when it did
      * something, else null (also before start()).

@@ -6,10 +6,10 @@
 //   app()                          // the phone's, one a JavaScript runtime: { actions, start(), runDaily() }
 //   const section = createApp({ db, keys, platform, store? })   // on whatever is given (the tests')
 //   await section.start()          // the section opens
-//   await section.runDaily()       // the day's job: → { ran, why, … }; a section not started stays so
+//   await section.runDaily()       // the day's job: → { ran, why, … }; what it starts, it stops
 //   await section.dailyStatus()    // → { next (unix s, or null), … } as neuron/daily.js's status()
 //   section.actions                // what the screens call as `a.…`
-//   section.stop()                 // everything this one runs, ended
+//   await section.stop()           // everything this one runs, ended
 //
 //   db:       { open(path, { onStep }) → the database (db/index.js), made where there is none }
 //   keys:     { accounts() → [{ address, name }] Satori is on for, newest first; read(address) → its entry or null;
@@ -182,25 +182,19 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     await into.save(keys.record(entry));
     return true;
   }
-  /** The keys record being made for an account never opened: its file is open meanwhile. */
-  let settingUp = null;
   /** An account never opened here has no keys record yet: made before its first day's run. */
-  function setUpClosed(w) {
+  async function setUpClosed(w) {
     if (pathOf(w) === dbPath) return;
-    const made = (async () => {
-      const own = await databases.open(pathOf(w), {});
-      try {
-        await adopt(createSession({ db: own, restKey: keys.restKey }), w.address);
-      } finally {
-        await own.close();
-      }
-    })();
-    settingUp = made.catch(() => {}); // its error is the run's
-    return made;
+    const own = await databases.open(pathOf(w), {});
+    try {
+      await adopt(createSession({ db: own, restKey: keys.restKey }), w.address);
+    } finally {
+      await own.close();
+    }
   }
 
   // ── the daily run (neuron/daily.js) ──
-  /** The accounts not open in a section, each opened for its run alone (neuron/dailywallet.js): all, with none. */
+  /** The accounts not in use, each opened for its run alone (neuron/dailywallet.js). */
   const closedWallets = createClosedWallets({ has: async () => true, open: (p) => databases.open(p, {}), restKey: keys.restKey,
     version: VERSION, defaults: DEFAULTS, ws: false });
   const inPage = walletRunner({ closed: closedWallets, page: () => ({ path: dbPath, screen: state.screen, db, poller, pollNow, base }) });
@@ -213,8 +207,6 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     },
     runWallet: async (w, step, since) => {
       await setUpClosed(w);
-      await starting; // a section opening meanwhile: its account runs by its running parts, once they are up
-      await begun;
       return inPage(w, step, since);
     },
   });
@@ -230,15 +222,42 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   function predicted() {
     if (runsDaily()) daily.predicted().catch((err) => console.warn('[satori] daily run: saving its time', err));
   }
+  let job = null; // the day's job under way
   /**
-   * The day's job: what is due, run. It starts no section: with none open each account is run from its own file, and
-   * nothing is left running or open for a run nobody is watching.
+   * The day's job, as the website's hidden page did it: the account in use's neuron up, what is due run, and the latest
+   * of each stream that account follows or bought predicted. Then all of it is stopped, unless a screen asked for the
+   * section, before, during or meanwhile: what a screen holds is never stopped here.
    */
-  async function runDaily() {
-    if (starting) await start(); // a section that was opened (one that failed is started again)
-    const r = await daily.run();
-    await Promise.all(sends); // the account in use's, whether this call made the run or the start did
-    return r;
+  function runDaily() {
+    return (job ??= dayJob().finally(() => { job = null; }));
+  }
+  async function dayJob() {
+    try {
+      await open();
+      await begun;
+      const r = await daily.run();
+      await Promise.all(sends); // the account in use's, whether this call made the run or the start did
+      await settle().catch((err) => console.warn('[satori] daily run: what the account follows', err));
+      return r;
+    } finally {
+      if (!screened) await end();
+    }
+  }
+  /**
+   * What the neuron would still do, done while it is up, so that a stop cuts nothing off: what its start began, a poll
+   * or a check whose time has come, and the latest of the followed and bought streams (the relays send them to a follow,
+   * which has no end to wait for), with all that sends.
+   */
+  async function settle() {
+    if (state.screen !== 'home') return;
+    await following; // or a stop would be followed by its relays opening
+    await filling;
+    await poller.catchUp()?.catch(() => {});
+    await poller.idle();
+    await base.catchUp()?.catch(() => {});
+    await base.idle();
+    await nostr.takeLatest();
+    await Promise.all(sends);
   }
 
   // ── what is read ──
@@ -410,6 +429,8 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     publishMine(contractCalls(games, at));
   }
 
+  let following = null; // the relays' start under way
+  let filling = null; // central's history under way, at the start
   async function startNeuron() {
     const { alias, walletPublic } = session;
     state.alias = alias.evmAddress;
@@ -477,12 +498,13 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
         signIn?.end();
         runDue();
       });
-    backfill().then(refresh).catch((err) => console.error('[satori] history', err));
-    nostr.start().catch((err) => console.error('[satori] nostr start', err));
+    filling = backfill().then(refresh).catch((err) => console.error('[satori] history', err));
+    following = nostr.start().catch((err) => console.error('[satori] nostr start', err));
     base.start();
     if (state.modelOpen) loadModel(state.modelOpen);
-    retrain.resume().catch((err) => console.error('[satori] retrain resume', err));
+    if (screened) resumeRetrains();
   }
+  const resumeRetrains = () => retrain?.resume().catch((err) => console.error('[satori] retrain resume', err));
 
   /**
    * The heartbeat and every wake: an account turned on or off in the wallet is seen; then the session's heartbeat (a
@@ -950,14 +972,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
    */
   async function openWallet() {
     try {
-      // the day's run may have this account's file open, with no section: let go of, as before a switch
-      const free = await closedWallets.letGo(activeOf(wallets).file);
-      try {
-        await settingUp;
-        db = await databases.open(dbPath, { onStep: (e) => { state.engine = e; } });
-      } finally {
-        free();
-      }
+      db = await databases.open(dbPath, { onStep: (e) => { state.engine = e; } });
       state.engine = { step: 'ready' };
       state.recovered = db.recovered;
       if (!(await adopt(session, activeOf(wallets).address))) return void Object.assign(state, { screen: 'setup', cached: null });
@@ -994,13 +1009,21 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     await openWallet();
   }
 
+  /**
+   * What only a screen needs, which a section the day's job started goes without: the heartbeat and the wakes, what
+   * follows the state (Home's figures, the pages' reads, the training pass) and the Retrains asked for.
+   */
+  function forScreen() {
+    watchState();
+    heartbeat ??= setInterval(() => void ticked('tick'), 30_000);
+    unwake ??= platform.onWake(() => void ticked('visible'));
+  }
+
   async function boot() {
     Object.assign(state, { version: VERSION, phone: true, fatal: '' });
     if (state.tab === 'home' && readPref(GAME_KEY, ['in', 'out'], 'out') === 'in') state.tab = 'game';
-    watchState();
+    if (screened) forScreen();
     readDaily();
-    heartbeat ??= setInterval(() => void ticked('tick'), 30_000);
-    unwake ??= platform.onWake(() => void ticked('visible'));
     await openAccounts();
     if (state.screen !== 'home') runDue(); // not running: the other accounts' run all the same
   }
@@ -1016,26 +1039,51 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     await Promise.all(sends);
     await db?.close();
     db = base = nostr = poller = activity = trainer = retrain = central = reward = pool = null;
-    begun = null;
+    begun = following = filling = null;
     session.forget();
   }
 
   let starting = null;
-  /** Once; again only after a start that failed. */
-  function start() {
+  let stopping = null;
+  let screened = false; // a screen asked for the section: it stays until stop()
+  /** The section up: once, again after a start that failed, and after a stop under way. */
+  function open() {
+    if (stopping) return stopping.then(open);
     if (!starting) starting = boot();
     else if (state.screen === 'fatal') starting = starting.then(halt).then(boot);
     return starting;
   }
+  /** A screen opens the section. One the day's job started is the screen's from here. */
+  function start() {
+    if (!screened) {
+      screened = true;
+      if (starting && !stopping) {
+        forScreen();
+        look();
+        resumeRetrains();
+      }
+    }
+    return open();
+  }
 
-  async function stop() {
-    clearInterval(heartbeat);
-    unwake?.();
-    unwatch?.();
-    heartbeat = unwake = unwatch = null;
-    await starting;
-    await halt();
-    starting = null;
+  /** All that runs ended, and the state no longer says it is up: the next open() is a first one. */
+  function end() {
+    stopping ??= (async () => {
+      clearInterval(heartbeat);
+      unwake?.();
+      unwatch?.();
+      heartbeat = unwake = unwatch = null;
+      await starting;
+      await halt();
+      for (const w of watchers) w.last = null;
+      Object.assign(state, { screen: 'loading', cached: null, tab: 'home' });
+      starting = null;
+    })().finally(() => { stopping = null; });
+    return stopping;
+  }
+  function stop() {
+    screened = false;
+    return end();
   }
 
   return { actions, start, runDaily, dailyStatus: daily.status, stop };

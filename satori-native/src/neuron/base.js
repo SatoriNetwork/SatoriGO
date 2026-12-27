@@ -831,6 +831,8 @@ export function createBase({ db, alias, walletAddress, wallet, central, defaultR
     predict: schedule.run,
     /** The check now when its time has passed and none runs (the device slept); else null. */
     catchUp: schedule.catchUp,
+    /** Resolves when the check in progress (if any) is done; starts none. */
+    idle: schedule.idle,
 
     /**
      * An invite link's referrer, held until Stake registers it (docs/design/base.md#referral-invite-links): the newest
