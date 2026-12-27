@@ -232,10 +232,24 @@ function useGlow(reduced) {
   const [live, setLive] = useState({});
   const still = useRef(reduced);
   useEffect(() => void (still.current = reduced), [reduced]);
-  useEffect(() => subscribe(createGlow({
-    reduced: () => still.current,
-    apply: (channel, on) => setLive((was) => ({ ...was, [CHIP_OF[channel]]: on })),
-  })), []);
+  useEffect(() => {
+    const timers = new Set(); // the glow's, ended with the page
+    const off = subscribe(createGlow({
+      reduced: () => still.current,
+      apply: (channel, on) => setLive((was) => ({ ...was, [CHIP_OF[channel]]: on })),
+      later: (fn, ms) => {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          fn();
+        }, ms);
+        timers.add(timer);
+      },
+    }));
+    return () => {
+      off();
+      for (const timer of timers) clearTimeout(timer);
+    };
+  }, []);
   return live;
 }
 

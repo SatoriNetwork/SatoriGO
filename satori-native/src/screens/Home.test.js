@@ -4,6 +4,7 @@ import { StyleSheet } from 'react-native';
 import { emit } from '../traffic.js';
 import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
+import { GLOW_MS } from '../parts/glow.js';
 import Home from './Home.js';
 
 jest.mock('../neuron/health.js', () => ({
@@ -258,6 +259,25 @@ describe('the three connections', () => {
       await act(async () => { jest.advanceTimersByTime(5000); });
       expect(screen.queryByTestId('chip-live')).toBeNull();
     } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test('no glow timer is left once Home is off the screen', async () => {
+    jest.useFakeTimers();
+    const timers = jest.spyOn(globalThis, 'setTimeout');
+    const cleared = jest.spyOn(globalThis, 'clearTimeout');
+    try {
+      const { unmount } = await render(<Home a={actions()} />);
+      await act(async () => {
+        emit('base');
+        jest.advanceTimersByTime(50);
+      });
+      const hold = timers.mock.results[timers.mock.calls.findIndex(([, ms]) => ms === GLOW_MS)].value;
+      await unmount();
+      expect(cleared).toHaveBeenCalledWith(hold);
+    } finally {
+      jest.restoreAllMocks();
       jest.useRealTimers();
     }
   });
