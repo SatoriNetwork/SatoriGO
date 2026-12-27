@@ -1,13 +1,14 @@
 // The section's pages, one line each, in the order of the site's menu: the id (state.tab), the name, the screen
 // (asked for when the page is first opened; null until it is built) and, for a page only some people see, whether
 // to list it, from the state, as the site decides it.
+/* global require */ // Metro's, for a screen asked for when first opened
 const role = (id) => (state) => !!state.roles.of?.[id]?.held;
 
 export const PAGES = [
   ['game', 'Game', null],
   ['home', 'Home', null],
   ['service', 'Satori Service', () => require('../screens/Service.js').default],
-  ['contract', 'Satori Contract', null],
+  ['contract', 'Satori Contract', () => require('../screens/Contract.js').default],
   ['streams', 'Streams', null],
   ['models', 'Models', null],
   ['market', 'Market', null],
