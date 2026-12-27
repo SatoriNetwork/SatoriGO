@@ -1,0 +1,37 @@
+// All words on screen: the site's body text and its classes (muted, small, error, accent, label, mono, big).
+import { createContext, useContext } from 'react';
+import { Text } from 'react-native';
+import { MONO, SIZE, useColors } from './style.js';
+
+const Inside = createContext(false); // words within words keep the outer ones' colour and size
+
+export function T({ muted, small, big, label, mono, error, accent, bold, center, num, color, style, children, ...rest }) {
+  const c = useColors();
+  const inside = useContext(Inside);
+  const look = [
+    !inside && { color: c.text, fontSize: SIZE.text, lineHeight: SIZE.line },
+    small && { fontSize: SIZE.small, lineHeight: SIZE.smallLine },
+    big && { fontSize: SIZE.big, lineHeight: 32, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    label && { fontSize: SIZE.label, lineHeight: 18, letterSpacing: 0.72, textTransform: 'uppercase', color: c.muted },
+    mono && { fontFamily: MONO, fontSize: small ? 12.8 : 14.4 },
+    num && { fontVariant: ['tabular-nums'] },
+    muted && { color: c.muted },
+    accent && { color: c.accent },
+    error && { color: c.bad },
+    color && { color },
+    bold && { fontWeight: '600' },
+    center && { textAlign: 'center' },
+    style,
+  ];
+  return (
+    <Inside.Provider value>
+      <Text style={look} {...rest}>{children}</Text>
+    </Inside.Provider>
+  );
+}
+
+/** A heading: 2 (a card's, a page's) or 3. */
+export function Heading({ level = 2, style, children, ...rest }) {
+  const size = level === 2 ? { fontSize: SIZE.h2, lineHeight: 28, fontWeight: '900', marginBottom: 8 } : { fontSize: SIZE.text, fontWeight: '700' };
+  return <T accessibilityRole="header" style={[size, style]} {...rest}>{children}</T>;
+}
