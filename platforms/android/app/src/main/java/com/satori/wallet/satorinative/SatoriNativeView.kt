@@ -90,6 +90,9 @@ class SatoriNativeView(
 
     fun front(on: Boolean) = if (on) host.onHostResume(activity, unwanted) else host.onHostPause(activity)
 
+    /** The phone's settings changed under the activity: React Native reads the screen's density again. */
+    fun configured() = host.onConfigurationChanged(activity)
+
     /** A secret came on the section's screen, or left it. */
     fun secret(on: Boolean) = see(sight.copy(secret = on))
 

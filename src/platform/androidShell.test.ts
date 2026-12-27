@@ -307,6 +307,27 @@ describe("The Satori page after its view's process was lost, on Android", () => 
   });
 });
 
+// With the satoriNative switch on, the section is React Native's, on one React Native for the process.
+describe('The native Satori section on Android', () => {
+  const read = (path: string) => readFileSync(new URL(`../../platforms/android/app/src/main/${path}`, import.meta.url), 'utf8');
+  const source = (name: string) => read(`java/com/satori/wallet/satorinative/${name}.kt`);
+
+  // The activity stands through a change of the display size, and React Native reads the screen's density as a view
+  // of its is made: not told, it would draw its text by the old one until the app's process ends.
+  it('tells React Native of a change of the phone’s settings that the activity stands through', () => {
+    expect(read('AndroidManifest.xml')).toMatch(/android:configChanges="[^"]*\bdensity\b/);
+    expect(satoriPlugin).toMatch(/override fun handleOnConfigurationChanged\(newConfig: Configuration\) \{\s*native\?\.configured\(\)\s*\}/);
+    expect(source('SatoriNativeView')).toMatch(/fun configured\(\) = host\.onConfigurationChanged\(activity\)/);
+  });
+
+  // Its context is there before the rest of it: a task started in between is noted and never run.
+  it('starts the day’s task only on a React Native that is all there', () => {
+    expect(source('SatoriDailyEngine')).toMatch(
+      /if \(host\.currentReactContext\?\.hasActiveReactInstance\(\) == true\) return then\(\)/,
+    );
+  });
+});
+
 describe('A copied secret on Android', () => {
   // A copy the app cannot read when its time is up is cleared, and at resume the window has no
   // focus yet, so nothing can be read: looked at then, what the person came to paste would go.

@@ -1,5 +1,6 @@
 package com.satori.wallet.satoripage
 
+import android.content.res.Configuration
 import android.view.View
 import android.webkit.WebView
 import com.getcapacitor.JSObject
@@ -99,6 +100,10 @@ class SatoriPagePlugin : Plugin(), SatoriPageView.Events {
         page?.front(true)
         native?.front(true)
         if (SATORI_NATIVE) DailyPhone.native(context).front(true)
+    }
+
+    override fun handleOnConfigurationChanged(newConfig: Configuration) {
+        native?.configured()
     }
 
     override fun handleOnDestroy() {

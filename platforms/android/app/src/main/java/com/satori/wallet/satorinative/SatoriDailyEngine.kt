@@ -18,7 +18,8 @@ import com.satori.wallet.daily.TaskEngine
 class SatoriDailyEngine(private val context: Context) : TaskEngine {
     override fun whenUp(then: () -> Unit) {
         val host = SatoriReact.host(context)
-        if (host.currentReactContext != null) return then()
+        // Its context is there before the rest of it, and a task started in between is never run.
+        if (host.currentReactContext?.hasActiveReactInstance() == true) return then()
         host.addReactInstanceEventListener(object : ReactInstanceEventListener {
             override fun onReactContextInitialized(context: ReactContext) {
                 host.removeReactInstanceEventListener(this)
