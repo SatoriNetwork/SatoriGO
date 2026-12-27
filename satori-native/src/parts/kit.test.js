@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, Text } from 'react-native';
-import { Button, Card, Tile } from './kit.js';
+import { Badge, Button, Card, Checks, Field, Fold, Notice, Segmented, Tile } from './kit.js';
 import { DARK, LIGHT } from './style.js';
 
 const scheme = require('react-native/Libraries/Utilities/useColorScheme').default;
@@ -42,4 +42,66 @@ test('a tile has its title and its aside', async () => {
   expect(screen.getByText('Days')).toBeTruthy();
   expect(screen.getByText('12 of 14 full days')).toBeTruthy();
   expect(screen.getByText('strip')).toBeTruthy();
+});
+
+test('the segmented control marks the chosen one and says which was tapped', async () => {
+  const change = jest.fn();
+  await render(<Segmented value="dark" onChange={change} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} />);
+  expect(screen.getByRole('button', { name: 'Dark', selected: true })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Light' }));
+  expect(change).toHaveBeenCalledWith('light');
+});
+
+test('a choice may carry its count', async () => {
+  await render(<Segmented value="all" onChange={() => {}} options={[{ value: 'all', label: 'All', n: 12 }]} />);
+  expect(screen.getByRole('button', { name: /All\s+12/ })).toBeTruthy();
+});
+
+test('a fold opens and shuts, and tells', async () => {
+  const toggle = jest.fn();
+  await render(<Fold kind="card" summary="Service Streams" muted="· 3" onToggle={toggle}><Text>inside</Text></Fold>);
+  expect(screen.queryByText('inside')).toBeNull();
+  expect(screen.getByTestId('chevron-down', { includeHiddenElements: true })).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { expanded: false }));
+  expect(screen.getByText('inside')).toBeTruthy();
+  expect(toggle).toHaveBeenLastCalledWith(true);
+  await fireEvent.press(screen.getByRole('button', { expanded: true }));
+  expect(screen.queryByText('inside')).toBeNull();
+  expect(toggle).toHaveBeenLastCalledWith(false);
+});
+
+test('a fold held open from outside stays as told', async () => {
+  const toggle = jest.fn();
+  await render(<Fold summary="Details" open={false} onToggle={toggle}><Text>inside</Text></Fold>);
+  await fireEvent.press(screen.getByRole('button'));
+  expect(toggle).toHaveBeenCalledWith(true);
+  expect(screen.queryByText('inside')).toBeNull();
+});
+
+test('a notice says its line and does its action', async () => {
+  const press = jest.fn();
+  await render(<Notice action={{ label: 'Dismiss', onPress: press }}>Recovered the database</Notice>);
+  expect(screen.getByText('Recovered the database')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
+  expect(press).toHaveBeenCalled();
+});
+
+test('a badge says its word in its colour', async () => {
+  await render(<Badge kind="warn">Late</Badge>);
+  expect(flat(screen.getByText('Late')).color).toBe(LIGHT.warn);
+});
+
+test('a checklist has each line, its mark and its fix', async () => {
+  await render(<Checks items={[{ id: 'poll', state: 'bad', text: 'Not polled', fix: <Button label="Poll now" /> }, { id: 'gas', state: 'ok', text: 'Gas is there' }, { id: 'x', state: 'wait', text: 'Waiting' }]} />);
+  expect(screen.getByText('Not polled')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Poll now' })).toBeTruthy();
+  for (const icon of ['icon-cross', 'icon-check', 'icon-clock']) expect(screen.getByTestId(icon)).toBeTruthy();
+  expect(screen.getByTestId('chip-check-gas')).toBeTruthy();
+});
+
+test('a field is found by its label and takes typing', async () => {
+  const change = jest.fn();
+  await render(<Field label="Pool address" value="" onChangeText={change} />);
+  await fireEvent.changeText(screen.getByLabelText('Pool address'), '0xabc');
+  expect(change).toHaveBeenCalledWith('0xabc');
 });

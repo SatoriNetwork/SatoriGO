@@ -1,7 +1,9 @@
-// The pieces both halves' screens repeat: buttons, cards and tiles.
-import { Pressable, View } from 'react-native';
+// The pieces both halves' screens repeat: buttons, cards, tiles, choices, folds, notices, checklists and fields.
+import { useState } from 'react';
+import { Pressable, TextInput, View } from 'react-native';
+import { Chevron, Icon } from './draw.js';
 import { Heading, T } from './text.js';
-import { RADIUS, TAP, useColors } from './style.js';
+import { MONO, RADIUS, SIZE, TAP, useColors } from './style.js';
 
 /**
  * A button. `kind`: '' (outline) | 'primary' | 'soft' | 'link'; `small`; `pressed` for one that stays chosen;
@@ -65,6 +67,143 @@ export function Tile({ title, aside, children, style, testID }) {
         </View>
       ) : null}
       {children}
+    </View>
+  );
+}
+
+/** The segmented control: `options` [{ value, label, n?, testID? }], the one that equals `value` pressed. */
+export function Segmented({ options, value, onChange, disabled, testID }) {
+  return (
+    <View testID={testID} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 8 }}>
+      {options.map((o) => (
+        <Button key={o.value} testID={o.testID} pressed={o.value === value} disabled={disabled} onPress={() => onChange(o.value)}
+          label={o.label}>
+          {o.n === undefined ? undefined : <SegmentWords on={o.value === value} label={o.label} n={o.n} />}
+        </Button>
+      ))}
+    </View>
+  );
+}
+
+function SegmentWords({ on, label, n }) {
+  const c = useColors();
+  return (
+    <T center bold={on} color={on ? c.accent : c.text}>
+      {label}
+      <T muted num style={{ fontWeight: '500' }}>{` ${n}`}</T>
+    </T>
+  );
+}
+
+/**
+ * What opens in place (the site's <details>): the `summary` line with its chevron, the rest under it once open. `muted`
+ * follows the summary in grey. `kind` 'card' or 'tile' draws the box around it. It keeps its own state unless `open` is
+ * given; `onToggle(open)` hears every tap.
+ */
+export function Fold({ summary, muted, kind = '', open, defaultOpen = false, onToggle, children, style, testID }) {
+  const [own, setOwn] = useState(defaultOpen);
+  const shown = open ?? own;
+  const toggle = () => {
+    setOwn(!shown);
+    onToggle?.(!shown);
+  };
+  const body = (
+    <>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: shown }} onPress={toggle}
+        style={{ minHeight: TAP, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, ...(kind === 'tile' && { marginVertical: -10 }) }}>
+        {typeof summary === 'string' || muted ? (
+          <T bold={!!kind} muted={!kind} style={[{ flexShrink: 1 }, kind === 'tile' && { fontSize: 15.2 }]}>
+            {summary}
+            {muted ? <T muted style={{ fontWeight: '400' }}>{` ${muted}`}</T> : null}
+          </T>
+        ) : summary}
+        <Chevron open={shown} />
+      </Pressable>
+      {shown ? <View style={kind === 'tile' ? { marginTop: 10 } : null}>{children}</View> : null}
+    </>
+  );
+  if (kind === 'card') return <Card testID={testID} style={[{ paddingVertical: 8 }, style]}>{body}</Card>;
+  if (kind === 'tile') return <Tile testID={testID} style={style}>{body}</Tile>;
+  return <View testID={testID} style={style}>{body}</View>;
+}
+
+/** A line that tells something over the page, `action` { label, onPress } at its end. */
+export function Notice({ children, action, style, testID }) {
+  const c = useColors();
+  return (
+    <View testID={testID} accessibilityLiveRegion="polite" style={[{
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10,
+      backgroundColor: c.accentSoft, borderColor: c.line, borderWidth: 1, borderRadius: RADIUS, paddingVertical: 8, paddingHorizontal: 12, marginBottom: 14,
+    }, style]}>
+      {typeof children === 'string' ? <T style={{ flexShrink: 1 }}>{children}</T> : children}
+      {action ? <Button small label={action.label} onPress={action.onPress} /> : null}
+    </View>
+  );
+}
+
+/** A small pill. `kind` '' | 'on' | 'warn', or 'chip' / 'chipOff' (a model's name in a table). */
+export function Badge({ children, kind = '', style, testID }) {
+  const c = useColors();
+  const [back, ink, edge] = {
+    '': [c.bg, c.muted, c.line], on: [c.accentSoft, c.accent, 'transparent'], warn: [c.warnSoft, c.warn, 'transparent'],
+    chip: [c.accentSoft, c.accent, 'transparent'], chipOff: [c.idleSoft, c.idle, 'transparent'],
+  }[kind];
+  return (
+    <View testID={testID} style={[{ alignSelf: 'flex-start', backgroundColor: back, borderColor: edge, borderWidth: 1, borderRadius: 99, paddingHorizontal: 8, paddingVertical: 1 }, style]}>
+      <T color={ink} bold style={{ fontSize: 12, lineHeight: 18 }}>{children}</T>
+    </View>
+  );
+}
+
+const CHECK_MARK = { ok: 'check', bad: 'cross', wait: 'clock' };
+
+/**
+ * A checklist: `items` [{ id, state: 'ok'|'bad'|'wait', text, fix? }], `fix` a node under its words. Each is found as
+ * `${itemTestID}-${id}`.
+ */
+export function Checks({ items, testID = 'chip-checks', itemTestID = 'chip-check' }) {
+  const c = useColors();
+  const disc = { ok: [c.sky, c.skyOn, 'transparent'], bad: [c.bad, c.card, 'transparent'], wait: ['transparent', c.muted, c.muted] };
+  return (
+    <View testID={testID} style={{ gap: 10, marginTop: 4 }}>
+      {items.map((it) => {
+        const state = CHECK_MARK[it.state] ? it.state : 'wait';
+        const [back, ink, edge] = disc[state];
+        return (
+          <View key={it.id} testID={`${itemTestID}-${it.id}`} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+            <View style={{ width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: edge, backgroundColor: back, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name={CHECK_MARK[state]} size={14} color={ink} />
+            </View>
+            <View style={{ flex: 1, gap: 8, alignItems: 'flex-start', paddingTop: 2 }}>
+              <T>{it.text}</T>
+              {it.fix}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** A text field under its `label`. Addresses and URLs are typed into it, so nothing is capitalized or corrected. */
+export function Field({ label, style, ...input }) {
+  const c = useColors();
+  return (
+    <View style={{ marginTop: 12 }}>
+      {label ? <T muted style={{ fontSize: 14.4 }}>{label}</T> : null}
+      <TextInput accessibilityLabel={label} placeholderTextColor={c.muted} autoCapitalize="none" autoCorrect={false}
+        style={[{ minHeight: TAP, marginTop: 4, color: c.text, backgroundColor: c.bg, borderColor: c.line, borderWidth: 1, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, fontSize: SIZE.text }, style]}
+        {...input} />
+    </View>
+  );
+}
+
+/** A long value in mono on its own ground (an address, a key), which a press and hold can select. */
+export function CodeBlock({ children, center, testID }) {
+  const c = useColors();
+  return (
+    <View style={{ marginTop: 8, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: c.bg, borderRadius: 8 }}>
+      <T testID={testID} selectable center={center} style={{ fontFamily: MONO, fontSize: 12.8 }}>{children}</T>
     </View>
   );
 }
