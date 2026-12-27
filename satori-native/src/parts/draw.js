@@ -1,6 +1,7 @@
-// What the site draws as shapes: icons, the trend line, a QR code and How Satori Works' pictures. Plain stand-ins until
+// What the site draws as shapes: icons, the trend line, the Game's chart, a QR code and How Satori Works' pictures. Plain stand-ins until
 // react-native-svg is in the app (the QR code is a true one, drawn with views): only this file changes then.
 import qrcode from 'qrcode-generator';
+import { useState } from 'react';
 import { PixelRatio, View } from 'react-native';
 import { T } from './text.js';
 import { useColors } from './style.js';
@@ -8,7 +9,7 @@ import { useColors } from './style.js';
 const GLYPHS = {
   check: '✓', mark: '!', cross: '✕', dots: '⋯', clock: '◷',
   phone: '▯', server: '≣', tower: '((•))', block: '⬡', game: '✜', streams: '∿',
-  star: '★', share: '↗', up: '↑', down: '↓', person: '☺',
+  star: '★', unstar: '☆', share: '↗', up: '↑', down: '↓', rise: '↗', fall: '↘', person: '☺',
 };
 
 /** One of the site's icons by name, `size` across, in `color`. */
@@ -46,6 +47,50 @@ export function Spark({ values = [], width = 70, height = 20, testID = 'spark' }
       {shown.map((v, i) => (
         <View key={i} style={{ flex: 1, backgroundColor: c.accent, height: hi === lo ? height / 2 : 2 + ((v - lo) / (hi - lo)) * (height - 4) }} />
       ))}
+    </View>
+  );
+}
+
+export const CHART_PAD = { x: 14, y: 16 }; // inset by more than half the line: its round ends show
+const THICK = 7.5;
+
+/**
+ * The Game's chart: `points` 'x,y x,y' in a 100 × 100 box (parts/gameflow.js linePoints), as thick as the site's;
+ * `mark` { x, y } the point under a finger. `onWidth` is told the width the line has. Other props are the View's (the
+ * finger's).
+ */
+export function LineChart({ points, mark, onWidth, testID, style, ...touch }) {
+  const c = useColors();
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const w = box.width - 2 * CHART_PAD.x;
+  const h = box.height - 2 * CHART_PAD.y;
+  const at = (x, y) => [CHART_PAD.x + (x * w) / 100, CHART_PAD.y + (y * h) / 100];
+  const dots = w > 0 && h > 0 ? points.split(' ').filter(Boolean).map((p) => at(...p.split(',').map(Number))) : [];
+  const marked = mark && w > 0 && h > 0 ? at(mark.x, mark.y) : null;
+  return (
+    <View testID={testID} style={style} {...touch} onLayout={(e) => {
+      const { width, height } = e.nativeEvent.layout;
+      setBox({ width, height });
+      onWidth?.(width - 2 * CHART_PAD.x);
+    }}>
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0 }}>
+        {dots.slice(1).map(([x2, y2], i) => {
+          const [x1, y1] = dots[i];
+          const long = Math.hypot(x2 - x1, y2 - y1) + THICK; // the round ends join the next
+          return (
+            <View key={i} testID="chart-segment" style={{
+              position: 'absolute', left: (x1 + x2 - long) / 2, top: (y1 + y2 - THICK) / 2, width: long, height: THICK, borderRadius: THICK / 2,
+              backgroundColor: c.accent, transform: [{ rotate: `${Math.atan2(y2 - y1, x2 - x1)}rad` }],
+            }} />
+          );
+        })}
+        {marked ? (
+          <View testID="chart-mark">
+            <View style={{ position: 'absolute', left: marked[0] - 0.75, top: CHART_PAD.y, width: 1.5, height: h, backgroundColor: c.muted }} />
+            <View style={{ position: 'absolute', left: marked[0] - 8, top: marked[1] - 8, width: 16, height: 16, borderRadius: 8, backgroundColor: c.accent }} />
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
