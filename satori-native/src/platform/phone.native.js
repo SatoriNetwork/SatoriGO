@@ -7,6 +7,9 @@ import { recordFromEntry } from '../keys/index.js';
 import { vault } from '../keys/vault';
 import { writeText } from '../parts/clipboard.js';
 
+/** The day's job's answer (dailytask.js), to the Kotlin that started the task: resolves once it has taken it. */
+export const sayDaily = (text) => NativeModules.SatoriDaily.said(text);
+
 export const phone = () => ({
   db: { open: openOpfsDb },
   keys: { accounts: vault.accounts, read: vault.read, record: recordFromEntry, restKey },

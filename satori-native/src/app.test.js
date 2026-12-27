@@ -19,12 +19,12 @@ const entryOf = (a) => {
   return { address: a, alias: hex(`${n}a`), nostr: hex(`${n}b`), link: { message: `link ${a}`, signature: `0x${'ab'.repeat(65)}` } };
 };
 
-let dir, on, kv, list, asked, wake, platform, keys, databases, app;
+let dir, on, kv, list, asked, wake, platform, keys, databases, app, held, twice, relays;
 
 /** A phone: the files stay from one app to the next, as they stay over a restart. */
-const make = () => createApp({ db: databases, keys, platform, defaults: DEFAULTS, store: {
-  appGet: async (k) => kv.get(k),
-  appPut: async (k, v) => void kv.set(k, v),
+const make = () => createApp({ db: databases, keys, platform, defaults: { ...DEFAULTS, relays }, store: {
+  appGet: async (k) => structuredClone(kv.get(k)), // as the phone's store: a copy written, a copy read
+  appPut: async (k, v) => void kv.set(k, structuredClone(v)),
   readWallets: async () => list,
   writeWallets: async (next) => void (list = next),
 } });
@@ -42,6 +42,7 @@ const recordIn = async (path) => {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'satori-app-'));
   on = [ONE];
+  relays = [];
   kv = new Map();
   list = null;
   asked = [];
@@ -58,8 +59,18 @@ beforeEach(() => {
       wallet: { kind: 'connected', address: a, rdns: 'io.satorinet.go', name: 'Satori GO' }, link }),
     restKey: async () => ({ read: (a) => keys.read(a) }), // as keys/atrest.js: the wallet's vault
   };
+  held = []; // the files open now
+  twice = []; // a file opened while open
   databases = {
-    open: async (path) => openDb(openNodeDb(file(path))),
+    open: async (path) => {
+      if (held.includes(path)) twice.push(path);
+      held.push(path);
+      const db = await openDb(openNodeDb(file(path)));
+      return { ...db, close: async () => {
+        await db.close();
+        held.splice(held.indexOf(path), 1);
+      } };
+    },
   };
   state.tab = 'home';
   state.screen = 'loading';
@@ -229,16 +240,198 @@ describe('what a person does', () => {
   });
 });
 
+/**
+ * The Satori Service and a relay, stood in for, for a run that goes through: one stream, predictions taken. `hold(n)`:
+ * the n-th poll waits until released, → { asked, release }. `sockets`: the relay connections made.
+ */
+function service() {
+  const sockets = [];
+  const registered = [];
+  const holds = new Map();
+  let polls = 0;
+  const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  vi.stubGlobal('fetch', vi.fn(async (url, { body } = {}) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/api/v1/auth/challenge') return json({ challenge: 'c' });
+    if (path === '/api/v1/auth/login') return json({ access_token: 't' });
+    if (path === '/api/v1/peer/register') {
+      registered.push(path);
+      return json({});
+    }
+    if (path === '/api/v1/observations/batch') {
+      await holds.get(++polls)?.();
+      return json([{ stream_uuid: 'u-btc', stream: { uuid: 'u-btc', name: 'bitcoin' }, value: '100', observed_at: String(Math.floor(Date.now() / 1000) - 100) }]);
+    }
+    if (path === '/api/v1/predictions/batch') {
+      const n = JSON.parse(body).predictions?.length ?? 1;
+      return json({ total_submitted: n, successful: n });
+    }
+    return json({ detail: 'Not Found' }, 404);
+  }));
+  vi.stubGlobal('WebSocket', class {
+    constructor() {
+      this.readyState = 0;
+      sockets.push(this);
+      setTimeout(() => {
+        if (this.readyState !== 0) return;
+        this.readyState = 1;
+        this.onopen?.();
+      });
+    }
+    send(text) {
+      const [type, a] = JSON.parse(text);
+      const answer = type === 'EVENT' ? ['OK', a.id, true, ''] : type === 'REQ' ? ['EOSE', a] : null;
+      if (answer) queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(answer) }));
+    }
+    close() {
+      this.readyState = 3;
+    }
+  });
+  const hold = (n) => {
+    let asked = false;
+    let release;
+    const held_ = new Promise((r) => { release = r; });
+    holds.set(n, () => {
+      asked = true;
+      return held_;
+    });
+    return { asked: () => until(() => expect(asked).toBe(true)), release };
+  };
+  relays = ['wss://relay.test'];
+  app = make();
+  return { sockets, registered, hold };
+}
+
 describe('the day\'s run', () => {
-  it('runs every account Satori is on for, one never opened too', async () => {
+  const run = () => app.runDaily();
+  const due = () => kv.set('daily', { on: true, minute: 0 });
+  const told = (r) => r.wallets.map((w) => [w.address, !!w.done, w.offchain?.state]);
+  beforeEach(() => {
     on = [TWO, ONE];
-    kv.set('daily', { on: true, minute: 0 });
-    const r = await app.runDaily();
+    due();
+  });
+
+  it('runs every account Satori is on for, one never opened too', async () => {
+    const r = await run();
     expect(r.ran).toBe(true);
     expect(r.wallets.map((w) => [w.address, w.done])).toEqual([[ONE, true], [TWO, true]]);
     const other = list.wallets.find((w) => w.address === ONE);
     const stored = await recordIn(`opfs://${other.file}`);
     expect(stored.wallet.address).toBe(ONE);
     expect(stored).not.toHaveProperty('alias'); // the keys stay in the wallet's vault
+  }, 30_000);
+
+  it('starts no section for it, and leaves nothing open or running', async () => {
+    const { sockets } = service();
+    const intervals = new Set();
+    const { setInterval: every, clearInterval: end } = globalThis;
+    vi.stubGlobal('setInterval', (fn, ms) => {
+      const t = every(fn, ms);
+      intervals.add(t);
+      return t;
+    });
+    vi.stubGlobal('clearInterval', (t) => {
+      intervals.delete(t);
+      end(t);
+    });
+    platform.onWake = vi.fn(() => () => {});
+    const r = await run();
+    expect(told(r)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
+    expect(sockets.length).toBeGreaterThan(0);
+    expect(sockets.filter((s) => s.readyState !== 3)).toEqual([]);
+    expect(held).toEqual([]);
+    expect([...intervals]).toEqual([]);
+    expect(platform.onWake).not.toHaveBeenCalled();
+    expect(state.screen).toBe('loading');
+  }, 30_000);
+
+  it('with the section open, runs its account by what is running: no file opened twice', async () => {
+    const { registered } = service();
+    await app.start();
+    const r = await run();
+    expect(told(r)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
+    expect(twice).toEqual([]);
+    expect(registered).toHaveLength(2); // the account in use registered once, by the section
+  }, 30_000);
+
+  it('is one run however many ask for it, the section among them', async () => {
+    const { registered, hold } = service();
+    const first = hold(1);
+    const calls = [run(), run()];
+    await first.asked();
+    calls.push(run());
+    first.release();
+    const [a, b, c] = await Promise.all(calls);
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    expect(registered).toHaveLength(2);
+  }, 30_000);
+
+  it('gives the section opening its account\'s file from a run that holds it, and tries that account again', async () => {
+    const { hold } = service();
+    on = [ONE];
+    const first = hold(1);
+    const ran = run();
+    await first.asked();
+    await app.start();
+    expect(state.screen).toBe('home');
+    expect(twice).toEqual([]);
+    first.release();
+    const r = await ran;
+    expect(r.wallets).toEqual([expect.objectContaining({ address: ONE, why: 'the wallet is being switched to or removed' })]);
+    expect(r.wallets[0]).not.toHaveProperty('done');
+    expect((await app.dailyStatus()).next).toBeGreaterThan(Date.now() / 1000 + 60);
+  }, 30_000);
+
+  it('runs an account the section opened meanwhile by its running parts, once they are up', async () => {
+    const { hold } = service();
+    const first = hold(1); // the run is at ONE; TWO, the newest, is the one the section opens
+    const ran = run();
+    await first.asked();
+    const open = databases.open; // the section's own open is slow: the run reaches TWO while it is still opening
+    let opened;
+    const slow = new Promise((r) => { opened = r; });
+    databases.open = async (path, o) => {
+      if (o?.onStep) await slow;
+      return open(path, o);
+    };
+    const opening = app.start();
+    first.release();
+    await until(() => expect(Object.values(kv.get('daily').run.wallets).some((w) => w.done)).toBe(true));
+    await new Promise((r) => setTimeout(r, 100));
+    opened();
+    const r = await ran;
+    await opening;
+    expect(told(r)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
+    expect(twice).toEqual([]);
+  }, 30_000);
+
+  it('goes on after the app was killed part way, what was sent not made again', async () => {
+    const { registered, hold } = service();
+    const second = hold(2); // never released: the process ends here
+    void run();
+    await second.asked();
+    expect(registered).toHaveLength(2);
+    app = make(); // a new process on the same files
+    const r = await run();
+    expect(told(r)).toEqual([[ONE, true, 'sent'], [TWO, true, 'sent']]);
+    expect(registered).toHaveLength(3); // TWO alone predicts again: ONE's part is answered
+  }, 30_000);
+
+  it('offline, answers that both are left, to try again in two minutes, with nothing open', async () => {
+    const r = await run();
+    expect(told(r)).toEqual([[ONE, true, 'not'], [TWO, true, 'not']]);
+    expect(r.left).toBe(2);
+    expect((await app.dailyStatus()).next - Date.now() / 1000).toBeLessThanOrEqual(121);
+    expect(held).toEqual([]);
+  }, 30_000);
+
+  it('fails when the keys cannot be read, with nothing open, and runs the next time', async () => {
+    const accounts = keys.accounts;
+    keys.accounts = async () => { throw new Error('the key store is locked'); };
+    await expect(run()).rejects.toThrow('the key store is locked');
+    expect(held).toEqual([]);
+    keys.accounts = accounts;
+    expect((await run()).ran).toBe(true);
   }, 30_000);
 });

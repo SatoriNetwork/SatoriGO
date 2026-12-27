@@ -6,7 +6,8 @@
 //   app()                          // the phone's, one a JavaScript runtime: { actions, start(), runDaily() }
 //   const section = createApp({ db, keys, platform, store? })   // on whatever is given (the tests')
 //   await section.start()          // the section opens
-//   await section.runDaily()       // the day's job: → { ran, why, … }
+//   await section.runDaily()       // the day's job: → { ran, why, … }; a section not started stays so
+//   await section.dailyStatus()    // → { next (unix s, or null), … } as neuron/daily.js's status()
 //   section.actions                // what the screens call as `a.…`
 //   section.stop()                 // everything this one runs, ended
 //
@@ -181,19 +182,25 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     await into.save(keys.record(entry));
     return true;
   }
+  /** The keys record being made for an account never opened: its file is open meanwhile. */
+  let settingUp = null;
   /** An account never opened here has no keys record yet: made before its first day's run. */
-  async function setUpClosed(w) {
+  function setUpClosed(w) {
     if (pathOf(w) === dbPath) return;
-    const own = await databases.open(pathOf(w), {});
-    try {
-      await adopt(createSession({ db: own, restKey: keys.restKey }), w.address);
-    } finally {
-      await own.close();
-    }
+    const made = (async () => {
+      const own = await databases.open(pathOf(w), {});
+      try {
+        await adopt(createSession({ db: own, restKey: keys.restKey }), w.address);
+      } finally {
+        await own.close();
+      }
+    })();
+    settingUp = made.catch(() => {}); // its error is the run's
+    return made;
   }
 
   // ── the daily run (neuron/daily.js) ──
-  /** The accounts not in use, each opened for its run alone (neuron/dailywallet.js). */
+  /** The accounts not open in a section, each opened for its run alone (neuron/dailywallet.js): all, with none. */
   const closedWallets = createClosedWallets({ has: async () => true, open: (p) => databases.open(p, {}), restKey: keys.restKey,
     version: VERSION, defaults: DEFAULTS, ws: false });
   const inPage = walletRunner({ closed: closedWallets, page: () => ({ path: dbPath, screen: state.screen, db, poller, pollNow, base }) });
@@ -206,6 +213,8 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     },
     runWallet: async (w, step, since) => {
       await setUpClosed(w);
+      await starting; // a section opening meanwhile: its account runs by its running parts, once they are up
+      await begun;
       return inPage(w, step, since);
     },
   });
@@ -221,10 +230,12 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   function predicted() {
     if (runsDaily()) daily.predicted().catch((err) => console.warn('[satori] daily run: saving its time', err));
   }
-  /** The day's job: the section started if it was not, then what is due. */
+  /**
+   * The day's job: what is due, run. It starts no section: with none open each account is run from its own file, and
+   * nothing is left running or open for a run nobody is watching.
+   */
   async function runDaily() {
-    await start();
-    await begun;
+    if (starting) await start(); // a section that was opened (one that failed is started again)
     const r = await daily.run();
     await Promise.all(sends); // the account in use's, whether this call made the run or the start did
     return r;
@@ -939,7 +950,14 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
    */
   async function openWallet() {
     try {
-      db = await databases.open(dbPath, { onStep: (e) => { state.engine = e; } });
+      // the day's run may have this account's file open, with no section: let go of, as before a switch
+      const free = await closedWallets.letGo(activeOf(wallets).file);
+      try {
+        await settingUp;
+        db = await databases.open(dbPath, { onStep: (e) => { state.engine = e; } });
+      } finally {
+        free();
+      }
       state.engine = { step: 'ready' };
       state.recovered = db.recovered;
       if (!(await adopt(session, activeOf(wallets).address))) return void Object.assign(state, { screen: 'setup', cached: null });
@@ -1020,7 +1038,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     starting = null;
   }
 
-  return { actions, start, runDaily, stop };
+  return { actions, start, runDaily, dailyStatus: daily.status, stop };
 }
 
 let one = null;
