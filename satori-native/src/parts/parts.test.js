@@ -2,11 +2,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { Fact, IdRow, Mark, PreloadNow, ServicePause } from './parts.js';
 import { state } from './state.js';
+import { DarkContext } from '../shell/frame.js';
 import { DARK, LIGHT } from './style.js';
 
 jest.mock('../neuron/base.js', () => ({ NEED_ALIAS_GAS: 'Before you can stake with this app, you must preload some gas.' }), { virtual: true });
-const scheme = require('react-native/Libraries/Utilities/useColorScheme').default;
-afterEach(() => scheme.mockReturnValue('light'));
+const dark = ({ children }) => <DarkContext.Provider value>{children}</DarkContext.Provider>;
 
 test('a fact is its label and value', async () => {
   await render(<Fact label="In 12 h" test="t1">42</Fact>);
@@ -53,8 +53,7 @@ test('a mark takes its state’s colour, in light and dark, and an off one has n
   await render(<Mark s="bad" />);
   expect(back('mark-bad')).toBe(LIGHT.bad);
   expect(screen.getByTestId('icon-cross')).toBeTruthy();
-  scheme.mockReturnValue('dark');
-  await render(<Mark tone="off" />);
+  await render(<Mark tone="off" />, { wrapper: dark });
   expect(back('mark-off')).toBe(DARK.idle);
   expect(screen.queryByTestId(/^icon-/)).toBeNull();
 });

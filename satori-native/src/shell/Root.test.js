@@ -16,12 +16,13 @@ jest.mock('../nostr/satori.js', () => require('../parts/testStandIns.js').satori
 jest.mock('../chain/streamOrientation.js', () => require('../parts/testStandIns.js').orientation, { virtual: true });
 
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { BackHandler, NativeModules, Text } from 'react-native';
+import { BackHandler, NativeModules, StyleSheet, Text } from 'react-native';
 import Root from './Root.js';
 import { createStart } from './start.js';
 import { FIRST, PAGES } from './pages.js';
 import { Section, useDark, useSecret } from './frame.js';
 import { state } from '../parts/state.js';
+import { DARK, LIGHT } from '../parts/style.js';
 
 let press; // Android's Back, as React Native hands it on
 jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, handler) => {
@@ -44,7 +45,6 @@ beforeEach(() => {
     },
     closeModel: () => { state.modelOpen = ''; },
     openStream: (id) => { state.streamOpen = id; },
-    setTheme: (t) => { state.theme = t; },
     share: jest.fn(),
     setAside: jest.fn(),
     dismissNotice: () => { state.noticeDismissed = true; },
@@ -71,7 +71,7 @@ test('the section starts the app once, and shows Home under its header, over its
   await open({ top: 24, edge: 16 });
   expect(app.start).toHaveBeenCalledTimes(1);
   expect(screen.getByTestId('page-home')).toBeTruthy();
-  for (const id of ['brand', 'theme-toggle', 'tab-game', 'tab-home', 'tab-menu', 'tab-app-wallet']) expect(has(id)).toBe(true);
+  for (const id of ['brand', 'tab-game', 'tab-home', 'tab-menu', 'tab-app-wallet']) expect(has(id)).toBe(true);
   expect(screen.getByTestId('header').props.style).toMatchObject({ paddingTop: 24 });
   expect(screen.getByTestId('bar').props.style).toMatchObject({ paddingBottom: 16 });
 });
@@ -202,21 +202,21 @@ test('with no account on, it says where one is turned on', async () => {
   expect(screen.getByText(/Settings, then Satori/)).toBeTruthy();
 });
 
-test('dark is the wallet\'s until one is chosen in the section', async () => {
+test('dark is the wallet\'s, for the pages and for the frame around them', async () => {
   const seen = [];
   give('home', () => {
     seen.push(useDark());
     return null;
   });
+  const ink = () => StyleSheet.flatten(screen.getByText('app').props.style).color;
   const section = createStart(() => app);
   const drawn = await render(<Root section={section} dark />);
   expect(seen.at(-1)).toBe(true);
-  expect(state.systemDark).toBe(true);
+  expect(ink()).toBe(DARK.muted);
   await drawn.rerender(<Root section={section} dark={false} />);
   expect(seen.at(-1)).toBe(false);
-  await tap('theme-toggle');
-  expect(state.theme).toBe('dark');
-  expect(seen.at(-1)).toBe(true);
+  expect(ink()).toBe(LIGHT.muted);
+  expect(screen.queryByTestId('theme-toggle')).toBeNull();
 });
 
 test('the header names the account in use, and its name opens the Wallet page', async () => {

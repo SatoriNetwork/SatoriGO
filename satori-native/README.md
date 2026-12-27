@@ -15,7 +15,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/neuron/health.test.js`: it expects the app's words where the site's say a browser's
 - `src/parts/phone.js`: this is the phone app, always, and it runs the daily job
 - `src/parts/record.js`: an unused name is marked for the linter
-- `src/parts/theme.js`: the choice is only kept; the section draws it itself (`useColors()`, from `state.theme`), and nothing is set on the page or the app
+- `src/parts/theme.js` is not here, nor the site's Appearance setting and header toggle: the section wears the wallet's theme (the frame's `useDark()`)
 - `src/parts/devfeetree.js`: only the layout of the picture (`treeLayout`), not the page that draws it
 - `src/parts/{hold,glow}.js`: a line that tells the linter `requestAnimationFrame` is there
 - `src/parts/state.js`: ArrowJS `reactive` is `src/parts/reactive.js`, and `useAppState()` draws a screen again

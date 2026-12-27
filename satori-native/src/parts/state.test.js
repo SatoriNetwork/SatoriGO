@@ -22,7 +22,7 @@ async function redraws(show, write) {
 }
 
 test('the fields are the site\'s, from the start', () => {
-  expect(state).toMatchObject({ screen: 'loading', tab: 'home', theme: 'system', modelSort: 'quality', systemDark: false,
+  expect(state).toMatchObject({ screen: 'loading', tab: 'home', modelSort: 'quality',
     installDismissed: false, nextStepDismissed: null, game: { screen: 'play', picks: {} }, base: { alias: { address: '' } } });
 });
 

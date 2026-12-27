@@ -6,8 +6,6 @@
 // memo() and a list's rows are not drawn by their parent's change when given an object of the state (it stays the same
 // object): they call useAppState() too, or a FlatList is given extraData. Outside React: subscribe() in ./reactive.js.
 import { reactive, useChanges } from './reactive.js';
-import { systemDark } from './appearance';
-import { themeOf } from './theme.js';
 import { readPref, readTime, SORT_KEY, INSTALL_KEY, NEXT_STEP_KEY } from './prefs.js';
 
 export const state = reactive({
@@ -202,8 +200,6 @@ export const state = reactive({
   daily: null, // the phone app's daily run (src/neuron/daily.js status()), read where that app runs it: Settings' row
   reminder: { supported: false, on: false, minute: null, note: '', busy: false, error: '', once: null }, // the daily reminder (src/pwa/push.js); once: the Game's Remind me (unix s)
   version: '', // browser-<package version>+<git short sha> (main.js; Settings › This device)
-  theme: themeOf(), // Settings → Appearance: 'system' | 'light' | 'dark', this device's (src/ui/theme.js)
-  systemDark: systemDark(), // what 'system' shows (the app's wiring keeps it)
   // the database (docs/design/storage.md#recovery): the name a WAL DuckDB could not replay was set aside under
   recovered: null,
   setAside: null, // the name a database file that would not open was set aside under ("Set aside and start again"), this page load

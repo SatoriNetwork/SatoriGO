@@ -1,4 +1,5 @@
-// The top of the section, as the site's header: its name (to Home), the account in use, Share and light or dark.
+// The top of the section, as the site's header: its name (to Home), the account in use and Share. The frame puts it above
+// every page.
 import { Pressable, View } from 'react-native';
 import { shortHash } from '../parts/format.js';
 import { state, useAppState } from '../parts/state.js';
@@ -15,7 +16,7 @@ function IconButton({ id, label, glyph, small, onPress }) {
   );
 }
 
-export function Header({ a, dark, top }) {
+export function Header({ a, top }) {
   const s = useAppState();
   const c = useColors();
   const home = s.screen === 'home';
@@ -40,8 +41,6 @@ export function Header({ a, dark, top }) {
         <IconButton id="share" label="Share your invite link" onPress={a.share}
           small={s.copied === 'share'} glyph={s.copied === 'share' ? 'Invite link copied' : '↗'} />
       ) : null}
-      <IconButton id="theme-toggle" label={dark ? 'Light mode' : 'Dark mode'} glyph={dark ? '☀' : '☾'}
-        onPress={() => a.setTheme(dark ? 'light' : 'dark')} />
     </View>
   );
 }

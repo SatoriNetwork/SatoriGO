@@ -1,11 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet, Text } from 'react-native';
 import { Badge, Button, Card, Checks, Field, Fold, Notice, Segmented, Tile } from './kit.js';
+import { DarkContext } from '../shell/frame.js';
 import { DARK, LIGHT } from './style.js';
 
-const scheme = require('react-native/Libraries/Utilities/useColorScheme').default;
+const dark = ({ children }) => <DarkContext.Provider value>{children}</DarkContext.Provider>;
 const flat = (node) => StyleSheet.flatten(node.props.style);
-afterEach(() => scheme.mockReturnValue('light'));
 
 test('a button shows its words and does its press', async () => {
   const press = jest.fn();
@@ -25,8 +25,7 @@ test('a disabled button says so and does nothing', async () => {
 test('a primary button is the accent, in light and in dark', async () => {
   await render(<Button label="Claim" kind="primary" />);
   expect(flat(screen.getByRole('button'))).toMatchObject({ backgroundColor: LIGHT.accent });
-  scheme.mockReturnValue('dark');
-  await render(<Button label="Claim" kind="primary" />);
+  await render(<Button label="Claim" kind="primary" />, { wrapper: dark });
   expect(flat(screen.getByRole('button'))).toMatchObject({ backgroundColor: DARK.accent });
 });
 

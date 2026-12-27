@@ -1,11 +1,11 @@
 import { render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
+import { DarkContext } from '../shell/frame.js';
 import { DARK, LIGHT, toneOf } from './style.js';
 import { Heading, T } from './text.js';
 
-const scheme = require('react-native/Libraries/Utilities/useColorScheme').default;
+const dark = ({ children }) => <DarkContext.Provider value>{children}</DarkContext.Provider>;
 const styleOf = (text) => StyleSheet.flatten(screen.getByText(text).props.style);
-afterEach(() => scheme.mockReturnValue('light'));
 
 test('the words take the colours of the theme in use', async () => {
   await render(<><T>Plain</T><T muted>Quiet</T><T error>Wrong</T></>);
@@ -15,8 +15,7 @@ test('the words take the colours of the theme in use', async () => {
 });
 
 test('in dark they are the dark ones', async () => {
-  scheme.mockReturnValue('dark');
-  await render(<><T>Plain</T><Heading>Pool</Heading></>);
+  await render(<><T>Plain</T><Heading>Pool</Heading></>, { wrapper: dark });
   expect(styleOf('Plain').color).toBe('#e6e9ee');
   expect(styleOf('Pool').color).toBe('#e6e9ee');
 });
