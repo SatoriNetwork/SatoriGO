@@ -8,9 +8,12 @@ import org.junit.Test
 
 private const val MINUTE = 60_000L
 
-/** React Native: up or not yet, and the tasks started and finished. */
+/** React Native: up or not yet, and the tasks started and ended. */
 private class Engine : TaskEngine {
     var up = true
+
+    /** React Native gone by the time the task is to start. */
+    var gone = false
     val did = mutableListOf<String>()
     private var last = 0
     private val waiting = mutableListOf<() -> Unit>()
@@ -23,18 +26,18 @@ private class Engine : TaskEngine {
         if (up) then() else waiting.add(then)
     }
 
-    override fun start(run: Boolean, over: () -> Unit): Int {
-        going[++last] = over
-        did.add("start $last run=$run")
-        return last
+    override fun start(run: Boolean, over: () -> Unit): (() -> Unit)? {
+        if (gone) return null
+        val id = ++last
+        going[id] = over
+        did.add("start $id run=$run")
+        return {
+            did.add("finish $id")
+            end(id)
+        }
     }
 
-    override fun finish(id: Int) {
-        did.add("finish $id")
-        end(id)
-    }
-
-    /** The task is over: by its promise, its timeout or [finish]. */
+    /** The task is over: by its promise, its timeout or its end being asked. */
     fun end(id: Int) {
         going.remove(id)?.let(ended::add)
     }
@@ -45,6 +48,9 @@ private class Engine : TaskEngine {
         up = true
         waiting.toList().also { waiting.clear() }.forEach { it() }
     }
+
+    /** It never comes up for those waiting: what they waited on is gone. */
+    fun forgets() = waiting.clear()
 }
 
 /** A process of the app with the switch on. */
@@ -84,6 +90,12 @@ private class App {
 
     fun cutOff() = come(Daily.LIMIT_MS)
 
+    /** The person opens the section and leaves it. */
+    fun lookedAt() {
+        native.shown(true)
+        native.shown(false)
+    }
+
     fun ran() = """{"ran":true,"wallets":2,"left":0,"next":${(time + 600 * MINUTE) / 1000}}"""
 }
 
@@ -114,7 +126,7 @@ class DailyNativeTest {
     // The job's run.
 
     @Test
-    fun withNoSectionOnTheScreenTheRunIsTheHeadlessTask() {
+    fun theRunIsTheHeadlessTask() {
         app.job()
         assertEquals(listOf("start 1 run=true"), did())
     }
@@ -129,10 +141,8 @@ class DailyNativeTest {
 
     @Test
     fun theRunsTaskOverAfterItsWordChangesNothing() {
-        app.native.shown(true)
         app.job()
         app.daily.said(app.ran())
-        app.engine.end(1)
         app.engine.tell()
         assertEquals(listOf(false), app.finished)
         assertEquals(listOf("set 600"), app.asked)
@@ -140,8 +150,7 @@ class DailyNativeTest {
 
     @Test
     fun noOtherTasksEndCountsAsTheRunFailing() {
-        app.native.shown(true)
-        app.native.shown(false) // task 1 asks what stands
+        app.lookedAt() // task 1 reads what stands
         app.job() // task 2 runs
         app.engine.end(1)
         app.engine.tell()
@@ -161,6 +170,18 @@ class DailyNativeTest {
     }
 
     @Test
+    fun aRunCutOffWithTheSectionOnTheScreenLeavesNothingToFailTheNextOne() {
+        app.native.shown(true)
+        app.job()
+        app.cutOff()
+        app.job() // Android runs it again, after its backoff
+        app.engine.end(1) // the first run's task reaches its own end
+        app.engine.tell()
+        assertEquals(listOf("start 1 run=true", "finish 1", "start 2 run=true"), did())
+        assertEquals(listOf(true), app.finished)
+    }
+
+    @Test
     fun aJobAndroidStopsFinishesItsTask() {
         app.job()
         app.daily.stop()
@@ -169,34 +190,42 @@ class DailyNativeTest {
         assertEquals(emptyList<Boolean>(), app.finished)
     }
 
-    // One start a question.
+    // One start a question, and none lost.
 
     @Test
     fun askedAgainWhileItIsAnsweredNothingMoreStarts() {
-        app.job()
-        app.native.ask(true)
-        app.native.ask(false)
-        app.native.ask(false)
-        assertEquals(listOf("start 1 run=true", "start 2 run=false"), did())
+        app.lookedAt()
+        app.lookedAt()
+        assertEquals(listOf("start 1 run=false"), did())
     }
 
     @Test
     fun askedOnceItIsOverItStartsAgain() {
-        app.native.ask(false)
+        app.lookedAt()
         app.engine.end(1)
         app.engine.tell()
-        app.native.ask(false)
+        app.lookedAt()
         assertEquals(listOf("start 1 run=false", "start 2 run=false"), did())
     }
 
     @Test
     fun askedTwiceBeforeReactNativeIsUpItStartsOnce() {
         app.engine.up = false
-        app.job()
-        app.native.ask(true)
+        app.lookedAt()
+        app.lookedAt()
         assertEquals(emptyList<String>(), did())
         app.engine.comesUp()
-        assertEquals(listOf("start 1 run=true"), did())
+        assertEquals(listOf("start 1 run=false"), did())
+    }
+
+    @Test
+    fun whatReactNativeNeverCameUpForIsAskedAgain() {
+        app.engine.up = false
+        app.lookedAt()
+        app.engine.forgets()
+        app.engine.up = true
+        app.lookedAt()
+        assertEquals(listOf("start 1 run=false"), did())
     }
 
     @Test
@@ -209,10 +238,20 @@ class DailyNativeTest {
         assertEquals(listOf(true), app.finished)
     }
 
-    // The section as Daily's tab.
+    @Test
+    fun aRunWithReactNativeGoneByItsStartFailedAndTheNextOneStarts() {
+        app.engine.gone = true
+        app.job()
+        assertEquals(listOf(true), app.finished)
+        app.engine.gone = false
+        app.job()
+        assertEquals(listOf("start 1 run=true"), did())
+    }
+
+    // What stands, read where Daily.left asks the web view.
 
     @Test
-    fun theSectionLeftAsksWhenTheNextRunWouldStart() {
+    fun theSectionLeftReadsWhenTheNextRunWouldStart() {
         app.native.shown(true)
         assertEquals(emptyList<String>(), did())
         app.native.shown(false)
@@ -220,7 +259,7 @@ class DailyNativeTest {
     }
 
     @Test
-    fun theAppLeftAsksTooAndOnlyOnceASectionWasShown() {
+    fun theAppLeftReadsItTooOnlyOnceTheSectionWasShown() {
         app.native.front(false)
         app.native.front(true)
         assertEquals(emptyList<String>(), did())
@@ -230,34 +269,11 @@ class DailyNativeTest {
     }
 
     @Test
-    fun onTheScreenTheSectionIsAskedForTheRun() {
+    fun whileARunGoesNothingIsRead() {
         app.native.shown(true)
         app.job()
+        app.native.front(false)
+        app.native.shown(false)
         assertEquals(listOf("start 1 run=true"), did())
-        // Asked of the tab, the run has no page of its own to close.
-        app.cutOff()
-        assertEquals(listOf("start 1 run=true"), did())
-        assertEquals(listOf(true), app.finished)
-    }
-
-    @Test
-    fun withTheAppLeftTheSectionIsNotOnTheScreen() {
-        app.native.shown(true)
-        app.native.front(false) // task 1 asks what stands
-        app.job() // the section is let go of: task 2 is a run of its own, which a cut-off finishes
-        app.cutOff()
-        assertEquals(listOf("start 1 run=false", "start 2 run=true", "finish 2"), did())
-    }
-
-    @Test
-    fun aSectionOpenedDuringARunTakesItOverAndThatIsNoFailure() {
-        app.job()
-        app.native.shown(true)
-        app.engine.tell()
-        assertEquals(listOf("start 1 run=true", "finish 1", "start 2 run=true"), did())
-        assertEquals(emptyList<Boolean>(), app.finished)
-        app.engine.end(2)
-        app.engine.tell()
-        assertEquals(listOf(true), app.finished)
     }
 }

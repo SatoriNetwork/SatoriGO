@@ -5,71 +5,78 @@ package com.satori.wallet.daily
  * tested as they are. On the main thread.
  */
 interface TaskEngine {
-    /** [then] once React Native runs: at once where it does, else it is started first. */
+    /** [then] once React Native runs: at once where it does, else it is started first. Never, where it cannot be. */
     fun whenUp(then: () -> Unit)
 
-    /** Start the task, and give its id; [over] later, once it has ended, however it ended. */
-    fun start(run: Boolean, over: () -> Unit): Int
-
-    /** End a task. One over already stays so. */
-    fun finish(id: Int)
+    /**
+     * Start the task, and give what ends it (one over already stays so); [over] later, once it has ended, however it
+     * ended. Null: React Native is gone, and nothing is started.
+     */
+    fun start(run: Boolean, over: () -> Unit): (() -> Unit)?
 }
 
 /**
- * The native Satori section to [Daily], in a build with the satoriNative switch: the tab it asks while the section is
- * on the screen, and with none the task that stands where the hidden page does. Both are the one task on the one
- * engine, so a question put again while it is being answered starts nothing.
+ * The day's run in a build with the satoriNative switch. The task stands where the hidden page does, with the section
+ * on the screen too, so that Daily's cut-off always has it to close. Daily has no tab here: what stands is read as the
+ * section or the app is left, where Daily.left asks the web view.
  */
-class DailyNative(private val daily: Daily, private val engine: TaskEngine, private val log: (String) -> Unit = {}) : Tab {
+class DailyNative(private val daily: Daily, private val engine: TaskEngine, private val log: (String) -> Unit = {}) {
     private class Task {
-        var id: Int? = null
+        /** Ends it, once it is started. */
+        var end: (() -> Unit)? = null
     }
 
-    /** The task going for the run (true), and the one for what stands (false). */
-    private val going = HashMap<Boolean, Task>()
+    /** The task asked for: the run's (true), and the one that reads what stands (false). */
+    private val tasks = HashMap<Boolean, Task>()
+
+    /** Whether the section was ever shown: before that nothing of React Native is started for it. */
+    private var made = false
     private var shown = false
     private var front = true
 
-    override val running get() = shown && front
-
-    override fun ask(run: Boolean) {
-        if (run in going) return
-        val task = Task()
-        going[run] = task
-        engine.whenUp {
-            if (going[run] !== task) return@whenUp // done with before React Native was up
-            task.id = engine.start(run) {
-                if (going[run] !== task) return@start
-                going.remove(run)
-                // Over with no word: after one, Daily has no run going and this says nothing.
-                if (run) daily.failed()
-            }
-            log("task started, run=$run")
-        }
-    }
-
-    // Nothing to destroy: the section stays, and Daily lets go of it for the run.
-    override fun close() = daily.closed(this)
-
-    /** A run with no section on the screen. Closed, its task is finished. */
+    /** A run. Closed, its task is ended. */
     fun page(): Page {
         ask(true)
-        // Forgotten as it is finished: its end is then not taken for a run that failed.
-        return Page { going.remove(true)?.id?.let(engine::finish) }
+        // Forgotten as it is ended: its end is then not taken for a run that failed.
+        return Page { tasks.remove(true)?.end?.invoke() }
     }
 
     /** The app's tab is on the section, or has left it. */
     fun shown(on: Boolean) {
         val left = shown && !on
         shown = on
-        if (on) daily.opened(this)
-        if (left) daily.left()
+        if (on) made = true
+        if (left) left()
     }
 
     /** The app came to the front, or left it. */
     fun front(on: Boolean) {
         val left = front && !on
         front = on
-        if (left) daily.left()
+        if (left && made) left()
+    }
+
+    // As Daily.left: nothing is read while a run goes, whose own end sets the job.
+    private fun left() {
+        if (true !in tasks) ask(false)
+    }
+
+    private fun ask(run: Boolean) {
+        // One not started yet is asked again: React Native may never come up for the first asking.
+        if (tasks[run]?.end != null) return
+        val task = Task()
+        tasks[run] = task
+        engine.whenUp {
+            if (tasks[run] !== task) return@whenUp // done with, or asked again, before React Native was up
+            val over = {
+                if (tasks[run] === task) {
+                    tasks.remove(run)
+                    // Over with no word: after one, Daily has no run going and this says nothing.
+                    if (run) daily.failed()
+                }
+            }
+            task.end = engine.start(run, over)
+            if (task.end == null) over() else log("task started, run=$run")
+        }
     }
 }
