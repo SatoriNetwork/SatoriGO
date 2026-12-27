@@ -11,7 +11,7 @@ export const PAGES = [
   ['contract', 'Satori Contract', () => require('../screens/Contract.js').default],
   ['streams', 'Streams', () => require('../screens/Streams.js').default],
   ['models', 'Models', null],
-  ['market', 'Market', null],
+  ['market', 'Market', () => require('../screens/Market.js').default],
   ['wallet', 'Wallet', null],
   ['devfee', 'Dev Fee', null, (state) => !!state.devFee.shown],
   ['admin', 'Admin', null, (state) => !!state.admin.shown],

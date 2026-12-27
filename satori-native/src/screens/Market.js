@@ -1,0 +1,161 @@
+// The Market page (the site's ui/market.js marketTab): data streams sold per value in SATORI through payment channels on
+// Base. The totals; Selling: the streams this app predicts, a price on each, their buyers, Make free; and, for a channel
+// already bought, Stop and Take back. Buying a stream is not here: it opens a payment channel from the wallet.
+import { useState } from 'react';
+import { View } from 'react-native';
+import { boughtText, buyerText, graceText, saleText, shortKey } from '../parts/format.js';
+import { Badge, Button, Card, Field, Fold } from '../parts/kit.js';
+import { DEFAULT_PRICE } from '../parts/market.js';
+import { state, useAppState } from '../parts/state.js';
+import { useColors } from '../parts/style.js';
+import { T } from '../parts/text.js';
+
+const fmt = (n) => (Math.round(n * 1e8) / 1e8).toString();
+const sum = (xs) => xs.reduce((n, x) => n + Number(x || 0), 0);
+
+/** `act` awaited: true when it left no error, so its field is emptied. */
+const done = async (act) => {
+  await act();
+  return !state.marketError;
+};
+
+/** A field with its button across: a form of one input. */
+const Line = ({ children }) => <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>{children}</View>;
+const Input = (props) => <View style={{ flex: 1 }}><Field {...props} /></View>;
+
+/** A channel's settings in place: its grace period, and for a buyer of ours where its payments go. */
+function ChannelDetails({ a, channel, grace, payout }) {
+  const s = useAppState();
+  const busy = !!s.marketBusy;
+  const [address, setAddress] = useState('');
+  const [days, setDays] = useState(() => String(Math.round((grace / 86_400) * 100) / 100));
+  const setIt = async () => {
+    if (address && await done(() => a.setPayout(channel, { payout: address }))) setAddress('');
+  };
+  return (
+    <Fold testID="channel-details" summary="Channel details">
+      {payout ? (
+        <Line>
+          <Input label="Paid into" accessibilityLabel="Address its payments go to" placeholder="0x…" value={address} onChangeText={setAddress} />
+          <Button small disabled={busy} label={s.marketBusy === `payout:${channel}` ? '…' : 'Set'} onPress={setIt} />
+        </Line>
+      ) : null}
+      <Line>
+        <Input label={`Grace period ${graceText(grace)}`} accessibilityLabel="Grace period, in days" keyboardType="decimal-pad" value={days} onChangeText={setDays} />
+        <Button small disabled={busy} label={s.marketBusy === `grace:${channel}` ? '…' : 'Set days'} onPress={() => { if (days) a.setGrace(channel, { days }); }} />
+      </Line>
+      <T muted small style={{ marginTop: 8 }}>How long a stopped buyer waits before taking back what is left. Longer by the buyer, or shorter by the seller, applies at once; otherwise the other side is asked.</T>
+    </Fold>
+  );
+}
+
+const Row = ({ testID, children }) => {
+  const c = useColors();
+  return <View testID={testID} style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 10, gap: 4 }}>{children}</View>;
+};
+
+/** One of our `_pred`s: Free with a price to set, or its price, buyers and Make free. */
+function SellingRow({ a, sub }) {
+  const s = useAppState();
+  const busy = !!s.marketBusy;
+  const stream = `${sub.stream}_pred`;
+  const sale = s.nostr.market?.selling.find((x) => x.stream === stream);
+  const buyers = (sale?.buyers ?? []).filter((x) => !x.closing);
+  const running = s.marketBusy === `sell:${stream}`;
+  const [price, setPrice] = useState('');
+  const sell = async () => {
+    if (await done(() => a.sell(stream, { price }))) setPrice('');
+  };
+  return (
+    <Row testID="selling-row">
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <T style={{ fontWeight: '500', flexShrink: 1 }}>{`Predictions for ${sub.name || sub.stream}`}</T>
+        <Badge testID="sell-state" kind={sale ? 'on' : ''}>{saleText(sale)}</Badge>
+      </View>
+      {sale && !buyers.length ? <T muted small>No buyers yet</T> : null}
+      {buyers.map((x) => (
+        <View key={x.channel} testID="buyer">
+          <T small>{shortKey(x.pubkey)} · <T testID="buyer-text" small>{buyerText(x)}</T></T>
+          <ChannelDetails key={x.grace} a={a} channel={x.channel} grace={x.grace} payout />
+        </View>
+      ))}
+      {sale ? (
+        <Button small disabled={busy} style={{ alignSelf: 'flex-end' }} label={running ? '…' : 'Make free'} onPress={() => a.unsell(stream)} />
+      ) : (
+        <Line>
+          <Input accessibilityLabel={`Price per value of ${stream}, in SATORI (empty: ${DEFAULT_PRICE})`} placeholder={DEFAULT_PRICE} keyboardType="decimal-pad" value={price} onChangeText={setPrice} />
+          <Button small kind="primary" disabled={busy} label={running ? '…' : 'Sell'} onPress={sell} />
+        </Line>
+      )}
+    </Row>
+  );
+}
+
+/** What is left of a stopped channel, to the wallet or an address. */
+function TakeBack({ a, b }) {
+  const s = useAppState();
+  const [amount, setAmount] = useState(String(b.refundable));
+  const [to, setTo] = useState('');
+  const take = async () => {
+    if (amount && await done(() => a.takeBack(b.channel, { amount, to }))) setTo('');
+  };
+  return (
+    <View>
+      <Field accessibilityLabel={`SATORI to take back from ${b.stream}`} keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
+      <Line>
+        <Input accessibilityLabel="Address to send it to (the wallet if empty)" placeholder="To: the wallet" value={to} onChangeText={setTo} />
+        <Button small disabled={!!s.marketBusy} label={s.marketBusy === `take:${b.channel}` ? '…' : 'Take back'} onPress={take} />
+      </Line>
+    </View>
+  );
+}
+
+function BoughtRow({ a, b }) {
+  const s = useAppState();
+  return (
+    <Row testID="bought-row">
+      <T style={{ fontWeight: '500' }}>{b.name || b.stream}</T>
+      <T muted small>{`${shortKey(b.pubkey)} · ${b.price} SATORI each`}</T>
+      <T testID="bought-left" small>{boughtText(b)}</T>
+      {b.status === 'stopped' && Number(b.refundable) > 0 ? <TakeBack key={b.refundable} a={a} b={b} /> : null}
+      <ChannelDetails key={b.grace} a={a} channel={b.channel} grace={b.grace} />
+      {b.status === 'open' ? (
+        <Button small disabled={!!s.marketBusy} style={{ alignSelf: 'flex-end' }}
+          label={s.marketBusy === `stop:${b.pubkey}:${b.stream}` ? '…' : 'Stop'} onPress={() => a.stop(b.pubkey, b.stream)} />
+      ) : null}
+    </Row>
+  );
+}
+
+const Total = ({ n, what }) => <T small><T small bold num>{String(n)}</T>{` ${what}`}</T>;
+
+export default function Market({ a }) {
+  const s = useAppState();
+  const m = s.nostr.market ?? { selling: [], bought: [], error: null };
+  const predicted = s.nostr.subscriptions.filter((x) => x.predict);
+  const buyers = m.selling.flatMap((x) => x.buyers);
+  const error = s.marketError || m.error;
+  return (
+    <View testID="market-tab">
+      <Card title="Market">
+        <T muted small>The Satori marketplace allows agents to make instantaneous microtransactions in order to buy and sell data streams.</T>
+        <View testID="market-totals" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2, marginTop: 10 }}>
+          <Total n={fmt(sum(buyers.map((b) => b.paid)))} what="SATORI earned" />
+          <Total n={fmt(sum(buyers.map((b) => b.settled)))} what="collected" />
+          <Total n={m.selling.length} what="selling" />
+          {m.bought.length ? <Total n={m.bought.filter((b) => b.status === 'open').length} what="buying" /> : null}
+        </View>
+        {error ? <T testID="market-error" error small accessibilityRole="alert" style={{ marginTop: 8 }}>{error}</T> : null}
+      </Card>
+      <Card title="Selling" testID="market-sales">
+        {predicted.length ? null : <T muted small>Predict a stream on the Streams tab, then sell its predictions here.</T>}
+        {predicted.map((x) => <SellingRow key={x.uuid} a={a} sub={x} />)}
+      </Card>
+      {m.bought.length ? (
+        <Card title="Buying" testID="market-bought">
+          {m.bought.map((b) => <BoughtRow key={b.channel} a={a} b={b} />)}
+        </Card>
+      ) : null}
+    </View>
+  );
+}
