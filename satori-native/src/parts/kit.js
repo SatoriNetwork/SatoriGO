@@ -1,7 +1,7 @@
 // The pieces both halves' screens repeat: buttons, cards, tiles, choices, folds, notices, checklists and fields.
 import { useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
-import { CheckMark, Chevron, Icon } from './draw.js';
+import { CheckMark, Chevron } from './draw.js';
 import { Heading, T } from './text.js';
 import { MONO, RADIUS, SIZE, TAP, useColors } from './style.js';
 
