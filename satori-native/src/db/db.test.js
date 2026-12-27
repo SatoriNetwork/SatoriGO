@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { mkdtempSync, statSync, existsSync, rmSync, readFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { memoryDb, memoryConn } from '../../test/memory-db.js';
+import { memoryConn } from '../../test/memory-db.js';
 import { MIGRATIONS, ADDITIVE } from './schema.js';
 import { openDb } from './index.js';
 import { networkMark } from '../neuron/day.js';
@@ -10,7 +10,8 @@ import { HISTORY_SPAN_S } from '../neuron/history.js';
 import { outcomePairs } from '../neuron/outcomes.js';
 
 let db;
-beforeEach(async () => { db = await memoryDb(); });
+let conn; // db's driver
+beforeEach(async () => { db = await openDb(conn = await memoryConn()); });
 
 const obs = (o) => ({ stream_uuid: 'u-btc', name: 'bitcoin', meta: null, ts: 1000, value: 1, ...o });
 const pred = (o) => ({ stream_uuid: 'u-btc', made_at: 2000.5, model: 'bar1', t1: 2, t2: 3, phi: -0.25, weight: 0.75,
@@ -878,3 +879,44 @@ describe('keepHistorySpan: a Satori Service stream keeps what a newcomer is give
     expect(after.old).toBe('none');
   });
 });
+
+test('a queue of more predictions than SQLite takes parameters is all marked sent', async () => {
+  await db.addObservations([obs()]);
+  const ids = await db.addPredictions(Array.from({ length: 33_000 }, () => pred()));
+  await db.markSent(ids, 3000);
+  expect(await db.pendingCount()).toBe(0);
+  expect(await db.predictions('u-btc', 1)).toMatchObject([{ id: ids.at(-1), status: 'sent', sent_at: 3000 }]);
+}, 60_000);
+
+test('after a year of rows, what is read at every poll seeks the newest ones: it takes far less than reading a table', async () => {
+  const streams = Array.from({ length: 10 }, (_, i) => `u-${i}`);
+  const last = 20_000 * 3600;
+  for (let k = 0; k < 20_000; k += 1000) {
+    await db.addObservations(Array.from({ length: 1000 }, (_, j) => streams.map((u) =>
+      obs({ stream_uuid: u, name: u, ts: last - (k + j) * 3600 }))).flat());
+  }
+  await db.addHistories(streams.map((uuid) => ({ uuid, rows: [] })), last); // each fetched up to its newest
+  await db.addPredictions(Array.from({ length: 100_000 }, (_, i) => pred({ stream_uuid: streams[i % 9], obs_ts: last })));
+  const best = async (fn) => {
+    const ms = [];
+    for (let i = 0; i < 3; i++) {
+      const t = performance.now();
+      await fn();
+      ms.push(performance.now() - t);
+    }
+    return Math.min(...ms);
+  };
+  // the year's rows counted stream by stream: what streams() can't do without
+  const counted = await best(() => conn.all('SELECT stream_uuid, count(*) FROM observations GROUP BY stream_uuid'));
+  // and every row read through
+  const readThrough = await best(() => conn.all('SELECT count(*) FROM observations WHERE value < 0'));
+  for (const [name, read] of [
+    ['needHistory', () => db.needHistory()],
+    ['unpredicted', () => db.unpredicted()],
+    ['sparks', () => db.sparks()],
+    ['keepHistorySpan', () => db.keepHistorySpan({ span: last })],
+    ['addHistories', () => db.addHistories([{ uuid: 'u-0', rows: [{ ts: last - 3600, value: 1 }] }], last)],
+  ]) expect([name, await best(read) < readThrough / 3]).toEqual([name, true]);
+  expect(await best(() => db.streams())).toBeLessThan(counted * 4);
+  expect((await db.streams()).map((r) => [r.observations, r.t2 ?? null])).toEqual(streams.map((u, i) => [20_000, i < 9 ? 3 : null]));
+}, 120_000);

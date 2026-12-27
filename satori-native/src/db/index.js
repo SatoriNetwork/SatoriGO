@@ -83,6 +83,8 @@ async function migrate(conn) {
 
 export async function openDb(conn, closeDb = async () => conn.close()) {
   const version = await migrate(conn);
+  // no migration: nothing is read by it that a build without it would miss, and the site's numbers stay the site's
+  await conn.run('CREATE INDEX IF NOT EXISTS predictions_stream ON predictions (stream_uuid)');
 
   const line = serial();
   const inOrder = (fn) => (...args) => line(() => fn(...args));
@@ -106,13 +108,14 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
             ON n.stream_uuid = s.uuid) c ON c.uuid = o.stream_uuid
         WHERE coalesce(o.ts, o.received_at) < c.cutoff OR o.ts > c.ahead LIMIT ?)`, buckets, Math.floor(now), AHEAD_S, Math.floor(now), batch);
   });
+  // A stream's newest time, sought in the index: a max() over every stream at once reads every row, and a year of
+  // hourly rows is over a million. CROSS JOIN below: the streams first, then each one's rows.
+  const NEWEST = '(SELECT max(ts) FROM observations x WHERE x.stream_uuid = s.uuid)';
   /** One batch of keepHistorySpan. */
   const keepSpanBatch = inOrder((span, batch) => changed(`DELETE FROM observations WHERE rowid IN (
-        SELECT o.rowid FROM observations o JOIN (
-          SELECT s.uuid, min(coalesce(s.history_at, n.newest), n.newest) - ? AS cutoff
-          FROM streams s JOIN (SELECT stream_uuid, max(ts) AS newest FROM observations GROUP BY stream_uuid) n
-            ON n.stream_uuid = s.uuid) c ON c.uuid = o.stream_uuid
-        WHERE o.ts < c.cutoff LIMIT ?)`, span, batch));
+        SELECT o.rowid FROM (SELECT s.uuid, s.history_at, ${NEWEST} AS newest FROM streams s) c
+          CROSS JOIN observations o ON o.stream_uuid = c.uuid AND o.ts < min(coalesce(c.history_at, c.newest), c.newest) - ?
+        LIMIT ?)`, span, batch));
   const pruneWatchBatch = pruneBatch('watch_observations', 'watch_streams');
   const pruneRelayBatch = pruneBatch('relay_observations', 'relay_streams');
   /** A batch's DELETE (`one`, its own call in the queue) until one takes fewer than `batch`. → how many went */
@@ -145,16 +148,16 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
       LEFT JOIN model_specs m ON m.target_uuid = s.uuid
       LEFT JOIN observations o ON o.stream_uuid = s.uuid
         AND o.ts = (SELECT max(ts) FROM observations x WHERE x.stream_uuid = s.uuid)
-      LEFT JOIN predictions p ON p.stream_uuid = s.uuid
-        AND p.id IN (SELECT max(id) FROM predictions GROUP BY stream_uuid)
+      LEFT JOIN predictions p ON p.id = (SELECT max(id) FROM predictions x WHERE x.stream_uuid = s.uuid)
       ORDER BY s.name, s.uuid`)),
 
     /** Each central stream's last `n` observations, oldest first: { uuid: [value] } (Home's trend lines). */
     sparks: inOrder(async (n = 24) => {
       const out = {};
-      for (const r of await rows(`SELECT stream_uuid, value FROM (SELECT stream_uuid, ts, value,
-          row_number() OVER (PARTITION BY stream_uuid ORDER BY ts DESC) AS newest FROM observations)
-        WHERE newest <= ? ORDER BY stream_uuid, ts`, n)) {
+      for (const r of await rows(`SELECT o.stream_uuid, o.value FROM streams s
+        CROSS JOIN observations o ON o.stream_uuid = s.uuid AND o.ts >= coalesce((SELECT ts FROM observations x
+          WHERE x.stream_uuid = s.uuid ORDER BY ts DESC LIMIT 1 OFFSET ?), -9e18)
+        ORDER BY o.stream_uuid, o.ts`, n - 1)) {
         (out[r.stream_uuid] ??= []).push(r.value);
       }
       return out;
@@ -209,11 +212,11 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
      * past history_at. since: the newest stored row at or before history_at (null: none), where it is whole to; not
      * history_at itself, which a database from before holds as the device's clock. newest: its newest row's time.
      */
-    needHistory: inOrder(() => rows(`SELECT s.uuid, max(o.ts) FILTER (WHERE o.ts <= s.history_at) AS since, max(o.ts) AS newest
-      FROM streams s LEFT JOIN observations o ON o.stream_uuid = s.uuid
-      GROUP BY s.uuid, s.history_at
-      HAVING s.history_at IS NULL OR max(o.ts) > s.history_at + ${HISTORY_STALE_S}
-      ORDER BY s.uuid`)),
+    needHistory: inOrder(() => rows(`SELECT uuid, since, newest FROM (SELECT s.uuid, s.history_at,
+        (SELECT max(ts) FROM observations x WHERE x.stream_uuid = s.uuid AND x.ts <= s.history_at) AS since,
+        ${NEWEST} AS newest FROM streams s)
+      WHERE history_at IS NULL OR newest > history_at + ${HISTORY_STALE_S}
+      ORDER BY uuid`)),
     /**
      * Streams' history from central, [{ uuid, rows: [{ts, value}] }], in one commit: for each, insert or ignore the rows older than its newest stored (polled) one, so a backfill
      * never pre-empts a poll's new row; mark them fetched: history_at = the stream's newest row then, or the fetch's
@@ -236,9 +239,9 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
         for (const part of parts(newest)) {
           const v = values(part);
           await tx.changed(`WITH f (u, newest) AS (VALUES ${v.sql})
-            UPDATE streams SET history_at = x.t FROM (SELECT f.u,
-                CASE WHEN max(o.ts) IS NULL THEN ? WHEN f.newest < max(o.ts) THEN f.newest ELSE max(o.ts) END AS t
-              FROM f LEFT JOIN observations o ON o.stream_uuid = f.u GROUP BY f.u, f.newest) x
+            UPDATE streams SET history_at = x.t FROM (SELECT u,
+                CASE WHEN stored IS NULL THEN ? WHEN newest < stored THEN newest ELSE stored END AS t
+              FROM (SELECT f.u, f.newest, (SELECT max(ts) FROM observations o WHERE o.stream_uuid = f.u) AS stored FROM f)) x
             WHERE streams.uuid = x.u`, ...v.params, int(at));
         }
         return added;
@@ -309,9 +312,8 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
       JSON.stringify(spec), score, persist, influence ? JSON.stringify(influence) : null, fit_key, int(at), JSON.stringify(retrain), uuid, from)),
 
     /** Central streams whose latest observation has no prediction made from it (newer than predicted_ts). */
-    unpredicted: inOrder(async () => (await rows(`SELECT s.uuid FROM streams s
-      JOIN (SELECT stream_uuid, max(ts) AS ts FROM observations GROUP BY stream_uuid) o ON o.stream_uuid = s.uuid
-      WHERE s.predicted_ts IS NULL OR o.ts > s.predicted_ts ORDER BY s.uuid`)).map((r) => r.uuid)),
+    unpredicted: inOrder(async () => (await rows(`SELECT uuid FROM (SELECT s.uuid, s.predicted_ts, ${NEWEST} AS newest FROM streams s)
+      WHERE newest IS NOT NULL AND (predicted_ts IS NULL OR newest > predicted_ts) ORDER BY uuid`)).map((r) => r.uuid)),
     /**
      * A poll's predictions, in one transaction; each with an obs_ts (the observation it was made
      * from) marks its stream predicted through it. → their ids, in order
@@ -340,7 +342,12 @@ export async function openDb(conn, closeDb = async () => conn.close()) {
       WHERE p.status = 'pending' ORDER BY p.id`)),
     pendingCount: inOrder(async () => (await rows("SELECT count(*) AS n FROM predictions WHERE status = 'pending'"))[0].n),
     markSent: inOrder(async (ids, at) => {
-      if (ids.length) await run(`UPDATE predictions SET status = 'sent', sent_at = ? WHERE id IN (${marks(ids.length)})`, at, ...ids);
+      if (!ids.length) return;
+      await transaction(async (tx) => {
+        for (const part of parts(ids)) {
+          await tx.changed(`UPDATE predictions SET status = 'sent', sent_at = ? WHERE id IN (${marks(part.length)})`, at, ...part);
+        }
+      });
     }),
     /** The cap on the kept queue: pending predictions made before `before` are deleted. */
     dropPending: inOrder((before) => run("DELETE FROM predictions WHERE status = 'pending' AND made_at < ?", before)),
