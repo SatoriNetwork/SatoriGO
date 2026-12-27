@@ -1,11 +1,11 @@
 // The Dev Fee, Admin, special keys' and Safe pages over the section as it runs (testApp.js), for a wallet that cannot
 // sign: what they show is what the logic read, every button that would sign says why it did not, and a chain that does not
 // answer is said.
-import { ME, me, draw, go, standUp, takeDown, until } from './testApp.js';
+import { ONE, draw, go, me, standUp, takeDown, until } from './testApp.js';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { encodeFunctionData, getAddress, parseAbi } from 'viem';
 import { NO_SIGNER } from '../app.js';
-import { DEFAULTS } from '../chain/config.js';
+import { DEFAULTS as CHAIN } from '../chain/config.js';
 import { safeTx, safeTxHash } from '../chain/safe.js';
 import { state } from '../parts/state.js';
 import { SAFE, SAFE_OWNERS, SPLIT_B } from '../../test/fake-satori.js';
@@ -23,7 +23,7 @@ const everything = (s) => {
 };
 const waiting = () => {
   const data = encodeFunctionData({ abi: parseAbi(['function freezeController()']), functionName: 'freezeController' });
-  const tx = safeTx({ safe: SAFE, to: DEFAULTS.token, data, nonce: 0n });
+  const tx = safeTx({ safe: SAFE, to: CHAIN.token, data, nonce: 0n });
   return { safe: getAddress(SAFE), safeTxHash: safeTxHash(84532, tx), nonce: '0', to: tx.to, value: '0', data, operation: 0, isExecuted: false,
     confirmations: SAFE_OWNERS.slice(1, 4).map((o) => ({ owner: getAddress(o), signature: `0x${'ab'.repeat(65)}` })) };
 };
@@ -44,12 +44,12 @@ const openFolds = async (page) => {
 };
 /** An address in every field, but where one says it takes something else; "again" repeats the field above. */
 const fill = async (page) => {
-  let last = ME;
+  let last = ONE;
   for (const field of within_(page, (n) => n.type === 'TextInput')) {
     const label = field.props.accessibilityLabel;
     if (!/again/.test(label)) {
-      last = /one row/i.test(label) ? `${ME}, 1` : /percent|per registration|multiplier|curve/i.test(label) ? '1'
-        : /root \(0x/i.test(label) ? `0x${'12'.repeat(32)}` : ME;
+      last = /one row/i.test(label) ? `${ONE}, 1` : /percent|per registration|multiplier|curve/i.test(label) ? '1'
+        : /root \(0x/i.test(label) ? `0x${'12'.repeat(32)}` : ONE;
     }
     await fireEvent.changeText(field, last);
   }
@@ -80,7 +80,8 @@ async function pressAll(page) {
 }
 
 test('each page shows what the logic read, and every button that would sign says the wallet is needed', async () => {
-  const x = await standUp({ arrange: everything });
+  const x = standUp({ arrange: everything });
+  x.answer();
   x.safe.txs.push(waiting());
   await draw(x.app);
   await allRead();
@@ -106,7 +107,8 @@ test('each page shows what the logic read, and every button that would sign says
 }, 240_000);
 
 test('a chain that does not answer is said on each page, and nothing breaks', async () => {
-  const x = await standUp({ down: true });
+  const x = standUp({ down: true });
+  x.answer();
   await draw(x.app);
   for (const page of ['devfee', 'admin', 'wiring', 'safe']) {
     await go(x.app, page);
