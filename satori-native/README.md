@@ -14,6 +14,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/chain/abi.test.js`, `src/chain/config.test.js`: the contracts' own repository is named by `SATORI_CONTRACTS`, not by a fixed path.
 - `src/chain/fork.test.js`: the testnet wallets' file of the Safe's test is looked for beside `SATORI_CONTRACTS`, not at a fixed path
 - `src/wallets.js`: the list is kept by `src/platform/store.js`, not IndexedDB; `setAsideWalletFile` is not here, as removing a wallet is done in the wallet
+- `src/neuron/daily.js`: of a wallet's entries in the run's record the latest is its own, as a database set aside here takes a new file name and leaves the old file's entry
 - `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker
 - `src/neuron/dailywallet.js`: its comment on `has` and `open` names no `hasDatabase`, as there is none: `app.js` says every account's database is there, `openOpfsDb` makes a missing one, and `setUpClosed` gives it its keys. And a wallet's run, the one in use included, ends with `db.keepHistorySpan`, which the website leaves to the relays' hourly pass: here the app is mostly closed, so an account only the day's run touches would never get that pass, its observations would grow without end, and the poll's read would outlast the time Android gives the job
 - `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`

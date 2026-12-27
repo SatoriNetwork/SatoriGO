@@ -70,7 +70,8 @@ const unfinished = (w) => !w.done || Object.values(w).some((part) => part?.retry
 const isOf = (entry, w) => entry.id === w.id && (entry.address == null || w.address === undefined || entry.address === w.address);
 /** The entries of the wallets in the list now, in its order and by its names. */
 const ofList = (entries, list) => list.flatMap((w) => {
-  const entry = entries.find((e) => isOf(e, w));
+  // the latest: a database set aside leaves its old file's entry before the fresh one's
+  const entry = entries.findLast((e) => isOf(e, w));
   return entry ? [{ ...entry, name: w.name ?? null }] : [];
 });
 const errorText = (err) => String(err?.message ?? err);

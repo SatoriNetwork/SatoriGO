@@ -238,6 +238,10 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   }
   async function dayJob() {
     try {
+      // What the heartbeat has not seen yet, the app left first: the account in use turned off, whose neuron is not one to
+      // predict with, or the first one turned on. The section ends and is opened on what is on now.
+      const on = await addresses();
+      if (state.screen === 'setup' ? on.length : state.screen === 'home' && !on.some((a) => same(a, state.wallet))) await end();
       await open();
       await begun;
       const r = await daily.run();

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, NO_SIGNER } from './app.js';
+import { createDailyTask } from './dailytask.js';
 import { openNodeDb } from './db/driver-node.js';
 import { openDb } from './db/index.js';
 import { evmAddress, publicKey } from './keys/keys.js';
@@ -612,6 +613,93 @@ describe('the day\'s run', () => {
     expect((await app.dailyStatus()).next - Date.now() / 1000).toBeLessThanOrEqual(121);
     expect(held).toEqual([]);
   }, 30_000);
+
+  it('predicts nothing for an account turned off since the section was last looked at', async () => {
+    const { relay } = service();
+    on = [TWO, ONE];
+    const stream = await follows(relay); // ONE's, and in use
+    await app.start();
+    await until(async () => expect(await stream.predicted()).toHaveLength(1));
+    const sent = () => relay.published.filter((e) => e.kind === 34601).length;
+    await until(() => expect(sent()).toBeGreaterThan(0));
+    const before = sent();
+    on = [TWO]; // ONE turned off, and the app left before the heartbeat came
+    relay.stored.push(signEvent(observationEvent({ stream: 'weather', value: '22', seq: 2, timestamp: Math.floor(Date.now() / 1000) - 30 }),
+      hex('55')));
+    kv.set('daily', { on: true, minute: 0, day: '2999-01-01' }); // nothing due: what the job does beside the run
+    await run();
+    expect(sent()).toBe(before);
+    expect(state.wallet).toBe(TWO);
+    expect(held).toEqual([`opfs://satori-${TWO.toLowerCase()}.db`]);
+    expect(platform.reload).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('opens an account once when it was just turned on and the heartbeat comes during the job', async () => {
+    const { hold } = service();
+    on = [];
+    await app.start();
+    await until(() => expect(kv.get('daily').day).toBeTruthy()); // the start's own run, of no account, is over
+    due(); // the next day's time has come
+    on = [ONE]; // turned on, and the app left before the heartbeat came
+    const first = hold(1);
+    const ran = run();
+    await first.asked();
+    wake(); // the heartbeat that was due, as the run goes
+    await until(() => expect(state.screen).toBe('home'));
+    first.release();
+    await ran;
+    expect(twice).toEqual([]);
+  }, 30_000);
+
+  it('forgets the failure of a database set aside once the fresh one has run', async () => {
+    service();
+    on = [ONE];
+    const open = databases.open;
+    databases.open = async (path, o) => {
+      if (!/-\d+\.db$/.test(path)) throw Object.assign(new Error('file is not a database'), { dbFile: true });
+      return open(path, o);
+    };
+    await app.start();
+    await until(async () => expect((await app.dailyStatus()).last?.left).toBe(1)); // the start's own run of it
+    await app.actions.setAside();
+    kv.set('daily', { ...kv.get('daily'), retryAt: 0 }); // its wait is over
+    await run();
+    const [row] = (await app.dailyStatus()).last.wallets; // what Settings' row says
+    expect(row).toMatchObject({ address: ONE, done: true, offchain: { state: 'sent' } });
+    expect(row).not.toHaveProperty('why');
+  }, 30_000);
+
+  // {run:false}: what Kotlin asks as the section or the app is left, here with a run cut off (its answer from the
+  // Service held, as a frozen run's is) and no run task standing
+  for (const open of [false, true]) {
+    it(`asked only for the next start while a run is going${open ? ', the section on the screen' : ''}: says now, and leaves the run be`, async () => {
+      const { registered, submitted, hold } = service();
+      const words = [];
+      const task = createDailyTask({ app: () => app, say: async (text) => void words.push(JSON.parse(text)) });
+      const first = hold(open ? 2 : 1);
+      if (open) await app.start();
+      const ran = task({ run: true });
+      await first.asked();
+      const before = () => ({ record: structuredClone(kv.get('daily')), held: [...held], registered: registered.length,
+        submitted: submitted.length, screen: state.screen });
+      const was = before();
+      const now = Date.now() / 1000;
+      vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] }); // the answer needs no timer
+      await task({ run: false });
+      vi.useRealTimers();
+      expect(words).toHaveLength(1);
+      expect(Object.keys(words[0])).toEqual(['next']);
+      expect(words[0].next).toBeGreaterThanOrEqual(Math.floor(now));
+      expect(words[0].next).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000));
+      expect(before()).toEqual(was);
+      first.release();
+      await ran;
+      expect(words[1]).toMatchObject({ ran: true, wallets: 2 });
+      expect(registered).toHaveLength(2);
+      expect(submitted).toHaveLength(2);
+      expect(twice).toEqual([]);
+    }, 30_000);
+  }
 
   it('fails when the keys cannot be read, with nothing open, and runs the next time', async () => {
     const accounts = keys.accounts;
