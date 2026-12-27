@@ -105,7 +105,7 @@ function Adapter({ a }) {
       <Form>
         <Input label="Its contract address" placeholder="Its contract address: 0x…" value={impl} onChangeText={setImpl} />
         <Input label="Its name" value={name} onChangeText={setName} />
-        <Send testID="admin-adapter-save" label="Register" disabled={!!s.adminBusy} onPress={() => { if (impl && name) a.admin(card, 'registerAdapter', [kind, impl, name]); }} />
+        <Send testID="admin-adapter-save" label="Register" disabled={!!s.adminBusy} needs={[impl, name]} onPress={() => a.admin(card, 'registerAdapter', [kind, impl, name])} />
       </Form>
       <Outcome d={s.admin} card={card} test="admin" />
     </Fold>

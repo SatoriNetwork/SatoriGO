@@ -53,6 +53,7 @@ const inOrder = (words) => {
 };
 const card = (id) => within(byId(id));
 const press = (name, within_ = screen) => fireEvent.press(within_.getByRole('button', { name }));
+const off = (name, within_ = screen) => within_.getByRole('button', { name }).props.accessibilityState.disabled;
 const type = (label, value, within_ = screen) => fireEvent.changeText(within_.getByLabelText(label), value);
 
 test('the head, then the contracts not read yet; Refresh, and a read that did not come', async () => {
@@ -153,11 +154,11 @@ test('an adapter: its kind, its contract and its name, both filled', async () =>
   expect(c.getByRole('button', { name: 'Stream adapter' }).props.accessibilityState.selected).toBe(true);
   await press('Game adapter', c);
   expect(c.getByLabelText('Its contract address').props.placeholder).toBe('Its contract address: 0x…');
-  await press('Register', c);
+  expect(off('Register', c)).toBe(true);
   await type('Its contract address', NEW, c);
-  await press('Register', c);
-  expect(a.admin).not.toHaveBeenCalled();
+  expect(off('Register', c)).toBe(true);
   await type('Its name', 'Ranges', c);
+  expect(off('Register', c)).toBe(false);
   await press('Register', c);
   expect(a.admin).toHaveBeenLastCalledWith('admin-adapter', 'registerAdapter', ['game', NEW, 'Ranges']);
 });
@@ -168,10 +169,11 @@ test('handing the admin on: both fields before anything is asked', async () => {
   inOrder(["This happens at once, and this wallet can't take it back.", "The new address holds every lever on this page; the token's appoint authority can still replace the admin.", 'Hand it on']);
   const c = card('admin-transfer');
   expect(c.getByLabelText('New admin').props.placeholder).toBe('New admin: 0x…');
+  expect(off('Hand it on', c)).toBe(true);
   await type('New admin', NEW, c);
-  await press('Hand it on', c);
-  expect(a.admin).not.toHaveBeenCalled();
+  expect(off('Hand it on', c)).toBe(true);
   await type('The same address again', `0x${'ac'.repeat(20)}`, c);
+  expect(off('Hand it on', c)).toBe(false);
   await press('Hand it on', c);
   expect(a.admin).toHaveBeenLastCalledWith('admin-transfer', 'transfer', [NEW], `0x${'ac'.repeat(20)}`);
 });

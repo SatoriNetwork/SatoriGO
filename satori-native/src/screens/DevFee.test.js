@@ -65,6 +65,7 @@ const inOrder = (words) => {
   }
 };
 const press = (name, within_ = screen) => fireEvent.press(within_.getByRole('button', { name }));
+const off = (name, within_ = screen) => within_.getByRole('button', { name }).props.accessibilityState.disabled;
 const type = (label, value, within_ = screen) => fireEvent.changeText(within_.getByLabelText(label), value);
 const slot = () => within(byId('devfee-slot'));
 
@@ -148,9 +149,9 @@ test('Move your slot: both fields before anything is asked', async () => {
   expect(move.getByLabelText('New address').props.placeholder).toBe('New address: 0x…');
   expect(move.getByLabelText('The same address again').props.placeholder).toBe('The same address again');
   await type('New address', NEW, move);
-  await press('Move my slot', move);
-  expect(a.devFee).not.toHaveBeenCalled();
+  expect(off('Move my slot', move)).toBe(true);
   await type('The same address again', NEW, move);
+  expect(off('Move my slot', move)).toBe(false);
   await press('Move my slot', move);
   expect(a.devFee).toHaveBeenLastCalledWith(`devfee-slot-${SPLIT_C}`, 'moveSlot', payee.mine[0].node, NEW, NEW);
 });
@@ -163,10 +164,10 @@ test('Redirect: check an address, the tally, agree or take back, and carry it ou
   inOrder(["This moves everyone's income, not just yours.", 'Every future payment the top splitter makes to this one goes to the new address instead. What is already in this splitter stays claimable, at the same shares.',
     "It needs 90% of this splitter's shares to agree. Then anyone can carry it out.", 'Check']);
   expect(all('devfee-tally')).toHaveLength(0);
-  await press('Check');
-  expect(a.devFeeCheck).not.toHaveBeenCalled();
+  expect(off('Check')).toBe(true);
   expect(screen.getByLabelText('Redirect it to').props.placeholder).toBe('Redirect it to: 0x…');
   await type('Redirect it to', NEW);
+  expect(off('Check')).toBe(false);
   await press('Check');
   expect(a.devFeeCheck).toHaveBeenLastCalledWith(branch, NEW);
   const proposal = { splitter: branch, to: NEW, agreedBps: 0n, thresholdBps: 9000n, cleared: false, iAgreed: false };
@@ -182,6 +183,7 @@ test('Redirect: check an address, the tally, agree or take back, and carry it ou
   await set({ proposal: { ...proposal, agreedBps: 10000n, iAgreed: true, cleared: true } });
   expect(byId('devfee-tally')).toHaveTextContent(/100% agree of 90% needed\. Enough: anyone can carry it out now\./);
   const out = within(byId('devfee-redirect-do'));
+  expect(off('Redirect it', out)).toBe(true);
   await type('Carry it out to', NEW, out);
   await type('The same address again', NEW, out);
   await press('Redirect it', out);
@@ -202,11 +204,13 @@ test('an authority: redirect alone, offer, and give up, which asks first', async
     'Redirect it alone', 'Offer it to another address', 'Give it up', "For good: then only its payees' agreement can redirect it.", 'Give up the authority']);
   expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
   const alone = within(byId('devfee-authority-redirect'));
+  expect(off('Redirect it', alone)).toBe(true);
   await type('New address', NEW, alone);
   await type('The same address again', NEW, alone);
   await press('Redirect it', alone);
   expect(a.devFee).toHaveBeenLastCalledWith(card, 'redirect', node, NEW, NEW);
   const offer = within(byId('devfee-offer'));
+  expect(off('Offer', offer)).toBe(true);
   await type('Offer it to', NEW, offer);
   await type('The same address again', `0x${'ac'.repeat(20)}`, offer);
   await press('Offer', offer);

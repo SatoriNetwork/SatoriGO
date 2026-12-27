@@ -30,19 +30,19 @@ function ChannelDetails({ a, channel, grace, payout }) {
   const [address, setAddress] = useState('');
   const [days, setDays] = useState(() => String(Math.round((grace / 86_400) * 100) / 100));
   const setIt = async () => {
-    if (address && await done(() => a.setPayout(channel, { payout: address }))) setAddress('');
+    if (await done(() => a.setPayout(channel, { payout: address }))) setAddress('');
   };
   return (
     <Fold testID="channel-details" summary="Channel details">
       {payout ? (
         <Line>
           <Input label="Paid into" accessibilityLabel="Address its payments go to" placeholder="0x…" value={address} onChangeText={setAddress} />
-          <Button small disabled={busy} label={s.marketBusy === `payout:${channel}` ? '…' : 'Set'} onPress={setIt} />
+          <Button small disabled={busy} needs={[address]} label={s.marketBusy === `payout:${channel}` ? '…' : 'Set'} onPress={setIt} />
         </Line>
       ) : null}
       <Line>
         <Input label={`Grace period ${graceText(grace)}`} accessibilityLabel="Grace period, in days" keyboardType="decimal-pad" value={days} onChangeText={setDays} />
-        <Button small disabled={busy} label={s.marketBusy === `grace:${channel}` ? '…' : 'Set days'} onPress={() => { if (days) a.setGrace(channel, { days }); }} />
+        <Button small disabled={busy} needs={[days]} label={s.marketBusy === `grace:${channel}` ? '…' : 'Set days'} onPress={() => a.setGrace(channel, { days })} />
       </Line>
       <T muted small style={{ marginTop: 8 }}>How long a stopped buyer waits before taking back what is left. Longer by the buyer, or shorter by the seller, applies at once; otherwise the other side is asked.</T>
     </Fold>
@@ -97,14 +97,14 @@ function TakeBack({ a, b }) {
   const [amount, setAmount] = useState(String(b.refundable));
   const [to, setTo] = useState('');
   const take = async () => {
-    if (amount && await done(() => a.takeBack(b.channel, { amount, to }))) setTo('');
+    if (await done(() => a.takeBack(b.channel, { amount, to }))) setTo('');
   };
   return (
     <View>
       <Field accessibilityLabel={`SATORI to take back from ${b.stream}`} keyboardType="decimal-pad" value={amount} onChangeText={setAmount} />
       <Line>
         <Input accessibilityLabel="Address to send it to (the wallet if empty)" placeholder="To: the wallet" value={to} onChangeText={setTo} />
-        <Button small disabled={!!s.marketBusy} label={s.marketBusy === `take:${b.channel}` ? '…' : 'Take back'} onPress={take} />
+        <Button small disabled={!!s.marketBusy} needs={[amount]} label={s.marketBusy === `take:${b.channel}` ? '…' : 'Take back'} onPress={take} />
       </Line>
     </View>
   );

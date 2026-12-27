@@ -81,6 +81,7 @@ describe('Contract Streams', () => {
     expect(byId('vote-balance')).toHaveTextContent('Balance: 12.5 SATORI');
     expect(byId('vote-burn')).toHaveTextContent("Voting burns this SATORI for good: it is destroyed and can't be taken back.");
     expect(screen.getByLabelText('SATORI to burn').props.value).toBe('');
+    expect(screen.getByRole('button', { name: 'Burn and vote' }).props.accessibilityState.disabled).toBe(true);
     await fireEvent.changeText(screen.getByLabelText('SATORI to burn'), '2');
     expect(a.voteTyped).toHaveBeenCalled();
     await press('Burn and vote');

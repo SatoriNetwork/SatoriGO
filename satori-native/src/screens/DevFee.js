@@ -76,7 +76,7 @@ function RedirectCard({ a, address }) {
       <Note>{`It needs ${pct(n.thresholdBps)} of this splitter's shares to agree${n.authority !== zeroAddress ? ', or its authority acting alone' : ''}. Then anyone can carry it out.`}</Note>
       <Form>
         <Input label="Redirect it to" placeholder="Redirect it to: 0x…" value={to} onChangeText={setTo} />
-        <Send testID="devfee-redirect-check" label="Check" onPress={() => { if (to) a.devFeeCheck(address, to); }} />
+        <Send testID="devfee-redirect-check" label="Check" needs={[to]} onPress={() => a.devFeeCheck(address, to)} />
       </Form>
       {p ? (
         <View testID="devfee-tally">

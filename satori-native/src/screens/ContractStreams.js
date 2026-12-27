@@ -33,7 +33,7 @@ function Composer({ a, s, id }) {
       <T testID="vote-balance" muted small>{`Balance: ${figure(s.votes.balance)} SATORI`}</T>
       <T testID="vote-burn" small bold style={{ marginTop: 6 }}>Voting burns this SATORI for good: it is destroyed and can&apos;t be taken back.</T>
       <Actions style={{ marginTop: 10 }}>
-        <Button kind="primary" testID="vote-send" disabled={busy} label={busy ? 'Voting…' : 'Burn and vote'} onPress={() => a.vote(id, { amount })} />
+        <Button kind="primary" testID="vote-send" disabled={busy} needs={[amount]} label={busy ? 'Voting…' : 'Burn and vote'} onPress={() => a.vote(id, { amount })} />
         <Button testID="vote-cancel" disabled={busy} label="Cancel" onPress={() => a.openVote(0)} />
       </Actions>
       {line ? (

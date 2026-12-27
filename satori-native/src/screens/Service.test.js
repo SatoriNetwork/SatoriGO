@@ -26,6 +26,7 @@ const draw = async (a = actions()) => {
 const set = (o) => act(async () => { Object.assign(state, o); });
 const press = (name) => fireEvent.press(screen.getByRole('button', { name }));
 const byId = (id) => screen.getByTestId(id);
+const off = (name) => screen.getByRole('button', { name }).props.accessibilityState.disabled;
 const type = (label, value) => fireEvent.changeText(screen.getByLabelText(label), value);
 /** Every word on the screen, in order. */
 const said = (node = screen.toJSON(), out = []) => {
@@ -179,8 +180,7 @@ describe('the reward address', () => {
     const a = actions();
     a.saveReward.mockImplementationOnce(async () => { state.rewardError = 'bad address'; });
     await draw(a);
-    await fireEvent.press(byId('reward-save'));
-    expect(a.saveReward).not.toHaveBeenCalled();
+    expect(byId('reward-save').props.accessibilityState.disabled).toBe(true);
     await type('New reward address', '0xnope');
     await fireEvent.press(byId('reward-save'));
     expect(a.saveReward).toHaveBeenLastCalledWith({ address: '0xnope' });
@@ -189,6 +189,7 @@ describe('the reward address', () => {
     await set({ rewardError: '' });
     await fireEvent.press(byId('reward-save'));
     expect(screen.getByLabelText('New reward address').props.value).toBe('');
+    expect(byId('reward-save').props.accessibilityState.disabled).toBe(true);
   });
 
   test('saving and clearing: the step, and both buttons off', async () => {
@@ -225,9 +226,9 @@ describe('the pool', () => {
     state.pool = pool({ open: [{ address: POOL, name: 'Lake', commission: 5 }, { address: ALIAS, name: 'Greedy', commission: 95 }] });
     const a = await draw();
     expect(screen.queryByRole('button', { name: /Greedy/ })).toBeNull();
-    await press('Stake with pool');
-    expect(a.stakeWithPool).not.toHaveBeenCalled();
+    expect(off('Stake with pool')).toBe(true);
     await press('Lake · 5% fee');
+    expect(off('Stake with pool')).toBe(false);
     expect(screen.getByLabelText('Pool address').props.value).toBe(POOL);
     await press('Stake with pool');
     expect(a.stakeWithPool).toHaveBeenLastCalledWith({ address: POOL });

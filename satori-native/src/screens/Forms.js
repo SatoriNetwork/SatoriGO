@@ -47,7 +47,7 @@ export const Input = ({ label, placeholder = label, ...input }) => <Field access
 
 export const Send = (props) => <Button {...props} style={{ alignSelf: 'flex-start' }} />;
 
-/** An address typed twice, then the action (one that can't be undone): nothing is asked until both are filled. */
+/** An address typed twice, then the action (one that can't be undone). */
 export function Twice({ label, button, testID, buttonTestID, disabled, onSend }) {
   const [to, setTo] = useState('');
   const [again, setAgain] = useState('');
@@ -55,7 +55,7 @@ export function Twice({ label, button, testID, buttonTestID, disabled, onSend })
     <Form testID={testID}>
       <Input label={label} placeholder={`${label}: 0x…`} value={to} onChangeText={setTo} />
       <Input label="The same address again" value={again} onChangeText={setAgain} />
-      <Send testID={buttonTestID} label={button} disabled={disabled} onPress={() => { if (to && again) onSend(to, again); }} />
+      <Send testID={buttonTestID} label={button} disabled={disabled} needs={[to, again]} onPress={() => onSend(to, again)} />
     </Form>
   );
 }

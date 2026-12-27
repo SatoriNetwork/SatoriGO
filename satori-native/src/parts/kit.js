@@ -8,10 +8,12 @@ import { MONO, RADIUS, SIZE, TAP, useColors } from './style.js';
 /**
  * A button. `kind`: '' (outline) | 'primary' | 'soft' | 'link'; `small`; `pressed` for one that stays chosen;
  * `icon` before the words; `children` in place of `label` when words need more than a string; `role` 'link' for one
- * that leaves the app.
+ * that leaves the app; `needs` the values of the fields the site marks required: off while one of them is empty, where
+ * a browser would refuse to send the form.
  */
-export function Button({ label, onPress, kind = '', small, disabled, pressed, expanded, icon, children, style, testID, role = 'button' }) {
+export function Button({ label, onPress, kind = '', small, disabled, needs, pressed, expanded, icon, children, style, testID, role = 'button' }) {
   const c = useColors();
+  const off = !!disabled || !!needs?.some((value) => !value);
   const on = pressed === true;
   const box = kind === 'primary' ? { backgroundColor: c.accent, borderColor: c.accent }
     : kind === 'soft' ? { backgroundColor: c.accentSoft, borderColor: 'transparent' }
@@ -20,11 +22,11 @@ export function Button({ label, onPress, kind = '', small, disabled, pressed, ex
   const ink = kind === 'primary' ? c.onAccent : kind === 'soft' || on ? c.accent : kind === 'link' ? c.muted : c.text;
   const words = [{ color: ink }, (kind === 'primary' || kind === 'soft' || on) && { fontWeight: '600' }];
   return (
-    <Pressable testID={testID} accessibilityRole={role} accessibilityLabel={icon ? label : undefined} onPress={onPress} disabled={!!disabled}
-      accessibilityState={{ disabled: !!disabled, selected: pressed, expanded }}
+    <Pressable testID={testID} accessibilityRole={role} accessibilityLabel={icon ? label : undefined} onPress={onPress} disabled={off}
+      accessibilityState={{ disabled: off, selected: pressed, expanded }}
       style={({ pressed: held }) => [{
         minHeight: TAP, paddingVertical: small ? 6 : 8, paddingHorizontal: small ? 12 : 16, borderRadius: 10, borderWidth: 1,
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: disabled ? 0.6 : held ? 0.8 : 1,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: off ? 0.6 : held ? 0.8 : 1,
       }, box, style]}>
       {icon}
       {children ?? <T small={small || kind === 'link'} center style={words}>{label}</T>}

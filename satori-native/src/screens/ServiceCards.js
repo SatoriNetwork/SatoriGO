@@ -51,7 +51,6 @@ export function RewardCard({ a }) {
   const busy = !!s.rewardBusy;
   const [address, setAddress] = useState('');
   const save = async () => {
-    if (!address) return;
     await a.saveReward({ address });
     if (!state.rewardError) setAddress('');
   };
@@ -81,7 +80,7 @@ export function RewardCard({ a }) {
       ) : null}
       {s.rewardError ? <Alert testID="reward-error">{s.rewardError}</Alert> : null}
       <Actions>
-        <Button kind="primary" testID="reward-save" disabled={busy} label={s.rewardBusy === 'save' ? 'Saving…' : 'Save'} onPress={save} />
+        <Button kind="primary" testID="reward-save" disabled={busy} needs={[address]} label={s.rewardBusy === 'save' ? 'Saving…' : 'Save'} onPress={save} />
         {r.address ? <Button testID="reward-clear" disabled={busy} label={s.rewardBusy === 'clear' ? 'Clearing…' : 'Clear'} onPress={() => a.clearReward()} /> : null}
       </Actions>
     </Card>
@@ -98,7 +97,6 @@ export function PoolCard({ a }) {
   const [address, setAddress] = useState('');
   const open = offered(p.open);
   const stake = async () => {
-    if (!address) return;
     await a.stakeWithPool({ address });
     if (!state.poolError) setAddress('');
   };
@@ -125,7 +123,7 @@ export function PoolCard({ a }) {
       {s.poolDone ? <T testID="pool-done" small style={{ marginTop: 8 }}>{s.poolDone}</T> : null}
       {s.poolError ? <Alert testID="pool-error">{s.poolError}</Alert> : null}
       <Actions>
-        <Button kind="primary" testID="pool-stake" disabled={busy} label={s.poolBusy === 'stake' ? 'Staking…' : 'Stake with pool'} onPress={stake} />
+        <Button kind="primary" testID="pool-stake" disabled={busy} needs={[address]} label={s.poolBusy === 'stake' ? 'Staking…' : 'Stake with pool'} onPress={stake} />
         {p.address ? <Button testID="pool-unstake" disabled={busy} label={s.poolBusy === 'unstake' ? 'Unstaking…' : 'Unstake'} onPress={() => a.unstakeFromPool()} /> : null}
       </Actions>
     </Card>

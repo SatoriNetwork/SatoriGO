@@ -23,6 +23,7 @@ const draw = async (a = actions()) => {
 };
 const set = (o) => act(async () => { Object.assign(state, o); });
 const press = (name) => fireEvent.press(screen.getByRole('button', { name }));
+const off = (name) => screen.getByRole('button', { name }).props.accessibilityState.disabled;
 const type = (label, value) => fireEvent.changeText(screen.getByLabelText(label), value);
 const said = (node = screen.toJSON(), out = []) => {
   if (typeof node === 'string') out.push(node);
@@ -98,15 +99,19 @@ test('a buyer, earnings, and their channel’s payout and grace', async () => {
   expect(said()).toContain(SHORT);
   expect(screen.queryByLabelText('Address its payments go to')).toBeNull();
   await press(/Channel details/);
-  await press('Set');
-  expect(a.setPayout).not.toHaveBeenCalled();
+  expect(off('Set')).toBe(true);
   await type('Address its payments go to', PAYOUT);
+  expect(off('Set')).toBe(false);
   await press('Set');
   expect(a.setPayout).toHaveBeenCalledWith('c1', { payout: PAYOUT });
   expect(screen.getByLabelText('Address its payments go to').props.value).toBe('');
+  expect(off('Set')).toBe(true);
   expect(screen.getByText('Grace period 1 day')).toBeTruthy();
   expect(screen.getByLabelText('Grace period, in days').props.value).toBe('1');
+  await type('Grace period, in days', '');
+  expect(off('Set days')).toBe(true);
   await type('Grace period, in days', '3');
+  expect(off('Set days')).toBe(false);
   await press('Set days');
   expect(a.setGrace).toHaveBeenCalledWith('c1', { days: '3' });
   expect(screen.getByText(/How long a stopped buyer waits before taking back what is left\./)).toBeTruthy();
@@ -133,7 +138,10 @@ test('a stopped one with something left: Take back, to the wallet or an address'
   expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   await press('Take back');
   expect(a.takeBack).toHaveBeenLastCalledWith('c9', { amount: '0.05', to: '' });
+  await type('SATORI to take back from eth', '');
+  expect(off('Take back')).toBe(true);
   await type('SATORI to take back from eth', '0.01');
+  expect(off('Take back')).toBe(false);
   await type('Address to send it to (the wallet if empty)', PAYOUT);
   await press('Take back');
   expect(a.takeBack).toHaveBeenLastCalledWith('c9', { amount: '0.01', to: PAYOUT });

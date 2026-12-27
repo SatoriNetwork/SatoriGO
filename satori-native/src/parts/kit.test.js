@@ -22,6 +22,19 @@ test('a disabled button says so and does nothing', async () => {
   expect(screen.getByRole('button', { name: 'Save', disabled: true })).toBeTruthy();
 });
 
+test('a button that needs fields is off while one of them is empty', async () => {
+  const press = jest.fn();
+  const { rerender } = await render(<Button label="Save" onPress={press} needs={['0x1', '']} />);
+  expect(screen.getByRole('button', { name: 'Save' }).props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(press).not.toHaveBeenCalled();
+  await rerender(<Button label="Save" onPress={press} needs={['0x1', 'Ranges']} />);
+  await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+  expect(press).toHaveBeenCalledTimes(1);
+  await rerender(<Button label="Save" onPress={press} needs={['0x1']} disabled />);
+  expect(screen.getByRole('button', { name: 'Save' }).props.accessibilityState.disabled).toBe(true);
+});
+
 test('a primary button is the accent, in light and in dark', async () => {
   await render(<Button label="Claim" kind="primary" />);
   expect(flat(screen.getByRole('button'))).toMatchObject({ backgroundColor: LIGHT.accent });
