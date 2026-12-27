@@ -1,6 +1,7 @@
 // Where SQLite behaves unlike DuckDB, or node:sqlite unlike the phone's op-sqlite, without saying so.
 import { beforeEach, describe, expect, test } from 'vitest';
 import { memoryConn } from '../../test/memory-db.js';
+import { openDb } from './index.js';
 
 let conn;
 beforeEach(async () => { conn = await memoryConn(); });
@@ -42,5 +43,55 @@ describe('the driver binds and runs as the phone does', () => {
     await expect(failed).rejects.toThrow('no');
     await other;
     expect(await conn.all('SELECT a FROM t')).toEqual([{ a: 'theirs' }]);
+  });
+});
+
+describe('the database keeps what DuckDB kept to', () => {
+  let db;
+  beforeEach(async () => {
+    db = await openDb(conn);
+    await db.addObservations([{ stream_uuid: 'u', name: 'n', meta: null, ts: 1000, value: 1 }]);
+  });
+  const pred = (o) => ({ stream_uuid: 'u', made_at: 100, model: 'm', t1: 1, t2: 2, observed_at: '100', hash: 'h', ...o });
+
+  test('a column holds only its type (STRICT), and a fraction for a whole-number column is rounded', async () => {
+    await expect(conn.run("INSERT INTO observations VALUES ('u', 'soon', 1)")).rejects.toThrow();
+    await expect(conn.run("INSERT INTO observations VALUES ('u', 2000, 'much')")).rejects.toThrow();
+    await db.addObservations([{ stream_uuid: 'u', name: 'n', meta: null, ts: 2000.7, value: 2 }]);
+    expect((await db.history('u')).map((o) => o.ts)).toEqual([1000, 2001]);
+  });
+
+  test('a row with no value is refused, not skipped like a second seen twice, and nothing of its call is kept', async () => {
+    await expect(db.addObservations([{ stream_uuid: 'v', name: 'v', meta: null, ts: 1, value: 1 },
+      { stream_uuid: 'v', name: 'v', meta: null, ts: 2, value: null }])).rejects.toThrow();
+    expect([await db.history('v'), (await db.streams()).map((r) => r.uuid)]).toEqual([[], ['u']]);
+  });
+
+  test('an id is never used again, also after its row is gone', async () => {
+    const [first] = await db.addPredictions([pred()]);
+    await db.dropPending(1000);
+    const [second] = await db.addPredictions([pred()]);
+    expect(second).toBeGreaterThan(first);
+    const a = await db.addActivity({ at: 1, kind: 'open', level: 'ok', data: {} });
+    await db.pruneActivity(10);
+    expect(await db.addActivity({ at: 2, kind: 'open', level: 'ok', data: {} })).toBeGreaterThan(a);
+  });
+
+  test('a yes or no comes back true or false, from every read of a relay stream', async () => {
+    const sub = { uuid: 'r', stream_name: 's', provider_pubkey: 'p', name: 'S', cadence_seconds: 60, now: 1 };
+    const of = (r) => [r.active, r.predict];
+    expect(of(await db.subscribeRelay(sub))).toEqual([true, false]);
+    await db.setRelayPredict('r', true);
+    await db.unsubscribeRelay('r');
+    expect(of(await db.relayStream('r'))).toEqual([false, true]);
+    expect((await db.relayStreams()).map(of)).toEqual([[false, true]]);
+  });
+
+  test('more rows than one statement takes: all in one call', async () => {
+    const list = Array.from({ length: 2500 }, (_, i) => ({ stream_uuid: `s${i}`, name: `n${i}`, meta: null, ts: 1, value: i }));
+    expect(await db.addObservations(list)).toHaveLength(2500);
+    const ids = await db.addPredictions(list.map((o) => pred({ stream_uuid: o.stream_uuid, obs_ts: 1 })));
+    expect(ids).toEqual(Array.from({ length: 2500 }, (_, i) => ids[0] + i));
+    expect(await db.unpredicted()).toEqual(['u']);
   });
 });

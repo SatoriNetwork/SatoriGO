@@ -24,6 +24,10 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/parts/{style,text,draw,kit,table,clipboard,turnOn,motion}.js`: new here, the look of the site's `style.css` and the pieces the screens share
 - `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's
 - `src/keys/{keys.js,keys.test.js}`: only the public key, the address, signing and a new secret, with no words and nothing typed; the test uses published secrets and ones made as it runs
+- `src/db/index.js`: SQLite's SQL where the site's is DuckDB's; it takes a driver (`src/db/driver.js`), many rows go as `VALUES` in one statement, a relay stream's `active` and `predict` are turned back into true and false, and a fraction for a whole-number column is rounded as DuckDB rounded it
+- `src/db/schema.js`: the same 18 migrations in SQLite: STRICT tables, `AUTOINCREMENT` for the sequences, 1 and 0 for booleans, bare columns beside `max()` for `arg_max`. Migration 7 does nothing: it moved the keys of the site's Docker texts, which a phone's database never held
+- `src/db/db.test.js`: raw SQL goes through the driver; the checkpoint test says what SQLite gives (every commit is in the database file, no journal beside it); the 12 tests of migration 7 are gone with it; DuckDB's `range()` is a recursive query
+- `src/db/{opfs,recover}.js`: not copied yet
 - `src/db/{driver,driver-node,driver-phone}.js`, `src/db/driver.test.js`, `test/memory-db.js`: new here, SQLite where the site has DuckDB (the phone's op-sqlite, Node's `node:sqlite` in tests)
 - `src/db/{device,device-storage,device-phone}.js`, `src/db/device.test.js`: new here, what the site keeps in `localStorage`. The values are kept in memory (`device-storage.js`) until the app has op-sqlite: then `device-phone.js` becomes `device-storage.android.js`
 
