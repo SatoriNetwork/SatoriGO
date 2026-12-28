@@ -6,6 +6,7 @@ import { BLOCKED_NOTE } from '../parts/format.js';
 import { state } from '../parts/state.js';
 import { ScrollContext } from '../shell/frame.js';
 import Settings from './Settings.js';
+import { sideBySide } from './testLayout.js';
 
 const WALLET = '0x1111111111111111111111111111111111111111';
 const PUB = 'ab'.repeat(32);
@@ -168,4 +169,11 @@ test('the keyboard’s Go in Max fee saves the Base settings, as Enter does on t
   await type('Max fee (gwei)', '5');
   await fireEvent(screen.getByLabelText('Max fee (gwei)'), 'submitEditing');
   expect(a.saveBase).toHaveBeenCalledWith({ rpc: '', maxFee: '5' });
+});
+
+test('a relay’s state is under its address, as on the website at a phone’s width', async () => {
+  state.nostr = nostr({ relays: [{ url: 'wss://one.test', state: 'open', write: true }] });
+  await draw();
+  await advanced();
+  expect(sideBySide(screen.getByText('wss://one.test'), screen.getByTestId('relay-state'))).toBe(false);
 });

@@ -101,11 +101,9 @@ function Relays({ a }) {
     <View style={{ marginTop: 8 }}>
       <Heading level={3}>Satori Network</Heading>
       {s.nostr.relays.map((r) => (
-        <View key={r.url} testID="relay" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 4 }}>
-          <View style={{ flex: 1 }}>
-            <T mono small>{r.url}</T>
-            {r.for ? <T testID="relay-for" muted small>{`for ${r.for}`}</T> : null}
-          </View>
+        <View key={r.url} testID="relay" style={{ alignItems: 'flex-start', gap: 2, paddingVertical: 4 }}>
+          <T mono small>{r.url}</T>
+          {r.for ? <T testID="relay-for" muted small>{`for ${r.for}`}</T> : null}
           <Badge testID="relay-state" kind={r.state === 'open' ? 'on' : ''}>{relayText(r)}</Badge>
         </View>
       ))}
