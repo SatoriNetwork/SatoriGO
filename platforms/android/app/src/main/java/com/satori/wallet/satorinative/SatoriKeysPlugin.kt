@@ -41,6 +41,19 @@ class SatoriKeysPlugin : Plugin() {
         JSObject()
     }
 
+    /** Takes {address}; answers {message}, the text of the link in the account's entry. No key is answered. */
+    @PluginMethod
+    fun link(call: PluginCall) = attempt(call, "Your phone could not read this account's Satori link. Try again.") {
+        JSObject().put("message", store.link(requireNotNull(call.getString("address")) { "no address" }))
+    }
+
+    /** Takes {address, message, signature}: the entry's link anew. */
+    @PluginMethod
+    fun relink(call: PluginCall) = attempt(call, "Your phone could not save the new link. Try again.") {
+        store.relink(requireNotNull(call.getString("address")) { "no address" }, call.data)
+        JSObject()
+    }
+
     /** Answers {addresses}: the accounts Satori is on for, in lower case. */
     @PluginMethod
     fun list(call: PluginCall) = attempt(call, "Your phone could not read which accounts have Satori on. Try again.") {

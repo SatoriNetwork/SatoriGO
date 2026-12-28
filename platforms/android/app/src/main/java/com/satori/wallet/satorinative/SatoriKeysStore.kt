@@ -65,6 +65,18 @@ class SatoriKeysStore(folder: File, crypto: VaultCrypto) {
 
     fun remove(address: String) = files.remove(fileName(address))
 
+    /** The text of the link in the account's entry, which names its alias: all the wallet is given back of an entry. */
+    fun link(address: String): String = entry(address).getJSONObject("link").getString("message")
+
+    /** A fresh link the account signed, in place of the one in its entry. */
+    fun relink(address: String, link: JSONObject) {
+        val entry = entry(address)
+            .put("link", JSONObject().put("message", words(link, "message")).put("signature", words(link, "signature")))
+        files.set(fileName(address), entry.toString())
+    }
+
+    private fun entry(address: String) = JSONObject(requireNotNull(read(address)) { "Satori is off for the account" })
+
     private fun fileName(address: Any?): String {
         require(address is String && ADDRESS.matches(address)) { "not an account's address" }
         return address.lowercase()

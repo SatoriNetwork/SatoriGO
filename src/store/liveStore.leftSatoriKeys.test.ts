@@ -61,6 +61,8 @@ beforeEach(async () => {
     put: async () => {},
     remove: async (address) => void phone.kept.delete(address.toLowerCase()),
     rename: async (address, name) => void phone.named.set(address.toLowerCase(), name),
+    link: async () => '',
+    relink: async () => undefined,
   };
 });
 

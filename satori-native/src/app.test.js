@@ -42,7 +42,7 @@ const turnOn = (a) => {
 };
 
 /** A phone: the files stay from one app to the next, as they stay over a restart. */
-const make = () => createApp({ db: databases, keys, platform, defaults: { ...DEFAULTS, relays }, store: {
+const make = (more) => createApp({ db: databases, keys, platform, ...more, defaults: { ...DEFAULTS, relays }, store: {
   appGet: async (k) => structuredClone(kv.get(k)), // as the phone's store: a copy written, a copy read
   appPut: async (k, v) => void kv.set(k, structuredClone(v)),
   readWallets: async () => list,
@@ -602,6 +602,48 @@ async function follows(relay) {
   };
   return { uuid, predicted };
 }
+
+describe('a fresh link, signed in the wallet', () => {
+  it('registers with it, stays on the page and does not start again, however the look at the entry falls', async () => {
+    let linked; // the link the wallet keeps in the entry, once signed
+    const read = keys.read;
+    keys.read = async (a) => {
+      const entry = await read(a);
+      return entry && linked ? { ...entry, link: linked } : entry;
+    };
+    const sent = []; // the link's signature in each register
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      if (String(url).endsWith('/api/v1/auth/challenge')) return new Response(JSON.stringify({ challenge: 'c' }));
+      if (String(url).endsWith('/api/v1/peer/register')) {
+        sent.push(init.headers['wallet-signature']);
+        return new Response('{}');
+      }
+      throw new TypeError('no network in this test');
+    }));
+    const signature = `0x${'cd'.repeat(65)}`;
+    const provider = (address) => ({
+      async request({ method, params }) {
+        if (method === 'eth_requestAccounts') return [address];
+        expect(method).toBe('personal_sign');
+        linked = { message: Buffer.from(params[0].slice(2), 'hex').toString(), signature };
+        wake(); // the section is shown again as the Sign screen goes, before the answer is taken in
+        await new Promise((r) => setTimeout(r, 200));
+        return signature;
+      },
+    });
+    await app.stop();
+    app = make({ provider });
+    await app.start();
+    state.tab = 'contract';
+    await app.actions.baseRelink();
+    wake();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(state).toMatchObject({ baseError: '', baseResult: 'Linked: the Satori Service pays this wallet.', tab: 'contract' });
+    expect(linked.message).toMatch(new RegExp(`^Satori: link this alias to my wallet\\nalias: ${state.alias}\\nwallet: ${ONE}\\nissued: \\d+$`));
+    expect(sent.at(-1)).toBe(signature);
+    expect(platform.reload).not.toHaveBeenCalled();
+  });
+});
 
 describe('the day\'s run', () => {
   const run = () => app.runDaily();

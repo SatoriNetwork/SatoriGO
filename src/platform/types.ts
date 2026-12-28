@@ -258,7 +258,22 @@ export interface NativeSatoriKeys {
   rename(address: string, name: string): Promise<void>;
   /** Off for the account: its entry goes. */
   remove(address: string): Promise<void>;
+  /** The text of the link in the account's entry: it names the account's Satori alias. No key is given back. */
+  link(address: string): Promise<string>;
+  /** A fresh link, signed by the account, in place of the one in its entry: nothing else of the entry changes. */
+  relink(address: string, link: { message: string; signature: string }): Promise<void>;
 }
+
+/** What the Satori section asks the wallet to sign for `account`; `params` is the JSON of the EIP-1193 params. */
+export interface SatoriSectionRequest {
+  id: number;
+  account: string;
+  method: string;
+  params: string;
+}
+
+/** The answer to the request `id`: its result, or an EIP-1193 code with words for the person. */
+export type SatoriSectionAnswer = { id: number; result: string } | { id: number; code: number; message: string };
 
 /** How the Satori section stands: on its way, on the screen, or stopped on a crash of its own, to be started again
  *  only when asked. */
@@ -281,4 +296,9 @@ export interface NativeSatoriSection {
   onWallet(listener: () => void): () => void;
   /** Once more, after it stopped or is slow to come. */
   reload(): void;
+  /** The section asks for a signature: one at a time, answered once by `answer`. */
+  onRequest(listener: (request: SatoriSectionRequest) => void): () => void;
+  /** A request waits no more: nothing that is signed for it now reaches the section. */
+  onRequestDropped(listener: (id: number) => void): () => void;
+  answer(answer: SatoriSectionAnswer): Promise<void>;
 }

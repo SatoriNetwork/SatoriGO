@@ -70,6 +70,8 @@ function fakeKeys() {
   const keys: NativeSatoriKeys = {
     rename: vi.fn(async () => undefined),
     remove: vi.fn(async () => undefined),
+    link: vi.fn(async () => ''),
+    relink: vi.fn(async () => undefined),
     list: vi.fn(async () => [...kept]),
     put: vi.fn(async (entry) => {
       put.push(entry);
@@ -104,6 +106,9 @@ const section: NativeSatoriSection = {
   reload: () => undefined,
   onLoad: () => () => undefined,
   onWallet: () => () => undefined,
+  onRequest: () => () => undefined,
+  onRequestDropped: () => () => undefined,
+  answer: async () => undefined,
 };
 
 let svc: LiveWalletService;

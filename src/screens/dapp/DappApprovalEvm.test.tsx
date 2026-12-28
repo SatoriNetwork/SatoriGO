@@ -10,7 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 
 const sent: Record<string, unknown>[] = [];
 let walletsRecord: Record<string, unknown> = {};
@@ -272,5 +272,29 @@ describe('decodeSignMessage', () => {
     expect(decodeSignMessage('0x68656c6c6f').text).toBe('hello');
     expect(decodeSignMessage('0x00ff').text).toBeNull();
     expect(decodeSignMessage('plain words')).toMatchObject({ text: 'plain words' });
+  });
+});
+
+describe('asked by the app\'s own Satori section', () => {
+  it('takes no yes in its first second', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(
+        <DappApprovalEvm
+          pending={{ id: '1', origin: 'Satori', method: 'personal_sign', params: ['0x68690a', ADDR], walletId: 'a1' }}
+          hosted
+          satoriTab
+          settle={async () => {}}
+          frame={(children) => children}
+        />,
+      );
+      const yes = (await screen.findByTestId('dapp-approve')) as HTMLButtonElement;
+      expect(screen.getByTestId('dapp-origin').textContent).toBe('Satori');
+      expect(yes.disabled).toBe(true);
+      await act(async () => void vi.advanceTimersByTime(1000));
+      expect(yes.disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -272,6 +272,32 @@ class SatoriKeysTest {
     }
 
     @Test
+    fun aFreshLinkTakesTheOldOnesPlaceAndTheWalletReadsItsTextAlone() {
+        store().put(given(savings, created = 100))
+        val plugin = SatoriKeysPlugin().apply { open = { store() } }
+        fun call(data: JSONObject, method: SatoriKeysPlugin.(PluginCall) -> Unit) = Call(data).also { plugin.method(it) }
+        val at = JSONObject().put("address", savings)
+        val before = JSONObject(store().read(savings)!!)
+        val answer = call(at) { link(it) }.answer!!
+        assertEquals(setOf("message"), names(answer))
+        assertEquals("link this", answer.getString("message"))
+
+        val fresh = JSONObject().put("address", savings).put("message", "link anew").put("signature", "0x" + "4d".repeat(65))
+        assertNull(call(fresh) { relink(it) }.refused)
+        val after = JSONObject(store().read(savings)!!)
+        assertEquals("link anew", after.getJSONObject("link").getString("message"))
+        assertEquals("0x" + "4d".repeat(65), after.getJSONObject("link").getString("signature"))
+        // Nothing else of the entry: the time Satori was turned on stays, by which the section picks its account.
+        for (field in listOf("address", "name", "alias", "nostr", "created")) assertEquals(field, before.get(field), after.get(field))
+
+        // An account with Satori off gets no entry by this.
+        val off = call(JSONObject(fresh.toString()).put("address", spending)) { relink(it) }
+        assertEquals("Your phone could not save the new link. Try again.", off.refused)
+        assertNull(store().read(spending))
+        assertNotNull(call(JSONObject().put("address", spending)) { link(it) }.refused)
+    }
+
+    @Test
     fun turningOffNeedsNoKey() {
         store().put(given(savings))
         store().put(given(spending))
@@ -288,7 +314,10 @@ class SatoriKeysTest {
         fun marked(type: Class<*>, mark: Class<out Annotation>) =
             type.declaredMethods.filter { it.isAnnotationPresent(mark) }.map { it.name }.toSet()
         assertEquals(setOf("accounts", "read"), marked(SatoriKeysModule::class.java, ReactMethod::class.java))
-        assertEquals(setOf("put", "rename", "remove", "list"), marked(SatoriKeysPlugin::class.java, PluginMethod::class.java))
+        assertEquals(
+            setOf("put", "rename", "remove", "list", "link", "relink"),
+            marked(SatoriKeysPlugin::class.java, PluginMethod::class.java),
+        )
     }
 
     @Test

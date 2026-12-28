@@ -37,6 +37,7 @@ import { EVM_APPROVED_ORIGINS_KEY } from '../../background/evmApprovals';
 import type { TypedData } from '../../services/chain/evm/typedData';
 import type { DappCall } from '../../services/chain/evm/dappCall';
 import type { DappHostSession } from './DappApproval';
+import { useFirstSecond } from './useFirstSecond';
 
 export interface PendingEvmRequest {
   id: string;
@@ -73,6 +74,8 @@ export interface DappApprovalEvmProps {
   session?: DappHostSession;
   settle(payload: { result?: unknown; error?: unknown; approveOrigin?: string; walletId?: string }): Promise<void>;
   frame(children: ReactNode): ReactNode;
+  /** Asked by the app's own Satori section: a yes takes no press in its first second. */
+  satoriTab?: boolean;
 }
 
 function shortAddress(addr: string): string {
@@ -109,7 +112,7 @@ export function personalSignMessage(params: readonly unknown[]): unknown {
 
 const toWei = (v: unknown): bigint => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? BigInt(v) : 0n);
 
-export function DappApprovalEvm({ pending, hosted, session, settle, frame }: DappApprovalEvmProps) {
+export function DappApprovalEvm({ pending, hosted, session, settle, frame, satoriTab }: DappApprovalEvmProps) {
   const [wallet, setWallet] = useState<EvmWalletInfo | null>(null);
   const [choices, setChoices] = useState<EvmWalletInfo[]>([]);
   const [chain, setChain] = useState<EvmChainInfo | null>(null);
@@ -260,6 +263,8 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame }: Dap
   /** The hosting page's unlocked service, when it shows this very account. */
   const shared = hosted && session && session.unlocked && wallet && session.activeWalletId === wallet.id ? session : null;
   const needPassword = !shared && ((wallet?.appProtected ?? false) || !(wallet?.passwordless ?? false));
+  // The review is a screen of its own: Confirm stands where Review was, under a second tap.
+  const yesArmed = useFirstSecond(!!satoriTab, loading ? null : review ? 'review' : 'ask');
 
   /** Run `fn` with an unlocked service for the connected account: the lent
    *  one, or a fresh one unlocked with the typed password and locked after
@@ -648,7 +653,7 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame }: Dap
                 loading={working}
                 icon={working ? undefined : <ShieldCheck size={16} />}
                 data-testid="dapp-approve"
-                disabled={!wallet || (isTyped && !typed)}
+                disabled={!wallet || (isTyped && !typed) || !yesArmed}
                 onClick={() => void approveSign()}
               >
                 Sign
@@ -752,13 +757,13 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame }: Dap
                   loading={working}
                   icon={working ? undefined : <ShieldCheck size={16} />}
                   data-testid="dapp-confirm"
-                  disabled={!!review.plan.shortfall || !!review.plan.capRefusal}
+                  disabled={!!review.plan.shortfall || !!review.plan.capRefusal || !yesArmed}
                   onClick={() => void confirmSend()}
                 >
                   Confirm &amp; Send
                 </Button>
               ) : (
-                <Button block loading={working} data-testid="dapp-approve" disabled={!wallet || !txTo || !!callError} onClick={() => void reviewSend()}>
+                <Button block loading={working} data-testid="dapp-approve" disabled={!wallet || !txTo || !!callError || !yesArmed} onClick={() => void reviewSend()}>
                   Review
                 </Button>
               )}

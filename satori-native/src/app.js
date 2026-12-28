@@ -1,7 +1,8 @@
 // The app's wiring: the website's src/main.js, the page taken out. It fills `state` and makes the calls; the frame and the
 // screens draw it. The wallet turns Satori on for an account and gives the section that account's alias and Nostr key
 // (keys); here each such account has its database, the one in use runs the neuron, and the day's run does the others'.
-// The wallet never signs here: what needs it refuses by the logic's own path (NO_SIGNER).
+// The wallet signs here only a fresh link (relinkWallet), on its own Sign screen; what else needs it refuses by the
+// logic's own path (NO_SIGNER).
 //
 //   app()                          // the phone's, one a JavaScript runtime: { actions, start(), runDaily() }
 //   const section = createApp({ db, keys, platform, store? })   // on whatever is given (the tests')
@@ -16,6 +17,7 @@
 //               when it was turned on) or null; record(entry) → the keys record of it (session.js); restKey() → what
 //               seals and opens it }
 //   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, version }
+//   provider: (address) → the app's wallet for that account, EIP-1193 (shell/walletProvider.js); none: it cannot sign
 //   store:    { appGet, appPut, readWallets, writeWallets } (wallets.js's)
 import './platform/globals'; // first: the day's job loads this file with no frame to install them
 import { formatEther, getAddress, isAddress, zeroAddress } from 'viem';
@@ -28,7 +30,9 @@ import { shortHash, fmtNum } from './parts/format.js';
 import { readPref, writePref, GAME_KEY, snapshotOf, readSnapshot, writeSnapshot, dropSnapshot } from './parts/prefs.js';
 import { env } from './platform/env.js';
 import { DEFAULTS as CHAIN } from './chain/config.js';
-import { same } from './chain/index.js';
+import { same, toAccount } from './chain/index.js';
+import { connectedWallet } from './keys/connect.js';
+import { linkMessage } from './keys/link.js';
 import { directionToDisplay, orientationFor } from './chain/streamOrientation.js';
 import { createCentral } from './central/index.js';
 import { cycle, registerSession, createPoller, centralStatus as statusOf, firstPollAt, SERVICE_PAUSED } from './neuron/index.js';
@@ -81,7 +85,7 @@ const DEV_FEE_DONE = {
   giveUp: () => "Given up for good: only its payees' agreement can redirect it now.",
 };
 
-export function createApp({ db: databases, keys, platform, store = { appGet, appPut, readWallets, writeWallets }, defaults }) {
+export function createApp({ db: databases, keys, platform, provider, store = { appGet, appPut, readWallets, writeWallets }, defaults }) {
   // app.satorinet.io's build's settings in the app (platform/env.js); in Node none is set, as in the site's tests
   const DEFAULTS = defaults ?? defaultsFrom(env, BUILD_DEFAULTS);
   const DEFAULT_CENTRAL = DEFAULTS.central;
@@ -94,6 +98,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   let nostr = null; // the Nostr flow
   let central = null;
   let registration = null; // this start's register result
+  let linking = false; // a fresh link is being signed: the entry's link changes under the heartbeat
   let poller = null;
   let base = null; // the Base flow
   let pool = null; // the pool this wallet stakes with (neuron/pool.js): read when the Satori Service page opens
@@ -512,7 +517,9 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       return startAgain(dropSnapshot);
     }
     // off and on again between two looks leaves it on, with a new link: only a start reads that one
-    if (why === 'visible' && (await keys.read(state.wallet))?.link.signature !== session.record.link.signature) return startAgain();
+    if (why === 'visible' && !linking && (await keys.read(state.wallet))?.link.signature !== session.record.link.signature) {
+      return startAgain();
+    }
     await showWallets(list);
     await activity.beat();
     catchUpAll({ poll: poller.catchUp, base: base.catchUp, relays: nostr.catchUp, train: () => void trainer.run() }, why);
@@ -782,9 +789,27 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
 
   /** What needs the wallet goes on, and the logic refuses it where it asks for the signer. */
   const withWallet = (_slot, fn) => fn();
-  /** A fresh link to the alias: only the wallet signs one. */
+  /**
+   * A fresh link to the alias, issued now: only the wallet signs one. It keeps it in the account's entry, where the
+   * session reads it from, so it is registered at once with no start anew.
+   */
   async function relinkWallet() {
-    throw new Error(NO_SIGNER);
+    if (!provider) throw new Error(NO_SIGNER);
+    const address = session.walletPublic.evmAddress;
+    const signer = toAccount(connectedWallet({ address, name: 'Your wallet', provider: provider(address) }));
+    const message = linkMessage({ alias: session.alias.evmAddress, wallet: address, issued: Math.floor(nowS()) });
+    linking = true;
+    try {
+      await signer.signMessage({ message });
+      await session.load();
+    } finally {
+      linking = false;
+    }
+    await registerWith(central);
+    if (registration?.ok && registration.walletMismatch) {
+      throw new Error(`The Satori Service did not take the link${registration.walletLinkError ? `: ${registration.walletLinkError}` : ''}.`);
+    }
+    return registration;
   }
 
   const actions = createActions({

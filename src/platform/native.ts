@@ -32,6 +32,8 @@ import type {
   NativePhoneLock,
   NativeSatoriKeys,
   NativeSatoriSection,
+  SatoriSectionAnswer,
+  SatoriSectionRequest,
   SatoriKeysEntry,
   SatoriSectionLoad,
   PermissionAnswer,
@@ -310,6 +312,7 @@ const SatoriSection = /* @__PURE__ */ registerPlugin<{
   hide(): Promise<void>;
   cover(options: { on: boolean }): Promise<void>;
   reload(): Promise<void>;
+  answer(answer: SatoriSectionAnswer): Promise<void>;
   addListener(name: string, listener: (event: never) => void): Promise<{ remove(): Promise<void> }>;
 }>('SatoriSection');
 
@@ -327,6 +330,9 @@ export const nativeSatoriSection: NativeSatoriSection | null = isAndroid
       onLoad: (listener) => sectionHeard<{ state: SatoriSectionLoad }>('load', (e) => listener(e.state)),
       onWallet: (listener) => sectionHeard('wallet', () => listener()),
       reload: () => void SatoriSection.reload(),
+      onRequest: (listener) => sectionHeard<SatoriSectionRequest>('request', listener),
+      onRequestDropped: (listener) => sectionHeard<{ id: number }>('requestDropped', (e) => listener(e.id)),
+      answer: (answer) => SatoriSection.answer(answer),
     }
   : null;
 
@@ -336,6 +342,8 @@ const SatoriKeys = /* @__PURE__ */ registerPlugin<{
   put(entry: SatoriKeysEntry): Promise<void>;
   rename(options: { address: string; name: string }): Promise<void>;
   remove(options: { address: string }): Promise<void>;
+  link(options: { address: string }): Promise<{ message: string }>;
+  relink(options: { address: string; message: string; signature: string }): Promise<void>;
 }>('SatoriKeys');
 
 export const nativeSatoriKeys: NativeSatoriKeys | null = isAndroid
@@ -344,5 +352,7 @@ export const nativeSatoriKeys: NativeSatoriKeys | null = isAndroid
       put: (entry) => SatoriKeys.put(entry),
       rename: (address, name) => SatoriKeys.rename({ address, name }),
       remove: (address) => SatoriKeys.remove({ address }),
+      link: async (address) => (await SatoriKeys.link({ address })).message,
+      relink: (address, link) => SatoriKeys.relink({ address, ...link }),
     }
   : null;

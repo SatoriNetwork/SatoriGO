@@ -49,6 +49,8 @@ function fakeKeys() {
     },
     rename: async () => undefined,
     remove: async (address) => void kept.delete(address.toLowerCase()),
+    link: async () => '',
+    relink: async () => undefined,
   };
   return { keys, kept, put };
 }

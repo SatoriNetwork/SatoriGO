@@ -28,6 +28,9 @@ const section = {
     asksWallet = listener;
     return () => undefined;
   }),
+  onRequest: vi.fn(() => () => undefined),
+  onRequestDropped: vi.fn(() => () => undefined),
+  answer: vi.fn(async () => undefined),
 } satisfies NativeSatoriSection;
 
 const tab = () => (
