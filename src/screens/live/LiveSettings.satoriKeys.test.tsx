@@ -118,6 +118,40 @@ describe('Settings > Satori', () => {
     expect(row()).toBeNull();
   });
 
+  it('shows no row until the shell has said the switch is on, nor where it cannot say', async () => {
+    for (const on of [() => new Promise<boolean>(() => {}), async () => Promise.reject(new Error('no answer'))]) {
+      phoneKeys.keys.on = on;
+      await open();
+      expect(row()).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('does not show an account as off where the phone cannot say which are on: no switch, and why', async () => {
+    phoneKeys.kept.add(ACCOUNT.toLowerCase());
+    phoneKeys.keys.list = async () => Promise.reject(new Error('the folder cannot be listed'));
+    await open();
+    await toSatori();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe('Could not read which accounts have Satori on.');
+  });
+
+  it('turns it off also where the choice cannot be remembered', async () => {
+    phoneKeys.kept.add(ACCOUNT.toLowerCase());
+    await open();
+    await toSatori();
+    const storage = (await import('../../services/storage')).getStorage();
+    const set = storage.set.bind(storage);
+    vi.spyOn(storage, 'set').mockImplementation(async (key, value) => {
+      if (key === 'satoriNotNow') throw new Error('full');
+      await set(key, value);
+    });
+    await press(theSwitch());
+    expect([...phoneKeys.kept]).toEqual([]);
+    expect(reads()).toBe('false');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('turns Satori on for the open account by the tab’s own question and yes', async () => {
     await open();
     await toSatori();

@@ -1,5 +1,6 @@
 package com.satori.wallet.satorinative
 
+import android.content.ContextWrapper
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactMethod
 import com.getcapacitor.JSObject
@@ -13,7 +14,10 @@ import java.io.File
 import java.io.IOException
 import java.lang.reflect.Proxy
 import java.security.GeneralSecurityException
+import java.security.Provider
+import java.security.Security
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -80,6 +84,31 @@ class SatoriKeysTest {
 
         val onDisk = String(folder.listFiles()!!.single().readBytes(), Charsets.ISO_8859_1)
         for (plain in listOf("1a1a1a", "2b2b2b", "Savings", "link this")) assertFalse(plain, onDisk.contains(plain))
+    }
+
+    @Test
+    fun theAppKeepsThemInAFolderOfTheirOwnUnderAKeyOfTheirOwn() {
+        // The phone's key store, under the name Android's is asked for, holding the Satori keys' key and the vault's.
+        val android = object : Provider("AndroidKeyStore", 1.0, "the phone's, for this test") {
+            init {
+                putService(object : Provider.Service(this, "KeyStore", "AndroidKeyStore", "test", null, null) {
+                    override fun newInstance(constructorParameter: Any?) = phone.spi
+                })
+            }
+        }
+        phone.make("com.satori.wallet.vault.v1")
+        val own = phone.make("com.satori.wallet.satori-keys.v1")
+        Security.addProvider(android)
+        try {
+            val context = object : ContextWrapper(null) {
+                override fun getFilesDir() = tmp.root
+            }
+            context.satoriKeys().put(given())
+        } finally {
+            Security.removeProvider(android.name)
+        }
+        assertEquals(listOf("satori-keys"), tmp.root.list()!!.toList())
+        assertNotNull(SatoriKeysStore(folder, VaultCrypto { own }).read(savings))
     }
 
     @Test
@@ -174,6 +203,13 @@ class SatoriKeysTest {
         assertThrows(IOException::class.java) { store().read(savings) }
         assertThrows(IOException::class.java) { store().accounts() }
         assertThrows(IOException::class.java) { store().list() }
+        // Nor is a key made over entries that may be there.
+        assertThrows(GeneralSecurityException::class.java) { store().put(given()) }
+        assertEquals(0, phone.made)
+        val plugin = SatoriKeysPlugin().apply { open = { store() } }
+        val listed = Call(JSONObject()).also { plugin.list(it) }
+        assertNull(listed.answer)
+        assertNotNull(listed.refused)
     }
 
     @Test
@@ -208,12 +244,16 @@ class SatoriKeysTest {
             "alias" to null, "alias" to "1A".repeat(32), "alias" to "1a".repeat(31), "nostr" to null, "nostr" to "xy".repeat(32),
             "link" to null, "link" to "a link", "link" to link("", "s"), "link" to link("m", ""), "link" to link("m", 5),
             "created" to null, "created" to "100", "created" to 0, "created" to 1.5,
+            // A key in the wrong place is not said back either.
+            "address" to "4d".repeat(32), "nostr" to "4D".repeat(32),
         )
         for ((field, value) in broken) {
             val entry = given()
             if (value == null) entry.remove(field) else entry.put(field, value)
             val refused = assertThrows("$field $value", IllegalArgumentException::class.java) { store().put(entry) }
-            assertFalse(refused.message!!.contains("2b2b"))
+            // What is refused goes to the phone's log: nothing that was given is in it.
+            val given = listOfNotNull("1a1a", "2b2b", "3c3c", value as? String).filter { it.length > 1 }
+            for (secret in given) assertFalse("$field: ${refused.message}", refused.message!!.contains(secret))
         }
         assertEquals(before, disk())
     }
@@ -256,10 +296,12 @@ class SatoriKeysTest {
 
     @Test
     fun aFailedReadRejectsAndOffResolvesNull() {
+        val said = mutableListOf<Any?>()
         fun answered(read: () -> String?): List<Pair<String, Any?>> {
             val calls = mutableListOf<Pair<String, Any?>>()
             val promise = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Promise::class.java)) { _, method, args ->
                 calls += method.name to args?.firstOrNull()
+                said.addAll(args.orEmpty())
                 null
             } as Promise
             promise.answer(read)
@@ -271,6 +313,9 @@ class SatoriKeysTest {
         store().put(given())
         phone.answers = false
         assertEquals(listOf("reject" to "satori-keys"), answered { store().read(savings) })
+        // What was thrown can quote what was read: none of it is handed to the section.
+        answered { throw JSONException("Unterminated string in {\"alias\":\"${"1a".repeat(32)}") }
+        assertFalse(said.toString(), said.toString().contains("1a1a"))
     }
 
     private class Call(data: JSONObject) : PluginCall(null, "SatoriKeys", "1", "test", JSObject(data.toString())) {
@@ -292,10 +337,15 @@ class SatoriKeysTest {
             return (0 until list.length()).map(list::getString)
         }
 
-        assertNotNull(call(given()) { put(it) }.answer)
-        assertNotNull(call(given(spending)) { put(it) }.answer)
+        // No answer of the wallet's side holds anything of an entry: the list is addresses, the rest is empty.
+        fun answer(data: JSONObject = JSONObject(), method: SatoriKeysPlugin.(PluginCall) -> Unit) =
+            call(data, method).answer!!.toString()
+        assertEquals("{}", answer(given()) { put(it) })
+        assertEquals("{}", answer(given(spending)) { put(it) })
+        assertEquals("{}", answer(given(spending, name = "Holidays")) { rename(it) })
+        assertEquals(setOf("addresses"), names(call { list(it) }.answer!!))
         assertEquals(listOf(savings.lowercase(), spending.lowercase()), listed())
-        assertNotNull(call(JSONObject().put("address", spending)) { remove(it) }.answer)
+        assertEquals("{}", answer(JSONObject().put("address", spending)) { remove(it) })
         assertEquals(listOf(savings.lowercase()), listed())
         assertNotNull(call(JSONObject().put("address", "liveWallets")) { remove(it) }.refused)
         assertNotNull(call { remove(it) }.refused)
@@ -303,7 +353,7 @@ class SatoriKeysTest {
         assertNotNull(call(JSONObject().put("address", savings)) { remove(it) }.answer)
         assertEquals(emptyList<String>(), listed())
         call(given()) { put(it) }
-        assertNotNull(call { removeAll(it) }.answer)
+        assertEquals("{}", answer { removeAll(it) })
         assertEquals(emptyList<String>(), listed())
     }
 

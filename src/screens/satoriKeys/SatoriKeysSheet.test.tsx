@@ -72,6 +72,17 @@ describe('the sheet that turns Satori on for an account', () => {
     expect(yes).toHaveBeenCalledTimes(1);
   });
 
+  it('counts its first second again where it comes to show another account', () => {
+    const { rerender } = render(sheet());
+    wait();
+    rerender(sheet({ address: '0x' + '22'.repeat(20) }));
+    fireEvent.click(yesButton());
+    expect(yes).not.toHaveBeenCalled();
+    wait();
+    fireEvent.click(yesButton());
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
   it('takes no press while busy, the phone’s Back included', () => {
     const { rerender } = render(sheet());
     wait();

@@ -146,6 +146,31 @@ describe('an account leaving the wallet', () => {
     expect(on()).toEqual([]);
   }, 30_000);
 
+  it('takes the keys before a reset wipes the wallets, so an app killed between leaves none', async () => {
+    await two();
+    const atWipe: number[] = [];
+    const wipe = storage.remove.bind(storage);
+    storage.remove = async (key) => {
+      if (key === 'liveWallets') atWipe.push(phone.kept.size);
+      await wipe(key);
+    };
+    await useLiveStore.getState().resetLiveWallet();
+    expect(atWipe).toEqual([0]);
+  }, 30_000);
+
+  it('holds back no removal and no reset where the phone cannot take the keys', async () => {
+    await two();
+    const no = async () => {
+      throw new Error('the disk would not');
+    };
+    phone.keys!.remove = no;
+    phone.keys!.removeAll = no;
+    await remove('First');
+    expect((await liveService().listWallets()).map((w) => w.name).sort()).toEqual(['Coins', 'Second']);
+    await useLiveStore.getState().resetLiveWallet();
+    expect(await liveService().listWallets()).toEqual([]);
+  }, 30_000);
+
   it('takes them however it left, at the next read of the list: a restore, a removal the phone did not finish', async () => {
     const { first, second } = await two();
     phone.kept.add('0x' + '11'.repeat(20));

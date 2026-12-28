@@ -445,6 +445,22 @@ describe("The app's task on Android", () => {
   });
 });
 
+// The vault and the Satori keys are sealed under keys that never leave the phone, and nor do their files.
+describe("The app's files on Android", () => {
+  it('leave the phone by no backup and no copy to a new phone', () => {
+    const read = (path: string) =>
+      readFileSync(new URL(`../../platforms/android/app/src/main/${path}`, import.meta.url), 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+    const application = read('AndroidManifest.xml').match(/<application\b[^>]*>/)?.[0];
+    expect(application).toContain('android:allowBackup="false"');
+    expect(application).toContain('android:dataExtractionRules="@xml/data_extraction_rules"');
+    const rules = read('res/xml/data_extraction_rules.xml');
+    for (const way of ['cloud-backup', 'device-transfer']) {
+      expect(rules.match(new RegExp(`<${way}>([\\s\\S]*?)</${way}>`))?.[1]).toContain('<exclude domain="file" />');
+    }
+    expect(rules).not.toContain('<include');
+  });
+});
+
 // Capacitor's cookie plugin makes itself the cookie jar of every request the phone's own HTTP makes
 // (satorinet.io, Phone data's server), kept on disk: a server could then tell one phone's
 // requests apart for good. The extension sends no cookie, and PRIVACY.md says there are none.

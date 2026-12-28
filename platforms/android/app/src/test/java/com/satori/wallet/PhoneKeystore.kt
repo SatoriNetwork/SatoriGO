@@ -23,26 +23,25 @@ internal class PhoneKeystore {
         KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { keys[alias] = it }
     }
 
-    val store: () -> KeyStore = {
-        val spi = object : KeyStoreSpi() {
-            override fun engineGetKey(alias: String, password: CharArray?): Key? = if (!answers || silentFor-- > 0) null else keys[alias]
-            override fun engineContainsAlias(alias: String) = answers && alias in keys
-            override fun engineIsKeyEntry(alias: String) = engineContainsAlias(alias)
-            override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
-            override fun engineGetCertificateChain(alias: String) = null
-            override fun engineGetCertificate(alias: String) = null
-            override fun engineGetCreationDate(alias: String) = null
-            override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<out Certificate>?) = fail()
-            override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<out Certificate>?) = fail()
-            override fun engineSetCertificateEntry(alias: String, cert: Certificate) = fail()
-            override fun engineDeleteEntry(alias: String) = fail()
-            override fun engineAliases() = Collections.enumeration(keys.keys)
-            override fun engineSize() = keys.size
-            override fun engineIsCertificateEntry(alias: String) = false
-            override fun engineGetCertificateAlias(cert: Certificate) = null
-            override fun engineStore(stream: OutputStream?, password: CharArray?) = fail()
-            private fun fail(): Unit = throw AssertionError("not used")
-        }
-        object : KeyStore(spi, null, "test") {}.apply { load(null) }
+    val spi: KeyStoreSpi = object : KeyStoreSpi() {
+        override fun engineGetKey(alias: String, password: CharArray?): Key? = if (!answers || silentFor-- > 0) null else keys[alias]
+        override fun engineContainsAlias(alias: String) = answers && alias in keys
+        override fun engineIsKeyEntry(alias: String) = engineContainsAlias(alias)
+        override fun engineLoad(stream: InputStream?, password: CharArray?) = Unit
+        override fun engineGetCertificateChain(alias: String) = null
+        override fun engineGetCertificate(alias: String) = null
+        override fun engineGetCreationDate(alias: String) = null
+        override fun engineSetKeyEntry(alias: String, key: Key, password: CharArray?, chain: Array<out Certificate>?) = fail()
+        override fun engineSetKeyEntry(alias: String, key: ByteArray, chain: Array<out Certificate>?) = fail()
+        override fun engineSetCertificateEntry(alias: String, cert: Certificate) = fail()
+        override fun engineDeleteEntry(alias: String) = fail()
+        override fun engineAliases() = Collections.enumeration(keys.keys)
+        override fun engineSize() = keys.size
+        override fun engineIsCertificateEntry(alias: String) = false
+        override fun engineGetCertificateAlias(cert: Certificate) = null
+        override fun engineStore(stream: OutputStream?, password: CharArray?) = fail()
+        private fun fail(): Unit = throw AssertionError("not used")
     }
+
+    val store: () -> KeyStore = { object : KeyStore(spi, null, "test") {}.apply { load(null) } }
 }

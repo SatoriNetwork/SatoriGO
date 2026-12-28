@@ -27,6 +27,17 @@ vi.mock('../../services/chain/engine', async (orig) => ({
 }));
 
 const phone = vi.hoisted(() => ({ keys: null as NativeSatoriKeys | null }));
+/** Each private key handed to the Base signing code: the very buffer, and what was in it. */
+const handed = vi.hoisted(() => [] as { buffer: Uint8Array; held: string }[]);
+vi.mock('../../services/chain/evm', async (orig) => {
+  const real = await orig<typeof import('../../services/chain/evm')>();
+  const note = (buffer: Uint8Array) => void handed.push({ buffer, held: Buffer.from(buffer).toString('hex') });
+  return {
+    ...real,
+    privateKeyToEvmKey: (key: Uint8Array) => (note(key), real.privateKeyToEvmKey(key)),
+    personalSignBytes: (message: Uint8Array, key: Uint8Array) => (note(key), real.personalSignBytes(message, key)),
+  };
+});
 vi.mock('#platform-native', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   get nativeSatoriKeys() {
@@ -339,6 +350,34 @@ describe('turning Satori on for the open account', () => {
       'A different account is open now, so Satori was not turned on. Tap Not now, then try again.',
     );
     expect(phoneKeys.put).toEqual([]);
+  });
+
+  it('zeroes the private keys a yes makes on the way: the alias’s, and the account’s that signs the link', async () => {
+    await open();
+    handed.length = 0;
+    await turnOn();
+    const account = '1ab42cc412b618bdea3a599e3c9bae199ebf030895b039e9db1e30dafb12b727';
+    expect(handed.map((k) => k.held)).toEqual([ENTRY.alias, account]);
+    for (const { buffer } of handed) expect(buffer.every((b) => b === 0)).toBe(true);
+  });
+
+  // An account switched in between would put one account's keys and link under another's address.
+  it('lets nothing in between seeing which account is open and reading its keys and signature', async () => {
+    await open();
+    let waited = false;
+    const late: boolean[] = [];
+    const address = svc.getAddress.bind(svc);
+    const derive = svc.satoriDerivedKeys.bind(svc);
+    const sign = svc.personalSignEvm.bind(svc);
+    vi.spyOn(svc, 'getAddress').mockImplementationOnce(() => {
+      queueMicrotask(() => (waited = true));
+      return address();
+    });
+    vi.spyOn(svc, 'satoriDerivedKeys').mockImplementation(() => (late.push(waited), derive()));
+    vi.spyOn(svc, 'personalSignEvm').mockImplementation((message) => (late.push(waited), sign(message)));
+    await turnOn();
+    expect(late).toEqual([false, false]);
+    expect(phoneKeys.put).toStrictEqual([ENTRY]);
   });
 
   it('logs nothing, by a yes that fails or by one that works', async () => {
