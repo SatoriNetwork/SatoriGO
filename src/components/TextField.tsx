@@ -1,4 +1,13 @@
-import { useId, useState, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import {
+  useId,
+  useState,
+  type ChangeEvent,
+  type InputHTMLAttributes,
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  type TextareaHTMLAttributes,
+} from 'react';
 import { flushSync } from 'react-dom';
 import { Eye, EyeOff } from 'lucide-react';
 
@@ -9,6 +18,10 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
   prefixEl?: ReactNode;
   suffixEl?: ReactNode;
   testId?: string;
+  /** For a value too long for one line (an address): shown whole, wrapped in two rows. Otherwise it works as the
+   *  one-line box does: no line break stays in it, and Enter does what Enter does in a form's input (in the phone app
+   *  that is closing the keyboard, services/phoneGestures.ts). */
+  wrap?: boolean;
 }
 
 export function TextField({
@@ -19,15 +32,43 @@ export function TextField({
   suffixEl,
   testId,
   className,
+  wrap,
   ...rest
 }: TextFieldProps) {
   const id = useId();
+  const input = { id, 'data-testid': testId, 'aria-invalid': !!error, ...rest };
   return (
     <div className={['field', className ?? ''].filter(Boolean).join(' ')}>
       {label && <label htmlFor={id}>{label}</label>}
       <div className={`control${error ? ' invalid' : ''}`}>
         {prefixEl}
-        <input id={id} data-testid={testId} aria-invalid={!!error} {...rest} />
+        {wrap ? (
+          <textarea
+            {...(input as unknown as TextareaHTMLAttributes<HTMLTextAreaElement>)}
+            rows={2}
+            className="mono"
+            style={{ wordBreak: 'break-all' }}
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
+            onChange={(e) => {
+              // A pasted line break, as in a one-line box: dropped at the end, a space within.
+              if (/[\r\n]/.test(e.target.value)) e.target.value = e.target.value.replace(/[\r\n]+$/, '').replace(/\r\n?|\n/g, ' ');
+              rest.onChange?.(e as unknown as ChangeEvent<HTMLInputElement>);
+            }}
+            onKeyDown={(e) => {
+              // Taken already: the phone app's Return, which closes the keyboard.
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.defaultPrevented) return;
+              e.preventDefault();
+              // Enter in a form's input presses its first submit button.
+              Array.from(e.currentTarget.form?.elements ?? [])
+                .find((el): el is HTMLButtonElement => el instanceof HTMLButtonElement && el.type === 'submit')
+                ?.click();
+            }}
+          />
+        ) : (
+          <input {...input} />
+        )}
         {suffixEl}
       </div>
       {error && <span className="error" role="alert">{error}</span>}

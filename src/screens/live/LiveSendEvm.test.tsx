@@ -12,6 +12,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { installReturnClosesKeyboard } from '../../services/phoneGestures';
 
 // The store module constructs a real LiveWalletService singleton at import
 // time; stub it exactly as LiveSend.fee.test.tsx does so that construction is
@@ -849,6 +850,52 @@ describe('LiveSendEvm on a phone that writes decimals with a comma', () => {
     expect(screen.getByTestId('live-send-amount').closest('.field')?.querySelector('.error')).toHaveTextContent(
       'Enter a valid amount, digits and one decimal point only.',
     );
+    expect(quoteEvmSend).not.toHaveBeenCalled();
+  });
+});
+
+// The To box shows a whole 0x address: it wraps, and otherwise works as a one-line box does.
+describe('LiveSendEvm, the To box', () => {
+  const box = () => screen.getByTestId('live-send-to') as HTMLTextAreaElement;
+
+  it('wraps a long address in two rows instead of cutting it off', () => {
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    expect(box().tagName).toBe('TEXTAREA');
+    expect(box().rows).toBe(2);
+    expect(box()).toHaveClass('mono');
+    expect(box()).toHaveStyle({ wordBreak: 'break-all' });
+  });
+
+  it('takes a pasted line break as a one-line box does: dropped at the end, a space within', () => {
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(box(), { target: { value: `${RECIPIENT}\r\n` } });
+    expect(box().value).toBe(RECIPIENT);
+    fireEvent.change(box(), { target: { value: 'two\nlines' } });
+    expect(box().value).toBe('two lines');
+  });
+
+  it('reviews on Enter, which puts no line break in the box', async () => {
+    const quoteEvmSend = vi.fn(async () => null);
+    useLiveStore.setState({ quoteEvmSend });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(box(), { target: { value: RECIPIENT } });
+    fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '1' } });
+    // false: the key's own action, the line break, is stopped.
+    expect(fireEvent.keyDown(box(), { key: 'Enter' })).toBe(false);
+    await waitFor(() => expect(quoteEvmSend).toHaveBeenCalledTimes(1));
+  });
+
+  // Last in the file: what it installs on the document stays.
+  it("in the phone app Return only puts the keyboard away, as in the other boxes: nothing is reviewed", async () => {
+    installReturnClosesKeyboard(document);
+    const quoteEvmSend = vi.fn(async () => null);
+    useLiveStore.setState({ quoteEvmSend });
+    render(<LiveSendEvm onBack={() => {}} onDone={() => {}} />);
+    fireEvent.change(box(), { target: { value: RECIPIENT } });
+    fireEvent.change(screen.getByTestId('live-send-amount'), { target: { value: '1' } });
+    act(() => box().focus());
+    expect(fireEvent.keyDown(box(), { key: 'Enter' })).toBe(false);
+    await waitFor(() => expect(box()).not.toHaveFocus());
     expect(quoteEvmSend).not.toHaveBeenCalled();
   });
 });
