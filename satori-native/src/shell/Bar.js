@@ -48,11 +48,12 @@ export function Menu({ a }) {
   const s = useAppState();
   const c = useColors();
   // Padded as the bar is, so that a quarter of the row in from the right is where the Menu button ends, as the site's.
+  // Below, the site's 8 above the button, less the bar's edge and padding over that button.
   return (
     <View style={[StyleSheet.absoluteFill, { justifyContent: 'flex-end', alignItems: 'flex-end', paddingHorizontal: 4 }]}>
       <Pressable testID="menu-away" accessibilityLabel="Close the menu" onPress={() => { state.menuOpen = false; }} style={StyleSheet.absoluteFill} />
       <ScrollView testID="tab-menu-list" style={{
-        flexGrow: 0, minWidth: 200, maxHeight: '90%', marginVertical: 8, marginRight: '25%', padding: 6, borderRadius: 14, borderWidth: 1,
+        flexGrow: 0, minWidth: 200, maxHeight: '90%', marginTop: 8, marginBottom: 3, marginRight: '25%', padding: 6, borderRadius: 14, borderWidth: 1,
         backgroundColor: c.card, borderColor: c.line, elevation: 8,
       }}>
         {PAGES.filter((page) => !BAR.includes(page.id) && isListed(page, s)).map((page) => (

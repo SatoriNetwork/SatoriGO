@@ -98,6 +98,9 @@ test('the menu is as the site\'s: the page on is bold, and it ends where the Men
   expect(words('tab-settings', 'Settings')).not.toHaveStyle({ fontWeight: '600' });
   // Menu is the third of the bar's four: its right edge is one quarter of the bar's row in from the row's end.
   expect(screen.getByTestId('tab-menu-list')).toHaveStyle({ marginRight: '25%' });
+  // It ends 8 above the button, which starts under the bar's edge and its padding.
+  const bar = StyleSheet.flatten(screen.getByTestId('bar').props.style);
+  expect(screen.getByTestId('tab-menu-list')).toHaveStyle({ marginBottom: 8 - bar.borderTopWidth - bar.paddingTop });
 });
 
 test('the menu closes on a tap outside it, and on Back', async () => {
