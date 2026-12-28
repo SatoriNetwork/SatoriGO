@@ -10,7 +10,7 @@ import { TURN_ON_AT } from '../parts/turnOn.js';
 import { EXPLAIN_URL } from './HowCard.js';
 
 export default function FirstAccount() {
-  const s = useAppState();
+  useAppState(); // runsText reads the state
   return (
     <ScrollView contentContainerStyle={{ padding: 16 }}>
       <Card title="Set up Satori" testID="first-account">

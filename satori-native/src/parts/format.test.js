@@ -180,6 +180,10 @@ test('modelTitle: bar1d, the AR(1) on changes', () => {
   expect(modelTitle({ model: 'bar1d', phi: 0.51234, weight: 0.75 })).toBe('Bayesian AR(1) on 12 h changes (a series with values ≤ 0) · φ 0.512 · weight 0.75');
 });
 
+test('BLOCKED_NOTE: said once under the relays when one cannot be reached', () => {
+  expect(BLOCKED_NOTE).toBe("A ws:// relay can't be reached from this page (only wss:// can), so it is left out: it doesn't count as down.");
+});
+
 test('rpcText, stepText: plain words on the card, the detail in the hover', () => {
   const fork = { rpc: ['/rpc'], rpcSetting: '', localFork: true };
   expect(rpcText(fork)).toBe('Local test chain (a fork of Base Sepolia)');
