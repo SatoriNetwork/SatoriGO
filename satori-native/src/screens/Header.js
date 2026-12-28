@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 import { BrandMark, Icon } from '../parts/draw.js';
 import { shortHash } from '../parts/format.js';
 import { state, useAppState } from '../parts/state.js';
-import { useColors } from '../parts/style.js';
+import { SIZE, useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
 import { HEADING_FONT } from '../shell/frame.js';
 
@@ -35,7 +35,7 @@ export function Header({ a, top }) {
       </Pressable>
       {home && name ? (
         <Pressable testID="app-wallet" accessibilityRole="button" onPress={() => a.go('wallet')}
-          style={{ minHeight: 44, justifyContent: 'center', flexShrink: 1 }}>
+          style={{ minHeight: 44, justifyContent: 'center', flexShrink: 1, maxWidth: 8.5 * SIZE.small }}>
           <T small color={c.muted} numberOfLines={1}>{name}</T>
         </Pressable>
       ) : null}

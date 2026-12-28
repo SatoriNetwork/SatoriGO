@@ -31,6 +31,11 @@ test("the account's name, or its short address, opens the Wallet page", async ()
   expect(a.go).toHaveBeenCalledWith('wallet');
 });
 
+test('a long name is cut short of the brand, as on the website', async () => {
+  await show(account({ name: 'My long term savings wallet for the family' }));
+  expect(StyleSheet.flatten(screen.getByTestId('app-wallet').props.style).maxWidth).toBeLessThanOrEqual(120);
+});
+
 test('an account with no name is its short address', async () => {
   await show(account());
   expect(screen.getByTestId('app-wallet')).toHaveTextContent(/^0x5290…9EE7$/);

@@ -77,7 +77,7 @@ export function ContractStreams({ a }) {
   const v = s.votes;
   return (
     <Fold kind="card" testID="contract-streams" summary={wordOf(v)} onToggle={(open) => open && a.loadVotes()}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
         {v.loading ? <Spin /> : null}
         <T testID="votes-status" muted small style={{ flexShrink: 1 }}>{headOf(v)}</T>
       </View>

@@ -11,8 +11,9 @@ export function StackRow({ title, corner, cells, testID }) {
   const c = useColors();
   return (
     <View testID={testID} style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 7, gap: 2 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <T numberOfLines={1} style={{ flexShrink: 1, fontWeight: '500' }}>{title}</T>
+      {/* The name stands level with the first of the corner's buttons, also when they wrap under each other. */}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+        <T numberOfLines={1} style={{ flexShrink: 1, fontWeight: '500', paddingTop: 11 }}>{title}</T>
         {corner}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', rowGap: 2 }}>

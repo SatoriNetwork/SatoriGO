@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
 import Market from './Market.js';
-import { look } from './testLayout.js';
+import { look, sideBySide } from './testLayout.js';
 
 const PUB = `02${'ab'.repeat(32)}`;
 const SHORT = `${PUB.slice(0, 8)}…${PUB.slice(-4)}`;
@@ -183,13 +183,28 @@ test('laid out as on the website: a total’s number larger than its muted label
   expect(look(number).color).toBe(LIGHT.text);
   expect(look(number).fontSize).toBeGreaterThan(look(label).fontSize);
   for (const name of ['Make free', 'Stop']) expect(look(screen.getByRole('button', { name })).alignSelf).toBe('flex-start');
-  expect(screen.getByText(`ETH price ${SHORT} · 0.002 SATORI each`)).toBeTruthy();
+  // its own text: in one run with the price, an Arabic or Hebrew name pulls the price into its own order
+  const meta = screen.getByText(`${SHORT} · 0.002 SATORI each`);
+  expect(sideBySide(screen.getByText('ETH price'), meta)).toBe(true);
 });
 
 test('the price to sell at is a narrow field, as on the website', async () => {
   state.nostr = nostr({ subscriptions: [sub()] });
   await draw();
   let box = screen.getByLabelText(PRICE);
+  while (look(box).width === undefined && box.parent) box = box.parent;
+  expect(look(box).width).toBe(120);
+});
+
+test('a channel’s fields lie as on the website: the words, a narrow field and the button on one line', async () => {
+  state.nostr = nostr({ market: market({ bought: [bought()] }) });
+  await draw();
+  await press(/Channel details/);
+  const field = screen.getByLabelText('Grace period, in days');
+  const words = screen.getByText(/^Grace period/);
+  expect(sideBySide(words, field)).toBe(true);
+  expect(sideBySide(field, screen.getByRole('button', { name: 'Set days' }))).toBe(true);
+  let box = field;
   while (look(box).width === undefined && box.parent) box = box.parent;
   expect(look(box).width).toBe(120);
 });

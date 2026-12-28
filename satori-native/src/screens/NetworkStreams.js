@@ -45,12 +45,12 @@ function Row({ a, s, row }) {
   return (
     <View testID="catalog-row" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 8 }}>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <T testID="catalog-title" style={{ fontWeight: '500' }}>{title}</T>
+        <T testID="catalog-title" numberOfLines={2} style={{ fontWeight: '500' }}>{title}</T>
         <T muted small>
           {`${row.stream_name} · ${fmtCadence(row.cadence_seconds)} · ${shortKey(row.pubkey)}${paid ? ' · paid or gated (later)' : ''}`}
           {l ? <T testID="catalog-price" bold>{` · ${formatEther(l.price)} SATORI each`}</T> : null}
         </T>
-        {desc ? <T muted small>{desc}</T> : null}
+        {desc ? <T muted small numberOfLines={1}>{desc}</T> : null}
       </View>
       {l ? null : <Button small testID="catalog-action" pressed={predicting} disabled={paid || !!s.subscribing}
         label={s.subscribing === `${row.pubkey}:${row.stream_name}` ? '…' : predicting ? 'Stop predicting' : 'Predict'}
@@ -75,7 +75,7 @@ export function NetworkStreams({ a }) {
         </View>
         <Button disabled={s.discovering} label={s.discovering ? 'Discovering…' : s.catalog.length ? 'Refresh' : 'Discover'} onPress={() => a.discover()} />
       </View>
-      <T testID="catalog-summary" muted small>{s.networkLine || summaryOf(s, hits.length)}</T>
+      <T testID="catalog-summary" muted small style={{ marginBottom: 8 }}>{s.networkLine || summaryOf(s, hits.length)}</T>
       {s.networkError ? <T testID="network-error" error small accessibilityRole="alert">{s.networkError}</T> : null}
       {hits.slice(0, CATALOG_SHOWN).map((row) => <Row key={`${row.pubkey}:${row.stream_name}`} a={a} s={s} row={row} />)}
     </Fold>

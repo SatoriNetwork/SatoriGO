@@ -168,6 +168,15 @@ describe('Service Streams', () => {
   });
 });
 
+test('the status column holds the word Pending on one line', async () => {
+  state.streams = [{ uuid: 'p', name: 'Rain', obs_value: 1, t2: 2, status: 'pending' }];
+  await draw();
+  await fireEvent.press(screen.getByRole('button', { name: /^Service Streams/ }));
+  let column = screen.getByText('Pending');
+  while (look(column).width === undefined) column = column.parent;
+  expect(look(column).width).toBeGreaterThanOrEqual(68); // the word at 12 bold, its padding and its edge
+});
+
 describe('the reward address', () => {
   test('being read, not set, could not be read', async () => {
     await draw();

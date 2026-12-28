@@ -40,8 +40,8 @@ function Open({ a, s, row, names }) {
 }
 
 // The site's row at phone width, one line: the name (cut), Latest, In 24 h, whether sent, the chevron.
-const NUM = { width: 90, textAlign: 'right', fontSize: 14.7, lineHeight: 22 };
-const STATUS = { width: 52, alignItems: 'flex-end' };
+const NUM = { width: 82, textAlign: 'right', fontSize: 14.7, lineHeight: 22 };
+const STATUS = { width: 68, alignItems: 'flex-end' };
 const CHEVRON = 20;
 
 /** The columns' names, said once above the rows. */

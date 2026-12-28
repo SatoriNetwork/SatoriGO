@@ -7,7 +7,7 @@ import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
 import { ScrollContext } from '../shell/frame.js';
 import Settings from './Settings.js';
-import { sideBySide } from './testLayout.js';
+import { look, sideBySide } from './testLayout.js';
 
 const WALLET = '0x1111111111111111111111111111111111111111';
 const PUB = 'ab'.repeat(32);
@@ -193,4 +193,22 @@ test('this device’s two sentences are apart; help says password, as the wallet
   expect(thumb()).toBe(LIGHT.onAccent);
   await fireEvent(screen.getByLabelText(WRITE), 'valueChange', false);
   expect(thumb()).toBe(LIGHT.muted);
+});
+
+test('as on the website: a line between the keys and above each of Advanced’s two parts, the relays box three lines tall, the Discord link underlined', async () => {
+  state.nostr = nostr({ relays: [{ url: 'wss://relay.example', state: 'open', write: true }] });
+  await draw();
+  const above = (node) => {
+    let at = node;
+    while (at && !look(at).borderTopWidth) at = at.parent;
+    return at;
+  };
+  expect(above(screen.getByText('Nostr'))).toBeTruthy();
+  expect(look(screen.getByText('Satori\'s Discord')).textDecorationLine).toBe('underline');
+  await advanced();
+  const [relays, base] = [above(screen.getByText('Satori Network')), above(screen.getByText('Base'))];
+  expect(relays).toBeTruthy();
+  expect(base).toBeTruthy();
+  expect(base).not.toBe(relays);
+  expect(look(screen.getByLabelText(RELAYS)).minHeight).toBeGreaterThanOrEqual(86);
 });

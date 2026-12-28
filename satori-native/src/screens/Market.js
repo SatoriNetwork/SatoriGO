@@ -20,9 +20,13 @@ const done = async (act) => {
   return !state.marketError;
 };
 
-/** A field with its button across: a form of one input. */
-const Line = ({ children }) => <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>{children}</View>;
-const Input = ({ width, ...props }) => <View style={width ? { width } : { flex: 1 }}><Field {...props} /></View>;
+/** A form's fields and button on one line, as on the website: each field narrow, wrapping where they don't fit. */
+const Line = ({ children, center }) => (
+  <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: center ? 'center' : 'flex-end', gap: 8, marginTop: center ? 4 : 0 }}>{children}</View>
+);
+const Input = (props) => <View style={{ width: 120 }}><Field {...props} /></View>;
+/** Of a line that centres its pieces: no room above the field. */
+const LEVEL = { top: 0, style: { marginTop: 0 } };
 
 /** A channel's settings in place: its grace period, and for a buyer of ours where its payments go. */
 function ChannelDetails({ a, channel, grace, payout }) {
@@ -37,13 +41,15 @@ function ChannelDetails({ a, channel, grace, payout }) {
   return (
     <Fold testID="channel-details" summary="Channel details">
       {payout ? (
-        <Line>
-          <Input label="Paid into" accessibilityLabel="Address its payments go to" placeholder="0x…" value={address} onChangeText={setAddress} onSubmitEditing={() => { if (!busy && address) setIt(); }} />
+        <Line center>
+          <T muted small>Paid into</T>
+          <Input {...LEVEL} accessibilityLabel="Address its payments go to" placeholder="0x…" value={address} onChangeText={setAddress} onSubmitEditing={() => { if (!busy && address) setIt(); }} />
           <Button small disabled={busy} needs={[address]} label={s.marketBusy === `payout:${channel}` ? '…' : 'Set'} onPress={setIt} />
         </Line>
       ) : null}
-      <Line>
-        <Input label={`Grace period ${graceText(grace)}`} accessibilityLabel="Grace period, in days" keyboardType="decimal-pad" value={days} onChangeText={setDays} onSubmitEditing={() => { if (!busy && days) setGrace(); }} />
+      <Line center>
+        <T muted small>{`Grace period ${graceText(grace)}`}</T>
+        <Input {...LEVEL} accessibilityLabel="Grace period, in days" keyboardType="decimal-pad" value={days} onChangeText={setDays} onSubmitEditing={() => { if (!busy && days) setGrace(); }} />
         <Button small disabled={busy} needs={[days]} label={s.marketBusy === `grace:${channel}` ? '…' : 'Set days'} onPress={setGrace} />
       </Line>
       <Note>How long a stopped buyer waits before taking back what is left. Longer by the buyer, or shorter by the seller, applies at once; otherwise the other side is asked.</Note>
@@ -85,7 +91,7 @@ function SellingRow({ a, sub }) {
         <Button small disabled={busy} style={{ alignSelf: 'flex-start', marginTop: 8 }} label={running ? '…' : 'Make free'} onPress={() => a.unsell(stream)} />
       ) : (
         <Line>
-          <Input width={120} accessibilityLabel={`Price per value of ${stream}, in SATORI (empty: ${DEFAULT_PRICE})`} placeholder={DEFAULT_PRICE} keyboardType="decimal-pad" value={price} onChangeText={setPrice} onSubmitEditing={() => { if (!busy) sell(); }} />
+          <Input accessibilityLabel={`Price per value of ${stream}, in SATORI (empty: ${DEFAULT_PRICE})`} placeholder={DEFAULT_PRICE} keyboardType="decimal-pad" value={price} onChangeText={setPrice} onSubmitEditing={() => { if (!busy) sell(); }} />
           <Button small kind="primary" disabled={busy} label={running ? '…' : 'Sell'} onPress={sell} />
         </Line>
       )}
@@ -104,13 +110,11 @@ function TakeBack({ a, b }) {
   const busy = !!s.marketBusy;
   const send = () => { if (!busy && amount) take(); };
   return (
-    <View>
-      <Field accessibilityLabel={`SATORI to take back from ${b.stream}`} keyboardType="decimal-pad" value={amount} onChangeText={setAmount} onSubmitEditing={send} />
-      <Line>
-        <Input accessibilityLabel="Address to send it to (the wallet if empty)" placeholder="To: the wallet" value={to} onChangeText={setTo} onSubmitEditing={send} />
-        <Button small disabled={busy} needs={[amount]} label={s.marketBusy === `take:${b.channel}` ? '…' : 'Take back'} onPress={take} />
-      </Line>
-    </View>
+    <Line>
+      <Input accessibilityLabel={`SATORI to take back from ${b.stream}`} keyboardType="decimal-pad" value={amount} onChangeText={setAmount} onSubmitEditing={send} />
+      <Input accessibilityLabel="Address to send it to (the wallet if empty)" placeholder="To: the wallet" value={to} onChangeText={setTo} onSubmitEditing={send} />
+      <Button small disabled={busy} needs={[amount]} label={s.marketBusy === `take:${b.channel}` ? '…' : 'Take back'} onPress={take} />
+    </Line>
   );
 }
 
@@ -118,10 +122,10 @@ function BoughtRow({ a, b }) {
   const s = useAppState();
   return (
     <Row testID="bought-row">
-      <T>
-        <T style={{ fontWeight: '500' }}>{b.name || b.stream}</T>{' '}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 4 }}>
+        <T style={{ fontWeight: '500', flexShrink: 1 }}>{b.name || b.stream}</T>
         <T muted small>{`${shortKey(b.pubkey)} · ${b.price} SATORI each`}</T>
-      </T>
+      </View>
       <T testID="bought-left" small>{boughtText(b)}</T>
       {b.status === 'stopped' && Number(b.refundable) > 0 ? <TakeBack key={b.refundable} a={a} b={b} /> : null}
       <ChannelDetails key={b.grace} a={a} channel={b.channel} grace={b.grace} />

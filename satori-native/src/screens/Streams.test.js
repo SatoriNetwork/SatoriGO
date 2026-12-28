@@ -66,6 +66,13 @@ describe('Contract Streams', () => {
     expect(a.loadVotes).toHaveBeenCalledTimes(2);
   });
 
+  test('the streams stand clear of the line about their votes', async () => {
+    state.votes = votes({ loaded: true });
+    await draw();
+    await fold('Contract Streams');
+    expect(look(byId('votes-status').parent).marginBottom).toBeGreaterThan(0);
+  });
+
   test('each stream with its latest value; Vote only for a game open for votes', async () => {
     state.votes = read({ streams: [...read().streams, unapproved] });
     const a = await draw();
@@ -224,6 +231,15 @@ describe('Network Streams', () => {
     expect(byId('network-error')).toHaveTextContent('no relay');
   });
 
+  test('a long name is cut at two lines and its words at one, as on the website, the first row clear of the count', async () => {
+    state.catalog = [s()];
+    await draw();
+    await open();
+    expect(screen.getByTestId('catalog-title').props.numberOfLines).toBe(2);
+    expect(screen.getByText('The price').props.numberOfLines).toBe(1);
+    expect(look(byId('catalog-summary')).marginBottom).toBeGreaterThan(0);
+  });
+
   test('a row: Predict, or Stop predicting; a gated one is off', async () => {
     state.catalog = [s(), s({ stream_name: 'gold', name: 'Gold', encrypted: true }), s({ stream_name: 'x', name: 'Hidden', pred: true })];
     const a = await draw();
@@ -276,6 +292,8 @@ describe('Published Network Streams', () => {
     await open();
     expect(sideBySide(screen.getByText('Bitcoin'), screen.getByRole('button', { name: 'Unsubscribe' }))).toBe(true);
     expect(look(screen.getByText('102')).color).toBe(LIGHT.accent);
+    // the name stands level with the first button, not between the two once they wrap
+    expect(look(screen.getByText('Bitcoin')).paddingTop).toBeGreaterThan(0);
   });
 
   test('each row’s facts, Stop predicting and Unsubscribe', async () => {

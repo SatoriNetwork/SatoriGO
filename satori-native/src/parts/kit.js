@@ -191,7 +191,7 @@ export function Field({ label, style, top = 12, ...input }) {
     <View style={{ marginTop: top }}>
       {label ? <T muted style={{ fontSize: 14.4 }}>{label}</T> : null}
       <TextInput accessibilityLabel={label} placeholderTextColor={c.muted} autoCapitalize="none" autoCorrect={false}
-        style={[{ minHeight: TAP, marginTop: 4, color: c.text, backgroundColor: c.bg, borderColor: c.line, borderWidth: 1, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, fontSize: SIZE.text }, style]}
+        style={[{ minHeight: input.multiline && input.numberOfLines ? input.numberOfLines * 22 + 20 : TAP, marginTop: 4, color: c.text, backgroundColor: c.bg, borderColor: c.line, borderWidth: 1, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, fontSize: SIZE.text }, style]}
         {...input} />
     </View>
   );

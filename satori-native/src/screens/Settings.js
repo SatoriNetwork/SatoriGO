@@ -7,7 +7,7 @@ import { Actions, Badge, Button, Card, Field, Fold, Toggle } from '../parts/kit.
 import { Alert, IdRow, Note } from '../parts/parts.js';
 import { runsText } from '../parts/settings.js';
 import { state, useAppState } from '../parts/state.js';
-import { SIZE } from '../parts/style.js';
+import { SIZE, useColors } from '../parts/style.js';
 import { Heading, P, T } from '../parts/text.js';
 import { TURN_ON_AT } from '../parts/turnOn.js';
 import { Section, useFold } from '../shell/frame.js';
@@ -45,6 +45,7 @@ function Backup() {
 
 function Keys({ a }) {
   const s = useAppState();
+  const c = useColors();
   const name = s.wallets.wallets.find((w) => w.active)?.name;
   return (
     <Card title="Keys">
@@ -52,9 +53,11 @@ function Keys({ a }) {
       <IdRow kind="Address" test="wallet" value={s.wallet} a={a} />
       {name ? <T testID="wallet-name-under" muted small>{name}</T> : null}
       <Note>Holds your funds. Satori has no key that can move them.</Note>
-      <Heading level={3} style={{ marginTop: 14 }}>Nostr</Heading>
-      <IdRow kind="Pubkey" test="nostr-pubkey" value={s.nostr.pubkey} a={a} />
-      <Note>Signs the app&apos;s Nostr events on its own. Sealed by the phone.</Note>
+      <View style={{ marginTop: 14, paddingTop: 14, borderTopWidth: 1, borderTopColor: c.line }}>
+        <Heading level={3}>Nostr</Heading>
+        <IdRow kind="Pubkey" test="nostr-pubkey" value={s.nostr.pubkey} a={a} />
+        <Note>Signs the app&apos;s Nostr events on its own. Sealed by the phone.</Note>
+      </View>
     </Card>
   );
 }
@@ -83,6 +86,17 @@ function useStored(stored) {
   return [value, setValue];
 }
 
+/** One of Advanced's two parts, under its line and its own heading. */
+function Part({ title, children }) {
+  const c = useColors();
+  return (
+    <View style={{ marginTop: 14, paddingTop: 4, borderTopWidth: 1, borderTopColor: c.line }}>
+      <Heading level={3} style={{ marginTop: 10 }}>{title}</Heading>
+      {children}
+    </View>
+  );
+}
+
 function Relays({ a }) {
   const s = useAppState();
   const [relays, setRelays] = useStored(s.nostr.userRelays.join('\n'));
@@ -94,8 +108,7 @@ function Relays({ a }) {
     setCentralWrite(!!state.nostr.centralWrite);
   };
   return (
-    <View style={{ marginTop: 8 }}>
-      <Heading level={3}>Satori Network</Heading>
+    <Part title="Satori Network">
       {s.nostr.relays.map((r) => (
         <View key={r.url} testID="relay" style={{ alignItems: 'flex-start', gap: 2, paddingVertical: 4 }}>
           <T mono small>{r.url}</T>
@@ -111,7 +124,7 @@ function Relays({ a }) {
       </View>
       {s.relaysError ? <Alert testID="relays-error">{s.relaysError}</Alert> : null}
       <Actions><Button kind="primary" label="Save relays" onPress={save} /></Actions>
-    </View>
+    </Part>
   );
 }
 
@@ -126,8 +139,7 @@ function BaseSettings({ a }) {
     setMaxFee(String(state.base.maxFeeSetting ?? ''));
   };
   return (
-    <View style={{ marginTop: 20 }}>
-      <Heading level={3}>Base</Heading>
+    <Part title="Base">
       <T muted small>How the app reaches Base: the Satori contract&apos;s daily batch, Stake, Claim, Send and the Market&apos;s channels.</T>
       <Field label="Base RPC" placeholder="the default" value={rpc} onChangeText={setRpc} />
       <Note>An https:// URL. Empty: the default.</Note>
@@ -135,7 +147,7 @@ function BaseSettings({ a }) {
       <Note>The most any transaction pays per gas. Above it the daily batch waits for the next check, and Stake, Claim and Send say so. Base&apos;s fees are about 0.01 gwei. Empty: 2 gwei.</Note>
       {s.baseRpcError ? <Alert testID="base-rpc-error">{s.baseRpcError}</Alert> : null}
       <Actions><Button kind="primary" label="Save Base settings" onPress={save} /></Actions>
-    </View>
+    </Part>
   );
 }
 

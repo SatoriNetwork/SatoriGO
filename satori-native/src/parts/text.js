@@ -22,6 +22,7 @@ export function T({ muted, small, big, label, mono, error, accent, bold, center,
     color && { color },
     bold && { fontWeight: '600' },
     center && { textAlign: 'center' },
+    rest.accessibilityRole === 'link' && { textDecorationLine: 'underline' }, // as a browser draws the site's links
     style,
   ];
   return (
