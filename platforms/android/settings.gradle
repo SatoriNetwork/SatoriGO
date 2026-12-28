@@ -2,5 +2,5 @@ include ':app'
 
 apply from: 'capacitor.settings.gradle'
 
-// The Satori section in React Native, behind one switch (app/react.gradle).
-if (providers.gradleProperty('satoriNative').orNull == 'true') apply from: 'react.settings.gradle'
+// The Satori section in React Native (app/react.gradle).
+apply from: 'react.settings.gradle'

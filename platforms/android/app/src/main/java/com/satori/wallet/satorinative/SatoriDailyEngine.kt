@@ -13,7 +13,7 @@ import com.satori.wallet.daily.TaskEngine
 
 /**
  * The day's task on the app's one React Native, started as React Native's own HeadlessJsTaskService starts one, with
- * no activity where the app is closed. To be made only where [SATORI_NATIVE].
+ * no activity where the app is closed.
  */
 class SatoriDailyEngine(private val context: Context) : TaskEngine {
     override fun whenUp(then: () -> Unit) {

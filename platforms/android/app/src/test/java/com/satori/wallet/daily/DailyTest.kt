@@ -43,7 +43,7 @@ private class Process(phone: Phone, private val able: Boolean = true) {
     /** The main thread: what was posted, waiting to be run. */
     private val posted = mutableListOf<Pair<Long, () -> Unit>>()
 
-    /** The hidden pages made, and how many of them are closed. */
+    /** The tasks made for a run out of sight, and how many of them are closed. */
     var made = 0
     var closed = 0
 
@@ -54,7 +54,7 @@ private class Process(phone: Phone, private val able: Boolean = true) {
     val views = mutableListOf<String>()
     val logged = mutableListOf<String>()
 
-    // Closed, the view tells that it is gone, as SatoriPageView's destroy does.
+    // Closed, the view tells that it is gone, as it is destroyed.
     val tab: View = View({ tabAsked.add(it) }) {
         views.add("tab closed")
         daily.closed(it)
@@ -165,7 +165,7 @@ class DailyTest {
         app.daily.opened(app.tab)
         app.tab.running = false
         app.start()
-        assertEquals("gone before the hidden page is made", listOf("tab closed"), app.views)
+        assertEquals("gone before the task is made", listOf("tab closed"), app.views)
         app.next()
         assertEquals(listOf("tab closed", "page made"), app.views)
         assertEquals(emptyList<String>(), app.tabAsked)

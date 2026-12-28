@@ -1,15 +1,23 @@
 package com.satori.wallet.satorinative
 
 import android.view.MotionEvent
-import com.satori.wallet.satoripage.SatoriPageRules
-import com.satori.wallet.satoripage.SatoriPageRules.Event
-import com.satori.wallet.satoripage.SatoriPageRules.Load
 
 /**
- * The native Satori section's rules, apart from React Native's classes so they are tested as they are:
- * when it is seen, whose Back is, and what counts for the idle lock.
+ * The Satori section's rules, apart from React Native's classes so they are tested as they are: how it
+ * stands, when it is seen, whose Back is, what counts for the idle lock, and what waits for the app's page.
  */
 object SatoriSectionRules {
+    /** How the section stands. STOPPED: React Native ended on a crash, and no view is made until it is asked for. */
+    enum class Load { LOADING, SHOWN, STOPPED }
+
+    /** What happens to its view: started anew, and its first screen drawn. */
+    enum class Event { ASKED, ARRIVED }
+
+    fun after(load: Load, event: Event) = when (event) {
+        Event.ASKED -> Load.LOADING
+        Event.ARRIVED -> if (load == Load.LOADING) Load.SHOWN else load
+    }
+
     /**
      * [tab]: the app is on its tab (not on another, and not at its lock screen); [load]: how its first
      * screen stands (ARRIVED once drawn, ASKED when started anew); [covered]: the wallet asks the person
@@ -22,7 +30,7 @@ object SatoriSectionRules {
     ) {
         val visible get() = tab && !covered && load == Load.SHOWN
 
-        fun after(event: Event) = copy(load = SatoriPageRules.after(load, event))
+        fun after(event: Event) = copy(load = after(load, event))
     }
 
     /** Whether the section comes into sight from [was] to [now]: it is told so, and looks at its accounts again. */
@@ -50,6 +58,62 @@ object SatoriSectionRules {
             enable(false) // or the press would come to the section again
             app()
             enable(wanted)
+        }
+    }
+
+    /**
+     * Whether what is asked over the tab has no view to wait out: [on], and no view of the tab's is [seen]. An
+     * uncovering waits for its draw whatever the view.
+     */
+    fun coversAtOnce(on: Boolean, seen: Boolean) = on && !seen
+
+    /**
+     * What is asked of the view and waits for the app's page to draw what it changed, only the last asking
+     * counting. Android says that the draw after its word shows the change, not that the word comes (to an app
+     * left, or with the screen off), so it is not waited for past [LATEST_MS]: the view left over the wallet, or
+     * over what the person is asked, would have no way out.
+     */
+    class Asked(private val atDraw: (Runnable) -> Unit, private val later: (Long, Runnable) -> Unit) {
+        private var last = 0
+
+        /** [then], once: at the draw or at the bound, unless something else is asked first. With [now] there is
+         *  nothing to wait for: it is done at once, and what waited is dropped. */
+        fun once(now: Boolean = false, then: () -> Unit) {
+            val mine = ++last
+            val done = Runnable {
+                if (mine == last) {
+                    last++
+                    then()
+                }
+            }
+            if (now) return done.run()
+            atDraw(done)
+            later(LATEST_MS, done)
+        }
+
+        /** Something else was asked and done at once: what waits is dropped. */
+        fun drop() {
+            last++
+        }
+
+        companion object {
+            const val LATEST_MS = 1000L
+        }
+    }
+
+    /**
+     * What is asked over the tab, as the app's page last asked of `cover`. That page asks only as this
+     * changes, so it is kept here, apart from any view, and a view made anew starts so.
+     */
+    class Cover(atDraw: (Runnable) -> Unit, later: (Long, Runnable) -> Unit) {
+        private val asked = Asked(atDraw, later)
+        var on = false
+            private set
+
+        /** [on] is asked: [then] when [Asked] does it, [seen] being whether a view of the tab's is on the screen. */
+        fun ask(on: Boolean, seen: Boolean, then: () -> Unit) {
+            this.on = on
+            asked.once(coversAtOnce(on, seen), then)
         }
     }
 }

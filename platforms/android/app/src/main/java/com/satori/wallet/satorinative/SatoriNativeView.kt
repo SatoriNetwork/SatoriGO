@@ -10,10 +10,9 @@ import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.satori.wallet.MainActivity
 import com.satori.wallet.daily.DailyPhone
+import com.satori.wallet.satorinative.SatoriSectionRules.Event
+import com.satori.wallet.satorinative.SatoriSectionRules.Load
 import com.satori.wallet.satorinative.SatoriSectionRules.Sight
-import com.satori.wallet.satoripage.SatoriPageRules.Event
-import com.satori.wallet.satoripage.SatoriPageRules.Load
-import com.satori.wallet.satoripage.SatoriPageView
 
 /** How the section is drawn (src/shell/Root.js): the wallet's dark, and the phone's own room above and below, in dp. */
 data class Look(val dark: Boolean, val top: Double, val edge: Double) {
@@ -30,10 +29,24 @@ data class Look(val dark: Boolean, val top: Double, val edge: Double) {
  */
 class SatoriNativeView(
     private val activity: MainActivity,
-    private val app: SatoriPageView.Events,
+    private val app: Events,
     private var look: Look,
     covered: Boolean,
 ) {
+    /** What the view asks of the app it stands in (SatoriSectionPlugin). */
+    interface Events {
+        /** How the section stands. */
+        fun stands(load: Load)
+        /** Whether the view stands over the whole of the app's page. */
+        fun covers(whole: Boolean)
+        /** The Wallet button in the section's bar was pressed. */
+        fun walletAsked()
+        /** A finger on the section: the app is in use. */
+        fun touched()
+        /** React Native ended: this view is done with. */
+        fun lost()
+    }
+
     private val host = SatoriReact.host(activity)
     private val surface = host.createSurface(activity, "SatoriNative", look.props()) as ReactSurfaceImpl
     private var sight = Sight(covered = covered)

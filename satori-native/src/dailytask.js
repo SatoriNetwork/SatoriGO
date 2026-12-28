@@ -1,6 +1,5 @@
 // The day's job in the app: React Native's headless task 'SatoriDaily' (index.js), started by the daily job
-// (daily/Daily.kt) where it asked the website's hidden page, and telling it the same words as that page's script
-// (public/satori-page-daily.js), as JSON text to Kotlin's SatoriDaily.said:
+// (daily/Daily.kt), and telling it, as JSON text to Kotlin's SatoriDaily.said:
 //   { run: true }  → the day's run (app.js runDaily): { ran, why, wallets, left, next }, or { failed: true }
 //   { run: false } → only when the next would start: { next } (unix s, or null: no job); nothing, if it cannot be read
 // Of the run's record only counts leave: no address, no name.
@@ -9,7 +8,7 @@ import { state } from './parts/state.js';
 import { sayDaily } from './platform/phone';
 
 const WAIT_MS = 15_000;
-const WAITS = 20; // 5 minutes, as the website's script
+const WAITS = 20; // 5 minutes
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

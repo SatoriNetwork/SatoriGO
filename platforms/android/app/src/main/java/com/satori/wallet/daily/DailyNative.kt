@@ -16,9 +16,9 @@ interface TaskEngine {
 }
 
 /**
- * The day's run in a build with the satoriNative switch. The task stands where the hidden page does, with the section
+ * The day's run, as React Native's headless task. The task is what [Daily] makes for a run and closes, with the section
  * on the screen too, so that Daily's cut-off always has it to close. Daily has no tab here: what stands is read as the
- * section or the app is left, where Daily.left asks the web view.
+ * section or the app is left.
  */
 class DailyNative(private val daily: Daily, private val engine: TaskEngine, private val log: (String) -> Unit = {}) {
     private class Task {

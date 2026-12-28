@@ -36,7 +36,6 @@ test('its screen wears the theme the section is drawn under in the app', () => {
 
 test('that build alone has the screen and its JavaScript: no release or test build a person installs', () => {
   expect(read('app/src/main/AndroidManifest.xml')).not.toContain('PictureActivity');
-  expect(read('app/src/reactOn/AndroidManifest.xml')).not.toContain('PictureActivity');
   const gradle = read('app/react.gradle');
   expect(gradle).toContain("enable = it.buildType == 'pictures'");
   expect(gradle).toContain("picturing ? 'src/shell/pictureEntry.js' : 'index.js'");

@@ -209,13 +209,13 @@ export interface DappApprovalProps {
 }
 
 /** A hosted approval: a full-window overlay above the wallet, whose state and
- *  connections stay where they are. It ends `bottom` above the window's lower edge. */
-export function hostedFrame(requestId: string, children: ReactNode, bottom: number | string = 0): ReactNode {
+ *  connections stay where they are. */
+export function hostedFrame(requestId: string, children: ReactNode): ReactNode {
   return (
     <div
       data-testid="dapp-host-overlay"
       data-request-id={requestId}
-      style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom, zIndex: 1000, background: 'var(--bg)', overflow: 'auto' }}
+      style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'var(--bg)', overflow: 'auto' }}
     >
       {children}
     </div>

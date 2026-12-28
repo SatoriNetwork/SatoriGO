@@ -257,14 +257,11 @@ describe('LiveApp auto-lock: the app is unlocked behind a wallet lock screen', (
   });
 });
 
-// The Android app's Satori tab is the site in a view of its own, over the app's page: a lock screen, or the
-// first screen once no wallet is left, would be under it, and the window would stay secure for a secret
-// no longer seen. So the tab's screen goes with Home, and takes the view off as it goes.
+// The Android app's Satori tab is the section's view, over the app's page: a lock screen, or the first screen
+// once no wallet is left, would be under it. So the tab's screen goes with Home, and takes the view off as it goes.
 describe('LiveApp with the Satori tab open', () => {
-  it.each(['locked', 'app-locked', 'onboarding'] as const)('takes the site’s view off the screen at %s', async (phase) => {
-    const page = {
-      onMessage: vi.fn(),
-      send: vi.fn(),
+  it.each(['locked', 'app-locked', 'onboarding'] as const)('takes the section off the screen at %s', async (phase) => {
+    const section = {
       show: vi.fn(),
       hide: vi.fn(),
       cover: vi.fn(),
@@ -272,14 +269,14 @@ describe('LiveApp with the Satori tab open', () => {
       onLoad: vi.fn(() => () => undefined),
       onWallet: vi.fn(() => () => undefined),
     };
-    home.draws = () => <SatoriSite page={page} />;
+    home.draws = () => <SatoriSite section={section} />;
     render(<LiveApp />);
     await waitFor(() => expect(useLiveStore.getState().phase).toBe('locked'));
     act(() => useLiveStore.setState({ phase: 'ready', syncing: 'idle', wallets: [], activeWalletId: null, address: '' }));
-    expect(page.show).toHaveBeenCalled();
-    expect(page.hide).not.toHaveBeenCalled();
+    expect(section.show).toHaveBeenCalled();
+    expect(section.hide).not.toHaveBeenCalled();
 
     act(() => useLiveStore.setState({ phase }));
-    expect(page.hide).toHaveBeenCalledTimes(1);
+    expect(section.hide).toHaveBeenCalledTimes(1);
   });
 });

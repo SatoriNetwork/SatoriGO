@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Settings > Satori, where the Satori section is React Native's (the shell's switch): for the open account, on
+ * Settings > Satori (the Android app): for the open account, on
  * (the Satori tab's own question and yes) and off. The words are BIP-39's test words ("abandon" eleven times,
  * "about"), published and worthless.
  */
@@ -37,12 +37,11 @@ const NEEDS_BASE = 'Satori needs an account with Base. Open one, then come back.
 
 const NAV = { tab: 'assets' as const, section: 'settings' as const, openTab: () => {}, openSettings: () => {} };
 
-/** The phone's Satori keys: the switch, and what is on. */
-function fakeKeys(on = true) {
+/** The phone's Satori keys: what is on. */
+function fakeKeys() {
   const kept = new Set<string>();
   const put: SatoriKeysEntry[] = [];
   const keys: NativeSatoriKeys = {
-    on: async () => on,
     list: async () => [...kept],
     put: async (entry) => {
       put.push(entry);
@@ -104,26 +103,13 @@ afterEach(() => {
 });
 
 describe('Settings > Satori', () => {
-  it('is a row titled Satori, in Basic mode too, only where the switch is on', async () => {
+  it('is a row titled Satori, in Basic mode too, only in the app that has the section', async () => {
     await open();
     expect(row()!.querySelector('.row-title')!.textContent).toBe('Satori');
-    cleanup();
-    phone.keys = fakeKeys(false).keys;
-    await open();
-    expect(row()).toBeNull();
     cleanup();
     phone.keys = null;
     await open();
     expect(row()).toBeNull();
-  });
-
-  it('shows no row until the shell has said the switch is on, nor where it cannot say', async () => {
-    for (const on of [() => new Promise<boolean>(() => {}), async () => Promise.reject(new Error('no answer'))]) {
-      phoneKeys.keys.on = on;
-      await open();
-      expect(row()).toBeNull();
-      cleanup();
-    }
   });
 
   it('does not show an account as off where the phone cannot say which are on: no switch, and why', async () => {

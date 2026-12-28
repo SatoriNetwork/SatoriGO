@@ -1,10 +1,10 @@
 # satori-native
 
-The React Native part of the Android app: the Satori section, as native screens. It is being built, and the app does not use it yet. The wallet is the rest of this repository and is not changed by anything here.
+The React Native part of the Android app: the Satori section, as native screens, which is the app's Satori tab. The wallet is the rest of this repository and is not changed by anything here.
 
 ## The source it is copied from
 
-Logic is copied as code from the Satori website (app.satorinet.io) at its source commit `af4267d`: the same file names and tests, under `src/`. A copied file changes only where it leans on a browser feature, and that feature goes behind `src/platform/`. A `docs/...` path in a copied file's comment is a file of the site's own repo, not of this one.
+Logic is copied as code from the Satori website (app.satorinet.io) at its source commit `af4267d`: the same file names and tests, under `src/`. A copied file changes only where the phone or the app needs it, or a test needs keys and paths of its own (the list below says which); what stands in for a browser feature goes behind `src/platform/`. A `docs/...` path in a copied file's comment is a file of the site's own repo, not of this one.
 
 Files that differ from the source, and why. Every other copied file of the logic is the site's, byte for byte.
 
@@ -70,7 +70,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/neuron/base.js`: `idle()`, the schedule's, so the day's job can wait for a check under way
 - `src/util.js`, `src/neuron/nostr.js`, `src/neuron/market.js`, `src/chain/channels.js`: signatures, checks and shared secrets are run one at a time, with a turn by the clock (`paced`), so that a loop of them freezes no screen: in the phone's engine one is some 15 times what it is in a browser's, and a day's 100 streams signed in one stretch took about 14 s. What is published is the same. In `app.js`, starting again (another account, a new link) waits for the streams being signed (`ownSigned()`)
 - `src/nostr/event.js`: `signEvent` takes the public key from a caller that holds it, and does not work it out for each event
-- `src/dailytask.js`: new here, the day's job as React Native's headless task `SatoriDaily`, in place of the site's `public/satori-page-daily.js` on the hidden page: the same words to Kotlin
+- `src/dailytask.js`: new here, the day's job as React Native's headless task `SatoriDaily`, which `daily/Daily.kt` starts and whose words it reads
 - `src/platform/phone.js`, `src/platform/phone.native.js`, `src/platform/phone.native.test.js` (jest): new here, what `app.js` takes from the phone.
 - `src/platform/{env.js,globals.js,globals.native.js,store.js,handoff.js}`, `src/platform/{env.test.js,globals.native.test.js,hermes.test.js,packages.test.js,store.test.js}`, `src/platform/README.md`: new here, what stands in for the browser (that README says what each is)
 - `src/app.test.js`, `src/dailytask.test.js`, `src/sample.test.js`, `src/neuron/freeze.test.js`: new here
@@ -134,28 +134,28 @@ In a test a page renders alone, with a stand-in for `a`.
 To see how the screens look, `node src/shell/pictures.mjs <folder> [page ...]` saves a picture of every page, dark and light, from an emulator that has the picture build: an app of its own (`com.satori.wallet.pictures`) whose entry is `src/shell/pictureEntry.js`, which draws one page on a stand-in for the app, with no real account or data. To build and install it:
 
 ```
-(cd platforms/android && ./gradlew assemblePictures -PsatoriNative=true -PsatoriPictures=true -PreactNativeArchitectures=x86_64)
+(cd platforms/android && ./gradlew assemblePictures -PsatoriPictures=true -PreactNativeArchitectures=x86_64)
 adb install -r platforms/android/app/build/outputs/apk/pictures/app-pictures.apk
 ```
 
 ## In the Android app
 
-A switch, the Gradle property `satoriNative`, puts this into the app. It is off unless said, and off the app builds and behaves as without it, and nothing here needs installing. React Native's classes can still be used from Kotlin and in JVM tests (reach them only where `SATORI_NATIVE` is true). On:
+It is in every build of the app, so its packages are installed before one:
 
 ```
 (cd satori-native && npm ci)
-(cd platforms/android && ./gradlew assembleQa -PsatoriNative=true)
+(cd platforms/android && ./gradlew assembleQa)
 ```
 
-It carries native libraries for `arm64-v8a` (phones) and `x86_64` (emulators), the `reactNativeArchitectures` line of `platforms/android/gradle.properties`; `-PreactNativeArchitectures=x86_64` builds for an emulator alone. The native compile runs one compiler fewer at a time than the processors Java may use. It needs Android's NDK 27.1.12297006, CMake 3.22.1, and a JDK 17 beside the one Gradle runs on (React Native's plugin is compiled with it). The page asks whether a build has the switch on with the `SatoriPage` plugin's `nativeSection()`, answered `{on}`.
+It carries native libraries for `arm64-v8a` (phones) and `x86_64` (emulators), the `reactNativeArchitectures` line of `platforms/android/gradle.properties`, so a 32-bit phone cannot install the app; `-PreactNativeArchitectures=x86_64` builds for an emulator alone. The native compile runs one compiler fewer at a time than the processors Java may use. It needs Android's NDK 27.1.12297006, CMake 3.22.1, and a JDK 17 beside the one Gradle runs on (React Native's plugin is compiled with it).
 
 - `index.js` is what the APK runs: the section (`src/shell/Root.js`) and the day's task. It installs `crypto.getRandomValues` (react-native-get-random-values) before anything else loads, for the screens and the job alike
 - The packages with native code in `package.json` are linked by React Native's autolinking: `@op-engineering/op-sqlite` (the database, SQLite built into the app), `react-native-svg`, `react-native-get-random-values`. op-sqlite's Gradle file needs `platforms/package.json` to be there, and `variables.gradle` names its `kotlinVersion` and where react-native-svg finds React Native
 - `babel.config.js` writes the version the section shows, `android-<package version>+<commit>`
-- `platforms/android/app/react.gradle` and `react.settings.gradle` are the switch
+- `platforms/android/app/react.gradle` and `react.settings.gradle` put React Native into the Gradle build
 - `satorinative/SatoriReact.kt` starts React Native, once a process, when the tab is first shown or the day's task is due; a Kotlin module of our own is one line there. A crash of the section's takes its view down and leaves the app running
 - on the tab, `satorinative/SatoriNativeView.kt` shows the section over the whole window, its own bar alone; `satorinative/SatoriFrameModule.kt` is what it asks of the app (copy, back to the wallet, a touch of the keyboard's, start again)
-- the day's run: where `daily/Daily.kt` asked the site's hidden page it starts the task `SatoriDaily` (`daily/DailyNative.kt`, `satorinative/SatoriDaily*.kt`; `src/dailytask.js` says what passes)
+- the day's run: `daily/Daily.kt` starts the task `SatoriDaily` (`daily/DailyNative.kt`, `satorinative/SatoriDaily*.kt`; `src/dailytask.js` says what passes)
 - `patches/` mends React Native's Gradle plugin, which does not compile on this Gradle as published
 
 ## Testing

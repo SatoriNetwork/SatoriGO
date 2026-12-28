@@ -27,7 +27,7 @@ const savePlugin = readFileSync(
   'utf8',
 );
 const satoriPlugin = readFileSync(
-  new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPagePlugin.kt', import.meta.url),
+  new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satorinative/SatoriSectionPlugin.kt', import.meta.url),
   'utf8',
 );
 const locationService = readFileSync(
@@ -61,7 +61,7 @@ describe('Recents on Android', () => {
     expect(activity).toMatch(/void onPause\(\) \{\s*paused = true;\s*secureWindow\(\);/);
     expect(activity).toMatch(/void onResume\(\) \{\s*super\.onResume\(\);\s*paused = false;\s*secureWindow\(\);/);
     expect(activity).toMatch(
-      /void secureWindow\(\) \{\s*if \(SecureWindow\.wanted\(secretOnScreen, secretOnPage, paused, Build\.VERSION\.SDK_INT\)\) \{\s*getWindow\(\)\.addFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);\s*\} else \{\s*getWindow\(\)\.clearFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);/,
+      /void secureWindow\(\) \{\s*if \(SecureWindow\.wanted\(secretOnScreen, paused, Build\.VERSION\.SDK_INT\)\) \{\s*getWindow\(\)\.addFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);\s*\} else \{\s*getWindow\(\)\.clearFlags\(WindowManager\.LayoutParams\.FLAG_SECURE\);/,
     );
   });
 
@@ -142,118 +142,37 @@ describe('The keyboard over a secret on Android', () => {
   });
 });
 
-// The Satori site's own screens show its wallet's words and keys in a web view beside the app's page: it
-// says so by the object that view gives it, and what takes its page away is the view's to see. What the
-// words are and when they count is SatoriPageRulesTest's: here, that the view and the activity ask.
-describe("A secret on the Satori page's screen on Android", () => {
+// The section's view is over the whole of the app's page. What it does there is SatoriSectionRulesTest's: here,
+// that the plugin and the view ask it.
+describe('The Satori section over the app’s page on Android', () => {
   const view = () =>
-    readFileSync(new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPageView.kt', import.meta.url), 'utf8');
+    readFileSync(new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satorinative/SatoriNativeView.kt', import.meta.url), 'utf8');
 
-  it('is heard from the site alone, and never passed to the wallet', () => {
-    expect(view()).toMatch(
-      /if \(text != null && SatoriPageRules\.reachesWallet\(origin, isMainFrame\)\) \{\s*val secret = SatoriPageRules\.secretSaid\(text\)\s*val bar = SatoriPageRules\.barSaid\(text\)\s*when \{\s*secret != null -> see\(sight\.hears\(secret\)\)\s*bar == Bar\.WALLET -> app\.walletAsked\(\)\s*bar != null -> standing\(sight\.hearsBar\(bar == Bar\.ON\)\)\s*else -> \{\s*reply = proxy\s*app\.said\(/,
-    );
-    expect(view().match(/secret = |hears\(/g)).toEqual(['secret = ', 'hears(']); // the word read, and heard once
-  });
-
-  it('is told to the window before the page is put on the screen, and let go with the view', () => {
-    expect(view()).toMatch(/if \(next\.secure != was\.secure\) app\.secret\(next\.secure\)\s*view\.visibility = /);
-    expect(view()).toMatch(/fun destroy\(\) \{\s*app\.secret\(false\)/);
-    expect(view()).toMatch(/fun happened\(event: Event\) \{\s*val next = sight\.after\(event\)/); // a page anew has none
-    expect(satoriPlugin).toMatch(/override fun secret\(shown: Boolean\) = \(activity as MainActivity\)\.secretOnPage\(shown\)/);
-  });
-
-  // A load can end with the old page still there, so its start forgets nothing: the page before is gone
-  // when the web view says it is drawn no more. What that does to the word is SatoriPageRulesTest's.
-  it('tells the rules when a new page has taken the screen, before it is put on the view', () => {
-    expect(view()).toMatch(/fun onPageCommitVisible\(view: WebView, url: String\) \{\s*happened\(Event\.COMMITTED\)\s*arrived\(\)\s*\}/);
-  });
-
-  // The frame the words were taken out of is still shown for a moment.
-  it('holds the window until the screen has drawn without it', () => {
-    expect(activity).toMatch(
-      /void secretOnPage\(boolean shown\) \{\s*secretOnPage = shown;\s*if \(shown\) \{\s*secureWindow\(\);\s*return;\s*\}\s*View screen = getWindow\(\)\.getDecorView\(\);\s*screen\.postOnAnimation\(\(\) -> screen\.postOnAnimation\(this::secureWindow\)\);/,
-    );
-  });
-});
-
-// The site draws a bar of its own, and the view then takes the app's bar's room; what its words do is
-// SatoriPageRulesTest's. The app's page is drawn by the same process as the site's and waits its turn behind
-// it, so neither way of the handover may wait for that page to act.
-describe('The Satori page’s own bar on Android', () => {
-  const view = () =>
-    readFileSync(new URL('../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/SatoriPageView.kt', import.meta.url), 'utf8');
-
-  it('lays the view out itself at each change, before it is seen, and tells the app’s page how it stands', () => {
-    expect(view()).toMatch(/fun see\(next: Sight\) \{\s*val was = sight\s*sight = next\s*lay\(\)/);
-    expect(view()).toMatch(/fun show\(top: Double, overBar: Double, edge: Double, dark: Boolean\)/);
-    expect(satoriPlugin).toMatch(/made\.show\(at\("top"\), at\("bottom"\), at\("edge"\), /);
-    // The app's page is told how the page stands, not of the bar: it has nothing to do about it.
-    expect(view()).toMatch(/val moved = next\.load != sight\.load\s*see\(next\)\s*if \(moved\) app\.stands\(next\.load\)/);
+  it('tells the app’s page how it stands', () => {
     expect(satoriPlugin).toMatch(/notifyListeners\("load", JSObject\(\)\.put\("state", load\.name\.lowercase\(\)\)\)/);
+    expect(view()).toMatch(/if \(next\.load != was\.load\) app\.stands\(next\.load\)/);
   });
 
-  // At the site's word its bar is laid out and not yet on the screen. What makes the word count, and what
-  // makes an answer too late, is SatoriPageRulesTest's: here, that the view asks its web view and only the
-  // answer marks the bar drawn.
-  it('goes down over the app’s bar only in the web view’s answer that the site’s is drawn', () => {
-    expect(view()).toMatch(/bar != null -> standing\(sight\.hearsBar\(bar == Bar\.ON\)\)/);
-    expect(view()).toMatch(/view\.visibility = if \(next\.visible\)[\s\S]*?if \(next\.asksAnew\(was\)\) awaitBar\(next\.turn\)/);
-    expect(view()).toMatch(
-      /private fun awaitBar\(turn: Int\) = view\.post \{\s*if \(view\.parent == null\) return@post\s*view\.postVisualStateCallback\(turn\.toLong\(\), object : WebView\.VisualStateCallback\(\) \{\s*override fun onComplete\(requestId: Long\) \{\s*val next = sight\.draws\(requestId\.toInt\(\)\)\s*if \(next != sight\) see\(next\)/,
-    );
-    expect(view().match(/\.draws\(/g)).toHaveLength(1);
-    expect(view()).toMatch(/fun destroy\(\) \{[^}]*sight = sight\.hearsBar\(false\)[^}]*view\.destroy\(\)/);
-  });
-
-  // A web view made shorter or taller lays its page out again, and until it has, the site's bar stands over a
-  // strip: the holder alone moves, and what of the view is under its end is cut off there, touches with it.
-  it('moves a holder around the web view, which keeps its size, and puts the holder on the screen', () => {
-    expect(view()).toMatch(/val holder = FrameLayout\(activity\)\.apply \{\s*addView\(view\)\s*(\/\/.*\s*)?outlineProvider = ViewOutlineProvider\.BOUNDS\s*clipToOutline = true\s*\}/);
-    expect(satoriPlugin).toMatch(/addUnderCover\(it\.holder\)/);
-    expect(view()).toMatch(/val floor = px\(sight\.floor\(overBar, edge\)\)/);
-    expect(view()).toMatch(/holder\.layoutParams = [^{]*\{\s*topMargin = px\(top\)\s*bottomMargin = floor\s*\}/);
-    expect(view()).toMatch(/view\.layoutParams = [^{]*\{\s*bottomMargin = -under\s*\}/);
-    expect(view().match(/view\.layoutParams =/g)).toHaveLength(1);
-  });
-
-  // The keys take their room from the whole window: under them the web view ends where its holder does, or a box
-  // typed in would be brought into view behind the app's bar, which stands above the keys.
-  it('ends the web view with its holder under the keys, and lays it out again as they come and go', () => {
-    expect(view()).toMatch(/val keys = ViewCompat\.getRootWindowInsets\(holder\)\?\.isVisible\(WindowInsetsCompat\.Type\.ime\(\)\) == true/);
-    expect(view()).toMatch(/val under = SatoriPageRules\.under\(floor, px\(edge\), keys\)/);
-    expect(view()).toMatch(
-      /holder\.addOnLayoutChangeListener \{[^}]*->\s*if \(bottom - top != wasBottom - wasTop\) holder\.post \{ if \(view\.parent != null\) lay\(\) \}/,
-    );
-  });
-
-  it('keeps room at the page’s foot for what is hidden there, set in the site’s page by the app', () => {
-    expect(view()).toMatch(/view\.evaluateJavascript\(SatoriPageRules\.room\(\(under \/ density\)\.toDouble\(\)\), null\)/);
-  });
-
-  // Done at once, the view would uncover the frame drawn before: the tab's own waiting words on the way to the
-  // wallet and as an approval comes up, and no bar as one goes. What counts of two askings, and how long the draw
-  // is waited for, is SatoriPageRulesTest's: here, that the plugin asks both of the page's web view.
   it('is hidden, covered and uncovered once the app’s page has drawn what changed, or at the bound', () => {
     expect(satoriPlugin).toMatch(/private val tab = Asked\(::atDraw, ::later\)\s*private val cover = Cover\(::atDraw, ::later\)/);
-    expect(satoriPlugin).toContain('SatoriPageView(activity, this, DailyPhone.daily(context), cover::made)');
+    expect(satoriPlugin).toContain('SatoriNativeView(activity as MainActivity, this, look, cover.on)');
     expect(satoriPlugin).toMatch(/fun show\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.drop\(\)/);
-    expect(satoriPlugin).toMatch(/fun hide\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.once \{\s*page\?\.hide\(\)\s*native\?\.hide\(\)\s*\}/);
+    expect(satoriPlugin).toMatch(/fun hide\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.once \{ view\?\.hide\(\) \}/);
     expect(satoriPlugin).toMatch(
       /private fun atDraw\(then: Runnable\) =\s*bridge\.webView\.postVisualStateCallback\(0, object : WebView\.VisualStateCallback\(\) \{\s*override fun onComplete\(requestId: Long\) = then\.run\(\)/,
     );
     expect(satoriPlugin).toMatch(/private fun later\(ms: Long, then: Runnable\) \{\s*bridge\.webView\.postDelayed\(then, ms\)/);
   });
 
-  // What is asked over the tab takes the bar's room at this answer. Given before the view's visibility is set,
-  // a frame could show the site's page with no bar. When it waits for no draw is SatoriPageRulesTest's: here,
-  // that the plugin asks that rule, and answers only after the view was told, which sets it in the same turn.
+  // The sheet asked over the tab is drawn at this answer. Given before the view's visibility is set, it would be
+  // drawn under the section. When it waits for no draw is SatoriSectionRulesTest's: here, that the plugin asks that
+  // rule, and answers only after the view was told, which sets it in the same turn.
   it('answers what is asked over the tab only once the view’s visibility is set', () => {
     const cover = satoriPlugin.split('fun cover(call: PluginCall)')[1].split('@PluginMethod')[0];
-    expect(cover).toMatch(/cover\.ask\(on, page\?\.sight\?\.visible == true \|\| native\?\.seen == true\) \{/);
+    expect(cover).toMatch(/cover\.ask\(on, view\?\.seen == true\) \{/);
     expect(cover.match(/\.resolve\(/g)).toHaveLength(1);
     expect(cover).not.toContain('onScreen'); // that one answers as it returns, the view still to be told
-    const told = cover.indexOf('page?.cover(');
+    const told = cover.indexOf('view?.cover(');
     const answered = cover.indexOf('.resolve(');
     expect(told).toBeGreaterThan(-1);
     expect(answered).toBeGreaterThan(told);
@@ -261,16 +180,16 @@ describe('The Satori page’s own bar on Android', () => {
     // Told, the view sets its visibility before it returns.
     expect(view()).toMatch(/fun cover\(on: Boolean\) = see\(/);
     const see = view().split('private fun see(next: Sight)')[1].split('\n    }')[0];
-    expect(see).toContain('view.visibility = ');
-    expect(see.split('view.visibility = ')[0]).not.toContain('post');
+    expect(see).toContain('holder.visibility = ');
+    expect(see.split('holder.visibility = ')[0]).not.toContain('post');
     // Nothing is put into the app's page for it: the answer is the one word.
     expect(cover).not.toContain('evaluateJavascript');
   });
 
-  // The app's bar is drawn under the view: not seen, it is not to be had by a screen reader either.
-  it('takes the app’s page from a screen reader while it stands over the whole of it, and gives it back', () => {
-    expect(view()).toMatch(/if \(next\.coversAll != was\.coversAll\) app\.covers\(next\.coversAll\)/);
-    expect(view()).toMatch(/fun destroy\(\) \{\s*app\.secret\(false\)\s*daily\.closed\(this\)\s*app\.covers\(false\)/);
+  // The app's page is drawn under the view: not seen, it is not to be had by a screen reader either.
+  it('takes the app’s page from a screen reader while it stands over it, and gives it back', () => {
+    expect(view()).toMatch(/if \(next\.visible != was\.visible\) app\.covers\(next\.visible\)/);
+    expect(view()).toMatch(/fun destroy\(\) \{\s*up = null\s*app\.covers\(false\)/);
     expect(satoriPlugin).toMatch(
       /override fun covers\(whole: Boolean\) \{\s*bridge\.webView\.importantForAccessibility =\s*if \(whole\) View\.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View\.IMPORTANT_FOR_ACCESSIBILITY_AUTO/,
     );
@@ -290,13 +209,10 @@ describe('A lost web view process on Android', () => {
   });
 });
 
-// A phone too small for the Satori site would lose the process at every loading of it, so it is
-// loaded again only when the person asks. The mark is the app process's: the activity is made anew.
-describe("The Satori page after its view's process was lost, on Android", () => {
+// The section that crashed stands stopped, and is made again only when the person asks.
+describe('The Satori section after it crashed, on Android', () => {
   it('is not made again by being shown, which says it stopped', () => {
-    expect(satoriPlugin).toMatch(
-      /fun show\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.drop\(\)\s*if \(stopped\) return@onScreen stands\(SatoriPageRules\.Load\.STOPPED\)/,
-    );
+    expect(satoriPlugin).toMatch(/fun show\(call: PluginCall\) = onScreen\(call\) \{\s*tab\.drop\(\)\s*if \(stopped\) return@onScreen stands\(Load\.STOPPED\)/);
     expect(satoriPlugin).toMatch(/override fun lost\(\) \{\s*stopped = true/);
     expect(satoriPlugin).toMatch(/private companion object \{[^}]*var stopped = false\s*\}/);
   });
@@ -307,7 +223,7 @@ describe("The Satori page after its view's process was lost, on Android", () => 
   });
 });
 
-// With the satoriNative switch on, the section is React Native's, on one React Native for the process.
+// The section is React Native's, on one React Native for the process.
 describe('The native Satori section on Android', () => {
   const read = (path: string) => readFileSync(new URL(`../../platforms/android/app/src/main/${path}`, import.meta.url), 'utf8');
   const source = (name: string) => read(`java/com/satori/wallet/satorinative/${name}.kt`);
@@ -316,15 +232,14 @@ describe('The native Satori section on Android', () => {
   // of its is made: not told, it would draw its text by the old one until the app's process ends.
   it('tells React Native of a change of the phone’s settings that the activity stands through', () => {
     expect(read('AndroidManifest.xml')).toMatch(/android:configChanges="[^"]*\bdensity\b/);
-    expect(satoriPlugin).toMatch(/override fun handleOnConfigurationChanged\(newConfig: Configuration\) \{\s*native\?\.configured\(\)\s*\}/);
+    expect(satoriPlugin).toMatch(/override fun handleOnConfigurationChanged\(newConfig: Configuration\) \{\s*view\?\.configured\(\)\s*\}/);
     expect(source('SatoriNativeView')).toMatch(/fun configured\(\) = host\.onConfigurationChanged\(activity\)/);
   });
 
   // A job comes due with the app in front too. React Native throws there for a task not said to be allowed, and the
   // whole app closes, the wallet with it.
-  it('lets each job’s task run while the app is in front', () => {
+  it('lets the job’s task run while the app is in front', () => {
     expect(source('SatoriDailyEngine')).toMatch(/HeadlessJsTaskConfig\("SatoriDaily", [^\n]*, true\)\)/);
-    expect(source('SatoriNativeJob')).toMatch(/HeadlessJsTaskConfig\("SatoriProof", [^\n]*, true\)\)/);
   });
 
   // Its context is there before the rest of it: a task started in between is noted and never run.
@@ -488,107 +403,5 @@ describe('The Gradle an Android build downloads', () => {
     const wrapper = readFileSync(new URL('../../platforms/android/gradle/wrapper/gradle-wrapper.properties', import.meta.url), 'utf8');
     expect(wrapper).toContain('gradle-9.8.2-bin.zip');
     expect(wrapper).toMatch(/^distributionSha256Sum=21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607$/m);
-  });
-});
-
-// A page asked for again while still on its way: the web view cancels the first load and tells of its end
-// as of an arrival (onPageFinished, never onReceivedError), with whatever document was up still there.
-describe('A Satori page asked for again while still on its way, on Android', () => {
-  const source = (name: string) =>
-    readFileSync(new URL(`../../platforms/android/app/src/main/java/com/satori/wallet/satoripage/${name}.kt`, import.meta.url), 'utf8');
-  /** A script of the rules, as the web view would be given it. */
-  const script = (name: string) => {
-    const written = source('SatoriPageRules').match(new RegExp(`const val ${name} =((?:\\s*\\+?\\s*"[^"]*")+)`))![1];
-    return [...written.matchAll(/"([^"]*)"/g)].map((piece) => piece[1]).join('');
-  };
-  /** What reload() runs on the document that is up before it asks for the page. */
-  const ranBeforeAsking = () =>
-    [...source('SatoriPageView').split('fun reload()')[1].split('loadUrl')[0].matchAll(/evaluateJavascript\(SatoriPageRules\.(\w+), null\)/g)].map(
-      (call) => script(call[1]),
-    );
-
-  /** The view as far as this goes: the document that is up, and how the page stands. */
-  const view = () => {
-    let document = {};
-    let protocol = 'about:'; // the view's own empty document, up until one comes
-    let status: number | undefined;
-    let load: 'loading' | 'shown' | 'failed' = 'loading';
-    const run = (code: string) =>
-      new Function('document', 'location', 'performance', `return ${code}`)(
-        document,
-        { protocol },
-        { getEntriesByType: () => (status === undefined ? [] : [{ responseStatus: status }]) },
-      );
-    const comes = (from: string, responseStatus?: number) => {
-      document = {};
-      protocol = from;
-      status = responseStatus;
-    };
-    return {
-      load: () => load,
-      comes,
-      /** The load fails: the web view's error page comes up (onReceivedError). */
-      fails: () => {
-        comes('chrome-error:');
-        load = 'failed';
-      },
-      tryAgain: () => {
-        load = 'loading';
-        ranBeforeAsking().forEach(run);
-      },
-      /** The web view tells of an end (onPageFinished), and arrived() asks the document. */
-      ends: () => {
-        if (load !== 'loading') return;
-        const answer = JSON.stringify(run(script('IS_ERROR')));
-        if (answer !== 'null') load = answer === 'true' ? 'failed' : 'shown';
-      },
-    };
-  };
-
-  it('failed, tried again, slow, tried again: still loading, and the page that then comes is shown', () => {
-    const page = view();
-    page.fails();
-    page.tryAgain();
-    page.tryAgain(); // slow: this cancels the load on its way
-    page.ends(); // the cancelled load's end, the error page still up
-    expect(page.load()).toBe('loading');
-    page.comes('https:', 200);
-    page.ends();
-    expect(page.load()).toBe('shown');
-  });
-
-  it('reads neither the empty first document nor the page from before as arrived', () => {
-    const first = view();
-    first.tryAgain();
-    first.ends();
-    expect(first.load()).toBe('loading');
-
-    const anew = view();
-    anew.comes('https:', 200);
-    anew.ends();
-    anew.tryAgain(); // the site loads itself anew, slowly
-    anew.ends();
-    expect(anew.load()).toBe('loading');
-  });
-
-  it('judges a page that did come since the last ask, an error one too', () => {
-    for (const [from, status, stands] of [
-      ['https:', 200, 'shown'],
-      ['https:', undefined, 'shown'],
-      ['https:', 503, 'failed'],
-      ['chrome-error:', undefined, 'failed'],
-    ] as const) {
-      const page = view();
-      page.tryAgain();
-      page.comes(from, status);
-      page.ends();
-      expect(page.load(), `${from} ${status}`).toBe(stands);
-    }
-  });
-
-  it('takes no answer from arrived() for a marked document', () => {
-    // Asked in what every view of the site shares (SiteWeb), taken by the tab's view.
-    expect(source('SiteWeb')).toMatch(/evaluateJavascript\(SatoriPageRules\.IS_ERROR\) \{ error -> if \(error != "null"\) told\(error == "true"\) \}/);
-    expect(source('SatoriPageView')).toMatch(/whatArrived\(view\) \{ error -> happened\(if \(error\) Event\.FAILED else Event\.ARRIVED\) \}/);
   });
 });

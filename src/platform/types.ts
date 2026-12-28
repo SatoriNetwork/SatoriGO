@@ -250,8 +250,6 @@ export interface SatoriKeysEntry {
 /** The Satori keys on the phone (SatoriKeysPlugin.kt), for the Android app's React Native section, which only
  *  reads them: the wallet writes them. */
 export interface NativeSatoriKeys {
-  /** Whether this build's Satori section is React Native's (the shell's switch). */
-  on(): Promise<boolean>;
   /** The addresses Satori is on for, in lower case. */
   list(): Promise<string[]>;
   /** The account's entry, in place of any it had. A refusal's message says why, for the person. */
@@ -262,32 +260,25 @@ export interface NativeSatoriKeys {
   remove(address: string): Promise<void>;
 }
 
-/** How the Satori page stands: on its way, on the screen, not to be had (no network, the site down),
- *  stopped with the process that drew it, to be loaded again only when asked, or closed for a day's run made
- *  out of sight, to be made anew at the next `show`. */
-export type SatoriPageLoad = 'loading' | 'shown' | 'failed' | 'stopped' | 'closed';
+/** How the Satori section stands: on its way, on the screen, or stopped on a crash of its own, to be started again
+ *  only when asked. */
+export type SatoriSectionLoad = 'loading' | 'shown' | 'stopped';
 
-/** The Satori page, which the Android app shows in a web view of its own with the wallet connected to it
- *  (services/satoriPage): what its relay says, the way back to it, and where it is. */
-export interface NativeSatoriPage {
-  /** Each text the page's relay sends, with the web view's own word on the origin it came from, never the
-   *  text's. Returns the way to stop. */
-  onMessage(listener: (text: string, origin: string) => void): () => void;
-  /** An answer or an event, as JSON text, to the page. */
-  send(text: string): void;
-  /** Put the page on the screen: from `top` CSS px below its upper edge to `bottom` above its lower one, light or
-   *  dark as the app is. While it draws a bar of its own it goes on to `edge` above the lower one instead, over the
-   *  app's bar: the shell does that itself, at the page's word. The first time loads it. */
-  show(place: { top: number; bottom: number; edge: number; dark: boolean }): void;
-  /** Off the screen and at rest, with what it had kept. */
+/** The Satori section, the Android app's React Native screen over the whole window (SatoriSectionPlugin.kt): where
+ *  it is, how it stands, and its way back to the wallet. */
+export interface NativeSatoriSection {
+  /** Put it on the screen: light or dark as the app is, and clear of the phone's own room, `top` CSS px at the upper
+   *  edge and `edge` at the lower one. The first time starts it. */
+  show(place: { top: number; edge: number; dark: boolean }): void;
+  /** Off the screen, with what it had kept. */
   hide(): void;
   /** Out of the way while the wallet asks the person something over the app. With `on`, it settles once the
    *  view is gone, at once where none is on the screen; an asking overtaken first never settles. */
   cover(on: boolean): Promise<void>;
-  /** How the page stands, told at each change. Returns the way to stop. */
-  onLoad(listener: (load: SatoriPageLoad) => void): () => void;
-  /** The Wallet button in the page's bar was pressed. Returns the way to stop. */
+  /** How it stands, told at each change. Returns the way to stop. */
+  onLoad(listener: (load: SatoriSectionLoad) => void): () => void;
+  /** The Wallet button in the section's bar was pressed. Returns the way to stop. */
   onWallet(listener: () => void): () => void;
-  /** Once more, after it could not be had. */
+  /** Once more, after it stopped or is slow to come. */
   reload(): void;
 }

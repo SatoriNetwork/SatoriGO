@@ -57,7 +57,6 @@ beforeEach(async () => {
   phone.kept = new Set();
   phone.named = new Map();
   phone.keys = {
-    on: async () => true,
     list: async () => [...phone.kept],
     put: async () => {},
     remove: async (address) => void phone.kept.delete(address.toLowerCase()),

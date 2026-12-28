@@ -1,6 +1,6 @@
-// The first second of a yes. The Satori tab's approval is drawn when the site asks, which can be under a
-// finger already on its way down: its yes takes no press until it has been on the screen this long, as
-// long as Firefox holds the buttons of its own dialogs.
+// The first second of a yes. A sheet drawn over the app can come up under a finger already on its way down:
+// its yes takes no press until it has been on the screen this long, as long as Firefox holds the buttons of
+// its own dialogs.
 
 import { useEffect, useState } from 'react';
 

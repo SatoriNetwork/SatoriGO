@@ -31,9 +31,9 @@ import type {
   NativePhoneData,
   NativePhoneLock,
   NativeSatoriKeys,
-  NativeSatoriPage,
+  NativeSatoriSection,
   SatoriKeysEntry,
-  SatoriPageLoad,
+  SatoriSectionLoad,
   PermissionAnswer,
   PhoneDataPermissions,
   PhoneDataStatus,
@@ -304,36 +304,29 @@ export const nativePhoneData: NativePhoneData | null = isAndroid
     }
   : null;
 
-/** platforms/android/.../satoripage/SatoriPagePlugin.kt. */
-interface SatoriPagePlugin {
-  show(options: { top: number; bottom: number; edge: number; dark: boolean }): Promise<void>;
+/** platforms/android/.../satorinative/SatoriSectionPlugin.kt. */
+const SatoriSection = /* @__PURE__ */ registerPlugin<{
+  show(options: { top: number; edge: number; dark: boolean }): Promise<void>;
   hide(): Promise<void>;
   cover(options: { on: boolean }): Promise<void>;
-  send(options: { text: string }): Promise<void>;
   reload(): Promise<void>;
-  nativeSection(): Promise<{ on: boolean }>;
   addListener(name: string, listener: (event: never) => void): Promise<{ remove(): Promise<void> }>;
-}
-
-const SatoriPage = /* @__PURE__ */ registerPlugin<SatoriPagePlugin>('SatoriPage');
+}>('SatoriSection');
 
 /** One event of the plugin's, until the way back is called. */
-function satoriPageHeard<T>(name: string, listener: (event: T) => void): () => void {
-  const handle = SatoriPage.addListener(name, listener);
+function sectionHeard<T>(name: string, listener: (event: T) => void): () => void {
+  const handle = SatoriSection.addListener(name, listener);
   return () => void handle.then((h) => h.remove());
 }
 
-export const nativeSatoriPage: NativeSatoriPage | null = isAndroid
+export const nativeSatoriSection: NativeSatoriSection | null = isAndroid
   ? {
-      onMessage: (listener) =>
-        satoriPageHeard<{ text: string; origin: string }>('message', (e) => listener(e.text, e.origin)),
-      send: (text) => void SatoriPage.send({ text }),
-      show: (place) => void SatoriPage.show(place),
-      hide: () => void SatoriPage.hide(),
-      cover: (on) => SatoriPage.cover({ on }),
-      onLoad: (listener) => satoriPageHeard<{ state: SatoriPageLoad }>('load', (e) => listener(e.state)),
-      onWallet: (listener) => satoriPageHeard('wallet', () => listener()),
-      reload: () => void SatoriPage.reload(),
+      show: (place) => void SatoriSection.show(place),
+      hide: () => void SatoriSection.hide(),
+      cover: (on) => SatoriSection.cover({ on }),
+      onLoad: (listener) => sectionHeard<{ state: SatoriSectionLoad }>('load', (e) => listener(e.state)),
+      onWallet: (listener) => sectionHeard('wallet', () => listener()),
+      reload: () => void SatoriSection.reload(),
     }
   : null;
 
@@ -347,7 +340,6 @@ const SatoriKeys = /* @__PURE__ */ registerPlugin<{
 
 export const nativeSatoriKeys: NativeSatoriKeys | null = isAndroid
   ? {
-      on: async () => (await SatoriPage.nativeSection()).on,
       list: async () => (await SatoriKeys.list()).addresses,
       put: (entry) => SatoriKeys.put(entry),
       rename: (address, name) => SatoriKeys.rename({ address, name }),

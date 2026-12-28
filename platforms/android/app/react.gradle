@@ -1,15 +1,9 @@
-// React Native beside Capacitor (satori-native/), behind one switch: -PsatoriNative=true, off unless said.
-// Off: its classes are there to compile Kotlin and tests against, and nothing of it is packed or started.
-// On: React Native's own plugin bundles satori-native/index.js into the APK and links the native libraries.
-def on = findProperty('satoriNative') == 'true'
-// The picture build, with the switch on: see the end of this file.
+// React Native beside Capacitor (satori-native/), the Satori tab's section: React Native's own plugin bundles
+// satori-native/index.js into the APK and links the native libraries.
+// -PsatoriPictures=true: the picture build, see the end of this file.
 def picturing = findProperty('satoriPictures') == 'true'
-if (picturing && !on) throw new GradleException('satoriPictures needs -PsatoriNative=true with it')
 def nativeDir = file('../../../satori-native')
 def reactNative = new groovy.json.JsonSlurper().parse(new File(nativeDir, 'package.json')).dependencies['react-native']
-
-// SATORI_NATIVE and what autolinking found: one of two files of the same name.
-android.sourceSets.getByName('main').kotlin.srcDir(on ? 'src/reactOn/java' : 'src/reactOff/java')
 
 // React Native asks for autofill 1.3.0; the wallet's build has its own and keeps it (React Native takes only its text
 // input's hint names from it, which are compiled in).
@@ -20,49 +14,38 @@ rootProject.allprojects {
 }
 
 dependencies {
-    if (on) {
-        implementation "com.facebook.react:react-android:$reactNative"
-        implementation 'com.facebook.hermes:hermes-android' // the version is the one react-native names
-    } else {
-        compileOnly "com.facebook.react:react-android:$reactNative"
-        testImplementation "com.facebook.react:react-android:$reactNative"
-    }
+    implementation "com.facebook.react:react-android:$reactNative"
+    implementation 'com.facebook.hermes:hermes-android' // the version is the one react-native names
 }
 
-if (on) {
-    // Ninja starts a compiler for every processor the machine has, whatever Gradle's own workers say and however few of
-    // them a container may use. Java counts those it may use: one fewer than that compile or link at a time, in every
-    // module with native code.
-    def compilers = Math.max(1, Runtime.runtime.availableProcessors() - 1)
-    rootProject.allprojects {
-        ['com.android.application', 'com.android.library'].each { id ->
-            pluginManager.withPlugin(id) {
-                android.defaultConfig.externalNativeBuild.cmake.arguments(
-                    "-DCMAKE_JOB_POOLS=native=$compilers", '-DCMAKE_JOB_POOL_COMPILE=native', '-DCMAKE_JOB_POOL_LINK=native')
-            }
+// Ninja starts a compiler for every processor the machine has, whatever Gradle's own workers say and however few of
+// them a container may use. Java counts those it may use: one fewer than that compile or link at a time, in every
+// module with native code.
+def compilers = Math.max(1, Runtime.runtime.availableProcessors() - 1)
+rootProject.allprojects {
+    ['com.android.application', 'com.android.library'].each { id ->
+        pluginManager.withPlugin(id) {
+            android.defaultConfig.externalNativeBuild.cmake.arguments(
+                "-DCMAKE_JOB_POOLS=native=$compilers", '-DCMAKE_JOB_POOL_COMPILE=native', '-DCMAKE_JOB_POOL_LINK=native')
         }
     }
-    project.pluginManager.apply('com.facebook.react')
-    android.ndkVersion = rootProject.ext.ndkVersion
-    // The bundle names the commit it was built from (satori-native/babel.config.js): a new commit bundles again.
-    def commit = providers.exec {
-        commandLine 'git', 'rev-parse', '--short', 'HEAD'
-        ignoreExitValue = true
-    }.standardOutput.asText.get()
-    tasks.matching { it.name.startsWith('createBundle') }.configureEach { inputs.property('commit', commit) }
-    // The job with no screen is in the manifest of a build with the switch on only.
-    androidComponents.onVariants(androidComponents.selector().all()) { variant ->
-        variant.sources.manifests.addStaticManifestFile('src/reactOn/AndroidManifest.xml')
-    }
-    project.react {
-        root = nativeDir
-        reactNativeDir = new File(nativeDir, 'node_modules/react-native')
-        codegenDir = new File(nativeDir, 'node_modules/@react-native/codegen')
-        entryFile = new File(nativeDir, picturing ? 'src/shell/pictureEntry.js' : 'index.js')
-        cliFile = new File(nativeDir, 'node_modules/react-native/cli.js')
-        debuggableVariants = [] // no dev server: every APK carries its JavaScript
-        autolinkLibrariesWithApp()
-    }
+}
+project.pluginManager.apply('com.facebook.react')
+android.ndkVersion = rootProject.ext.ndkVersion
+// The bundle names the commit it was built from (satori-native/babel.config.js): a new commit bundles again.
+def commit = providers.exec {
+    commandLine 'git', 'rev-parse', '--short', 'HEAD'
+    ignoreExitValue = true
+}.standardOutput.asText.get()
+tasks.matching { it.name.startsWith('createBundle') }.configureEach { inputs.property('commit', commit) }
+project.react {
+    root = nativeDir
+    reactNativeDir = new File(nativeDir, 'node_modules/react-native')
+    codegenDir = new File(nativeDir, 'node_modules/@react-native/codegen')
+    entryFile = new File(nativeDir, picturing ? 'src/shell/pictureEntry.js' : 'index.js')
+    cliFile = new File(nativeDir, 'node_modules/react-native/cli.js')
+    debuggableVariants = [] // no dev server: every APK carries its JavaScript
+    autolinkLibrariesWithApp()
 }
 
 // The picture build (satori-native/src/shell/pictures.mjs), an app of its own that draws one page of the section on

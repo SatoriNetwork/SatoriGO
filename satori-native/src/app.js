@@ -203,7 +203,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   }
   let job = null; // the day's job under way
   /**
-   * The day's job, as the website's hidden page did it: the account in use's neuron up, what is due run, and the latest
+   * The day's job: the account in use's neuron up, what is due run, and the latest
    * of each stream that account follows or bought predicted. Then all of it is stopped, unless a screen asked for the
    * section, before, during or meanwhile: what a screen holds is never stopped here.
    */

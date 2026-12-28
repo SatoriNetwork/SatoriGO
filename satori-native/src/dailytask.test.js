@@ -1,5 +1,5 @@
-// The day's job's words to Kotlin (src/dailytask.js), on a stand-in for the app: the same ones the website's hidden page
-// said (public/satori-page-daily.js), which the job's rules (daily/Daily.kt) read.
+// The day's job's words to Kotlin (src/dailytask.js), on a stand-in for the app: the ones the job's rules
+// (daily/Daily.kt) read.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDailyTask } from './dailytask.js';
 import { state } from './parts/state.js';

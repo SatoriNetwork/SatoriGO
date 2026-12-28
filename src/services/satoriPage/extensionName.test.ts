@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 //
 // The wallet's provider (public/inpage-evm.js) as the extension puts it into a
-// page, with nothing of the Android app's beside it: its name stays the
-// extension's own. What it is called in the app's page is relay.test.ts's.
+// page: its name is the extension's own.
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

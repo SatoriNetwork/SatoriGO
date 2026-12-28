@@ -24,7 +24,7 @@ import com.satori.wallet.launch.LaunchPlugin;
 import com.satori.wallet.launch.LaunchView;
 import com.satori.wallet.phonedata.PhoneDataPlugin;
 import com.satori.wallet.satorinative.SatoriKeysPlugin;
-import com.satori.wallet.satoripage.SatoriPagePlugin;
+import com.satori.wallet.satorinative.SatoriSectionPlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -59,10 +59,9 @@ public class MainActivity extends BridgeActivity {
         promptNext = coming;
     }
 
-    // The three that ask for a secure window: a secret on the screen, the app's own (SecureWindowPlugin)
-    // or the Satori page's (SatoriPageView), and a paused app, for Recents before Android 13.
+    // The two that ask for a secure window: a secret on the screen (SecureWindowPlugin), and a paused app,
+    // for Recents before Android 13.
     private boolean secretOnScreen;
-    private boolean secretOnPage;
     private boolean paused;
     // The secretOnScreen the keyboard's input was last started anew for.
     private boolean keyboardSecret;
@@ -83,21 +82,9 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
-    // The page's words leave its view a moment before the screen does: the window stays secure until the
-    // screen has drawn a frame without them, as for the app's own (secureWindow.ts).
-    public void secretOnPage(boolean shown) {
-        secretOnPage = shown;
-        if (shown) {
-            secureWindow();
-            return;
-        }
-        View screen = getWindow().getDecorView();
-        screen.postOnAnimation(() -> screen.postOnAnimation(this::secureWindow));
-    }
-
     // The one place the flag is set or cleared, so that none that ask undoes another.
     private void secureWindow() {
-        if (SecureWindow.wanted(secretOnScreen, secretOnPage, paused, Build.VERSION.SDK_INT)) {
+        if (SecureWindow.wanted(secretOnScreen, paused, Build.VERSION.SDK_INT)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -134,7 +121,7 @@ public class MainActivity extends BridgeActivity {
         getWindow().getDecorView().post(this::paintBars);
     }
 
-    /** A view of the app's own over its page (the Satori site's), still under the cover. */
+    /** A view of the app's own over its page (the Satori section's), still under the cover. */
     public void addUnderCover(View view) {
         ViewGroup screen = (ViewGroup) cover.getParent();
         screen.addView(view, screen.indexOfChild(launch != null ? launch : cover));
@@ -152,7 +139,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PermissionsPlugin.class);
         registerPlugin(PhoneDataPlugin.class);
         registerPlugin(AlertsPlugin.class);
-        registerPlugin(SatoriPagePlugin.class);
+        registerPlugin(SatoriSectionPlugin.class);
         registerPlugin(SatoriKeysPlugin.class);
         registerPlugin(SecureWindowPlugin.class);
         registerPlugin(LaunchPlugin.class);

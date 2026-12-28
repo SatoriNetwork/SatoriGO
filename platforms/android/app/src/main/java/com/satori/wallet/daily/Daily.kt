@@ -15,7 +15,7 @@ interface Tab {
     fun close()
 }
 
-/** A web view shown nowhere, made for one run, which asks its page for it as the page arrives. */
+/** What is made for one run with no screen, and asks for it as it comes up (DailyNative's task). */
 fun interface Page {
     fun close()
 }
@@ -34,16 +34,15 @@ interface Kept {
 }
 
 /**
- * The phone app's side of the Satori site's daily run. The site runs it (every wallet in turn, once
+ * The phone app's side of the Satori section's daily run. The section runs it (every account in turn, once
  * a day, going on where one was cut off) and says when the next would start; the app asks for it
- * then, open or not, of the tab's page where that is on the screen with the app in front and else of a
- * hidden one, never of two.
+ * then, open or not, of the headless task, never of two.
  * Nothing of the run is kept here.
  *
  * One instance in the app's process, on the main thread only.
  *
  * @param main posts a task to the main thread, after so many milliseconds
- * @param open makes the hidden page, null on a phone whose web view cannot run the site
+ * @param open makes the task, null where it cannot
  */
 class Daily(
     private val jobs: Jobs,
@@ -110,7 +109,7 @@ class Daily(
     }
 
     private fun hidden(run: Run) {
-        log("a hidden page is made")
+        log("the task is asked for")
         run.page = open(this) ?: return end(again = false)
     }
 
@@ -129,7 +128,7 @@ class Daily(
         end(again = true)
     }
 
-    /** A word of a page asked (public/satori-page-daily.js). */
+    /** A word of the task asked (satori-native/src/dailytask.js). */
     fun said(text: String) {
         val word = try {
             JSONObject(text)

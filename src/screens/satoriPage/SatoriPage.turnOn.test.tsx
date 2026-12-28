@@ -1,16 +1,15 @@
 /**
  * @vitest-environment jsdom
  *
- * Where the Satori section is React Native's (the shell's switch), choosing the Satori tab asks, once, whether
- * to turn Satori on for the open account. A yes hands the phone the account's two Satori keys and the alias's
- * link: the same, byte for byte, as the web view's way makes. The words and the key are BIP-39's test words
+ * Choosing the Satori tab asks, once, whether to turn Satori on for the open account. A yes hands the phone the account's two Satori keys and the alias's
+ * link: byte for byte those of the site's rule (satori-native/src/keys/vector.json). The words and the key are BIP-39's test words
  * ("abandon" eleven times, "about") and their first account, published and worthless.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import vector from '../../../satori-native/src/keys/vector.json';
-import type { NativeSatoriKeys, NativeSatoriPage, SatoriKeysEntry } from '../../platform/types';
+import type { NativeSatoriKeys, NativeSatoriSection, SatoriKeysEntry } from '../../platform/types';
 import { LiveWalletService } from '../../services/chain/liveWallet';
 import type { ElectrumClient } from '../../services/chain/electrumTypes';
 import { MemoryStorageAdapter, setStorageForTests } from '../../services/storage';
@@ -48,7 +47,7 @@ vi.mock('#platform-native', async (orig) => ({
 const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const ACCOUNT = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
 const OTHER = '0x1111111111111111111111111111111111111111';
-/** What the web view's way gives for ACCOUNT: the section's test reads the same file back (vector.test.js). */
+/** What the site's rule gives for ACCOUNT: the section's test reads the same file back (vector.test.js). */
 const ENTRY: SatoriKeysEntry = vector;
 const ISSUED = ENTRY.created;
 const REFUSAL = 'Your phone could not save this. Satori was not turned on. Try again.';
@@ -64,14 +63,13 @@ const offlineClient = {
   setPoolChain: () => {},
 } as unknown as ElectrumClient;
 
-/** The phone's Satori keys: the switch, and what was put. */
-function fakeKeys(on = true) {
+/** The phone's Satori keys: what was put. */
+function fakeKeys() {
   const kept: string[] = [];
   const put: SatoriKeysEntry[] = [];
   const keys: NativeSatoriKeys = {
     rename: vi.fn(async () => undefined),
     remove: vi.fn(async () => undefined),
-    on: vi.fn(async () => on),
     list: vi.fn(async () => [...kept]),
     put: vi.fn(async (entry) => {
       put.push(entry);
@@ -90,9 +88,7 @@ const look = () => {
   if (inSight && !view_.inSight) view_.shows++;
   view_.inSight = inSight;
 };
-const page: NativeSatoriPage = {
-  onMessage: () => () => undefined,
-  send: () => undefined,
+const section: NativeSatoriSection = {
   cover: async (on) => {
     covered.push(on);
     look();
@@ -121,8 +117,8 @@ interface Now {
 /** The app as far as this goes: the Satori tab's own screen when the person is on it, the host always. */
 const app = ({ unlocked = true, onTab = true, id = svc.activeWalletId()! }: Now = {}) => (
   <NavProvider value={{ tab: 'network', section: 'home', openTab: vi.fn(), openSettings: vi.fn() }}>
-    {onTab && <SatoriSite page={page} />}
-    <SatoriPageHost page={page} session={{ service: svc, unlocked, activeWalletId: id } as unknown as DappHostSession} />
+    {onTab && <SatoriSite section={section} />}
+    <SatoriPageHost section={section} session={{ service: svc, unlocked, activeWalletId: id } as unknown as DappHostSession} />
   </NavProvider>
 );
 
@@ -173,7 +169,7 @@ afterEach(() => {
 });
 
 describe('turning Satori on for the open account', () => {
-  it('asks on the Satori tab, over the section’s view, and Turn on puts exactly the entry the web view’s way makes', async () => {
+  it('asks on the Satori tab, over the section’s view, and Turn on puts exactly the entry of the site’s rule', async () => {
     await open();
     expect(sheet()).toHaveTextContent('Turn Satori on for this account?');
     expect(sheet()).toHaveTextContent('Savings');
@@ -287,16 +283,6 @@ describe('turning Satori on for the open account', () => {
     expect(sheet()).not.toBeNull();
   });
 
-  it('shows nothing where the switch is off', async () => {
-    phoneKeys = fakeKeys(false);
-    phone.keys = phoneKeys.keys;
-    const view = await open();
-    await chooseAgain(view);
-    expect(sheet()).toBeNull();
-    expect(covered).not.toContain(true);
-    expect(phoneKeys.keys.list).not.toHaveBeenCalled();
-  });
-
   it('asks nothing while the wallet is locked, or away from the Satori tab', async () => {
     const view = await open({ unlocked: false });
     expect(sheet()).toBeNull();
@@ -305,7 +291,7 @@ describe('turning Satori on for the open account', () => {
     view.rerender(app({ onTab: false }));
     await settle();
     expect(sheet()).toBeNull();
-    expect(phoneKeys.keys.on).not.toHaveBeenCalled();
+    expect(phoneKeys.keys.list).not.toHaveBeenCalled();
     view.rerender(app());
     await settle();
     expect(sheet()).not.toBeNull();

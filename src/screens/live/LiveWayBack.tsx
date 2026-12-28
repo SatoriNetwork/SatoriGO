@@ -5,7 +5,6 @@
 import type { ReactNode } from 'react';
 import type { WalletSummary } from '../../services/chain/liveWallet';
 import type { AddAgain, WayBackEnd } from '../../services/magicWayBack';
-import { useTabKeeps } from '../satoriPage/useTabKeeps';
 import { backupNetworkLabel } from './LiveRecovery';
 import { accountNumberOf, apartFromNamesake } from './walletGroups';
 import { backupNoun, restoredFrom } from './walletKindTag';
@@ -24,10 +23,8 @@ const PARA = { marginTop: 8 } as const;
 /** The names a wallet to open could be mistaken among, by address: the phone's wallets and the old version's. */
 export type Namesakes = Parameters<typeof apartFromNamesake>[1];
 
-/** A wallet that will not come back, in its row. What the Satori tab keeps is said here, of the one it is
- *  connected to: under the whole list nobody would know which is meant. `twin`: another on the page has its name. */
+/** A wallet that will not come back, in its row. `twin`: another on the page has its name. */
 function LeftWallet({ wallet, twin }: { wallet: WalletSummary; twin: boolean }) {
-  const tabKeeps = useTabKeeps(wallet.id);
   return (
     <li style={{ marginTop: 3 }}>
       {wallet.name} · {backupNetworkLabel(wallet.network)}
@@ -36,7 +33,6 @@ function LeftWallet({ wallet, twin }: { wallet: WalletSummary; twin: boolean }) 
           {wallet.address}
         </div>
       )}
-      {tabKeeps && <div style={{ margin: '2px 0 8px' }}>{tabKeeps}</div>}
     </li>
   );
 }
@@ -76,10 +72,8 @@ export function WontComeBack({ left, names, unread, codeMade }: { left: WalletSu
 /** The network list's word for where a wallet is added. An EVM account is one on every EVM network: Base adds it. */
 const addedOn = (w: WalletSummary) => (w.family === 'evm' ? 'Base' : backupNetworkLabel(w.network));
 
-/** A wallet to add again, in its row, with what the Satori tab keeps of it as in LeftWallet. `of`: said in the
- *  row where there are several. */
+/** A wallet to add again, in its row. `of`: said in the row where there are several. */
 function AgainWallet({ wallet, of, twin }: { wallet: WalletSummary; of?: string; twin: boolean }) {
-  const tabKeeps = useTabKeeps(wallet.id);
   return (
     <li style={{ marginTop: 3 }}>
       {wallet.name} · {addedOn(wallet)}
@@ -89,7 +83,6 @@ function AgainWallet({ wallet, of, twin }: { wallet: WalletSummary; of?: string;
           {wallet.address}
         </div>
       )}
-      {tabKeeps && <div style={{ margin: '2px 0 8px' }}>{tabKeeps}</div>}
     </li>
   );
 }

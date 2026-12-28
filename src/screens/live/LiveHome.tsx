@@ -17,7 +17,7 @@ import { WatchedCoinsNote } from './WatchedCoinsNote';
 import { MagicSatoriLine } from './MagicSatoriLine';
 import { MagicUsedLine } from './MagicUsedLine';
 import { PartialBalanceNote } from './PartialBalanceNote';
-import { nativeMagicKeys } from '#platform-native';
+import { nativeMagicKeys, nativeSatoriSection } from '#platform-native';
 import { BackupUnsavedNotice } from './BackupUnsavedNotice';
 import { UntrustedTokenBadge } from '../../components/UntrustedTokenBadge';
 import { displaySymbol } from '../../services/displaySymbol';
@@ -27,8 +27,7 @@ import { ConfirmModal } from '../../components/Modal';
 import { TextField } from '../../components/TextField';
 import { LiveAddAsset } from './LiveAddAsset';
 import { LiveNetwork } from './LiveNetwork';
-import { SatoriSite, satoriSiteTab } from '../satoriPage/SatoriSite';
-import { useTabKeeps } from '../satoriPage/useTabKeeps';
+import { SatoriSite } from '../satoriPage/SatoriSite';
 import { LiveNav, useNav } from './LiveNav';
 import { ChainSwitcher } from './ChainSwitcher';
 import { activeChainTools } from './chainTools';
@@ -1392,7 +1391,6 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
   // the seed survives this deletion in its other accounts, which changes what
   // the confirmation is allowed to claim (see the ConfirmModal below).
   const deleteSiblings = siblingAccounts(wallets, deleteTarget);
-  const deleteKeeps = useTabKeeps(deleteTarget?.id);
 
   // The switcher's rows, grouped: the accounts of one seed sit under one seed
   // heading, everything else is a row of its own. `rowIndexById` is the FLATTENED index
@@ -3138,8 +3136,8 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
                 fold. See components/ScrollMoreCue.tsx. */}
             <ScrollMoreCue more={moreAssetsBelow} testId="live-home-scroll-cue" />
           </>
-        ) : tab === 'network' && satoriSiteTab ? (
-          <SatoriSite page={satoriSiteTab} />
+        ) : tab === 'network' && nativeSatoriSection ? (
+          <SatoriSite section={nativeSatoriSection} />
         ) : tab === 'network' ? (
           <>
             <LiveNetwork />
@@ -3378,7 +3376,7 @@ export function LiveHome({ onReceive, onSend, onSelectAsset, onSelectTx, onStake
               ? `Removes ${deleteTarget.name} only. The seed stays in its other ${
                   deleteSiblings.length === 1 ? 'account' : 'accounts'
                 } and the same recovery phrase restores this account again.`
-              : 'This deletes the wallet from this device. Without its recovery phrase/private key you will lose access.') + deleteKeeps
+              : 'This deletes the wallet from this device. Without its recovery phrase/private key you will lose access.')
           }
           confirmLabel="Remove"
           cancelLabel="Cancel"

@@ -350,7 +350,7 @@ const ANDROID_ONLY_MARKERS = [
   'PhoneData',
   'MagicKeys',
   'AlertsBridge',
-  'SatoriPage',
+  'SatoriSection',
   'WalletAlerts',
   'live-force-app-pw-not-now',
   "asks your phone's lock first", 'live-rec-code-needs-password',

@@ -1,10 +1,12 @@
 package com.satori.wallet.satorinative
 
 import android.view.MotionEvent
+import com.satori.wallet.satorinative.SatoriSectionRules.Asked
 import com.satori.wallet.satorinative.SatoriSectionRules.Back
+import com.satori.wallet.satorinative.SatoriSectionRules.Cover
+import com.satori.wallet.satorinative.SatoriSectionRules.Event
+import com.satori.wallet.satorinative.SatoriSectionRules.Load
 import com.satori.wallet.satorinative.SatoriSectionRules.Sight
-import com.satori.wallet.satoripage.SatoriPageRules.Event
-import com.satori.wallet.satoripage.SatoriPageRules.Load
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -44,13 +46,26 @@ class SatoriSectionRulesTest {
     }
 
     @Test
-    fun `a section that could not start stays failed until it is asked for again`() {
-        val failed = Sight(tab = true).after(Event.FAILED)
-        assertEquals(Load.FAILED, failed.load)
-        assertFalse(failed.after(Event.ARRIVED).visible)
-        assertEquals(Load.LOADING, failed.after(Event.ASKED).load)
-        // It can fail with its screen up, too.
-        assertFalse(up.after(Event.FAILED).visible)
+    fun `started anew it is not seen until its first screen is drawn again`() {
+        val anew = up.after(Event.ASKED)
+        assertEquals(Load.LOADING, anew.load)
+        assertFalse(anew.visible)
+        assertTrue(anew.after(Event.ARRIVED).visible)
+        // One that stopped is not brought up by a late word of a screen drawn.
+        assertEquals(Load.STOPPED, up.copy(load = Load.STOPPED).after(Event.ARRIVED).load)
+    }
+
+    @Test
+    fun `what is asked over the tab waits for no view that is not on the screen`() {
+        fun atOnce(on: Boolean, view: Sight?) = SatoriSectionRules.coversAtOnce(on, seen = view?.visible == true)
+        assertFalse(atOnce(true, up))
+        // None made, or stopped and so gone; then the tab not shown, the screen on its way, and one
+        // covered already, its uncovering still to be done.
+        val unseen = listOf(null, up.copy(tab = false), up.copy(load = Load.LOADING), up.copy(load = Load.STOPPED), up.copy(covered = true))
+        for (view in unseen) {
+            assertTrue("$view", atOnce(true, view))
+            assertFalse("$view", atOnce(false, view))
+        }
     }
 
     @Test
@@ -97,5 +112,94 @@ class SatoriSectionRulesTest {
         phone.back.unwanted()
         assertEquals(emptyList<String>(), phone.went)
         assertFalse(phone.sections)
+    }
+
+    // The plugin's two ways of waiting, held by hand: each draw it would be told of, and each bound.
+    private val draws = mutableListOf<Runnable>()
+    private val bounds = mutableListOf<Pair<Long, Runnable>>()
+    private fun asked() = Asked({ draws.add(it) }, { ms, then -> bounds.add(ms to then) })
+
+    @Test
+    fun ofAShowingAndALeavingTheLaterOneIsWhatStands() {
+        val tab = asked()
+        var view = "gone"
+        // Shown, at once, and left before the app's page has drawn: gone once it has.
+        tab.drop()
+        view = "shown"
+        tab.once { view = "gone" }
+        assertEquals("shown", view)
+        draws.last().run()
+        assertEquals("gone", view)
+        // Left, and back before the draw: the showing is done at once and the leaving is dropped.
+        tab.once { view = "gone" }
+        tab.drop()
+        view = "shown"
+        draws.last().run()
+        bounds.last().second.run()
+        assertEquals("shown", view)
+    }
+
+    @Test
+    fun ofACoverPutOnAndTakenOffBeforeADrawOnlyTheSecondIsDoneAndTheTabsAskingIsApart() {
+        val done = mutableListOf<String>()
+        val cover = asked()
+        val tab = asked()
+        cover.once { done.add("covered") }
+        tab.once { done.add("gone") } // the tab left with a sheet up asks both at once
+        cover.once { done.add("uncovered") }
+        // The draws told in the other order.
+        for (draw in draws.asReversed()) draw.run()
+        assertEquals(listOf("uncovered", "gone"), done)
+    }
+
+    @Test
+    fun whatWaitsForNoDrawIsDoneAtOnceAndWhatWaitedIsDropped() {
+        val done = mutableListOf<String>()
+        val cover = asked()
+        cover.once { done.add("uncovered") }
+        cover.once(true) { done.add("covered") }
+        assertEquals(listOf("covered"), done)
+        assertEquals(1, draws.size) // the uncovering's alone
+        for (draw in draws) draw.run()
+        for ((_, then) in bounds) then.run()
+        assertEquals(listOf("covered"), done)
+    }
+
+    @Test
+    fun aDrawNeverToldIsNotWaitedForPastTheBoundAndWhatIsAskedIsDoneOnce() {
+        var times = 0
+        asked().once { times++ }
+        assertEquals(Asked.LATEST_MS, bounds.single().first)
+        bounds.single().second.run() // the app left, or the screen off: no draw
+        assertEquals(1, times)
+        draws.single().run()
+        assertEquals(1, times)
+    }
+
+    private fun cover() = Cover({ draws.add(it) }, { ms, then -> bounds.add(ms to then) })
+
+    @Test
+    fun `a view made anew with something asked over the tab is not seen until that is taken off`() {
+        val cover = cover()
+        cover.ask(true, seen = true) {}
+        assertTrue(cover.on)
+        // Another view made, put on the tab, its first screen drawn (SatoriSectionPlugin gives it cover.on).
+        var view = Sight(covered = cover.on).copy(tab = true).after(Event.ARRIVED)
+        assertEquals(Load.SHOWN, view.load)
+        assertFalse(view.visible)
+        cover.ask(false, view.visible) { view = view.copy(covered = false) }
+        assertFalse(view.visible)
+        draws.last().run()
+        assertTrue(view.visible)
+    }
+
+    @Test
+    fun `with no view on the screen a covering is done at once, and nothing is over it once taken off`() {
+        val cover = cover()
+        var told = false
+        cover.ask(true, seen = false) { told = true }
+        assertTrue(told)
+        cover.ask(false, seen = false) {}
+        assertFalse(cover.on)
     }
 }

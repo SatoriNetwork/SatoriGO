@@ -36,7 +36,7 @@ import {
   Wallet,
   Activity,
 } from 'lucide-react';
-import { isAndroid, nativeAlerts, nativePhoneData, nativeSatoriKeys, nativeSatoriPage } from '#platform-native';
+import { isAndroid, nativeAlerts, nativePhoneData, nativeSatoriKeys } from '#platform-native';
 import { ExplorerUrlField } from './ExplorerUrlField';
 import { LiveAlerts } from './LiveAlerts';
 import { isSetUp, LivePhoneData, STOPS_AND_DELETES } from './LivePhoneData';
@@ -123,8 +123,7 @@ import { exportNote } from './exportNote';
 import { RevealSecretModal, type RevealKind } from './RevealSecretModal';
 import { liveService } from '../../store/liveStore';
 import { inApp } from '../../platform/shell';
-import { useTabKeeps } from '../satoriPage/useTabKeeps';
-import { LiveSatori, useSatoriSwitch } from '../satoriKeys/LiveSatori';
+import { LiveSatori } from '../satoriKeys/LiveSatori';
 
 // The Monero settings section imports a VALUE from src/services/chain/monero/
 // (the restore-height estimator), so it is lazy and only behind the flag, the
@@ -589,7 +588,6 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const disconnectAllSites = useLiveStore((s) => s.disconnectAllSites);
 
   const [section, setSection] = useState<SettingsSection | null>(null);
-  const satoriOn = useSatoriSwitch();
   const [csvSaved, setCsvSaved] = useState<SavedFile>(false);
   useEffect(() => setCsvSaved(false), [section]);
 
@@ -845,7 +843,6 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   // Other accounts of the same seed as the removal target: while they exist the
   // seed does not leave this device, so the confirmation must not claim it does.
   const removeSiblings = siblingAccounts(wallets, removeTarget);
-  const removeKeeps = useTabKeeps(removeTarget?.id);
   // The wallets list uses the SAME grouping as the Home switcher, so a seed and
   // its accounts read identically wherever they are listed.
   const walletNodes = groupWallets(wallets);
@@ -1068,7 +1065,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               ? `This is your LAST wallet. Removing it deletes its encrypted vault and returns you to onboarding. You will need its recovery phrase to restore access. ${
                   nativePhoneData && phoneSetUp ? `${STOPS_AND_DELETES} and any points still waiting. ` : ''
                 }This cannot be undone.`
-              : 'This removes the wallet and its encrypted vault from this device. You will need its recovery phrase to restore access. This cannot be undone.') + removeKeeps
+              : 'This removes the wallet and its encrypted vault from this device. You will need its recovery phrase to restore access. This cannot be undone.')
           }
           confirmLabel="Remove"
           cancelLabel="Cancel"
@@ -1238,7 +1235,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
         desc: nativeAlerts ? 'Alerts for money and shared wallets' : 'Alerts when funds arrive',
         onClick: () => setSection('notifications'),
       },
-      // Where the Satori section is React Native's: the open account's on and off.
+      // The Satori section's: the open account's on and off.
       satori: nativeSatoriKeys && {
         testId: 'live-settings-row-satori',
         icon: <ShieldCheck size={17} />,
@@ -1301,10 +1298,10 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
       // checks. The Android app's own alerts take the section instead (LiveAlerts.tsx).
       if (id === 'notifications' && nativeAlerts) return true;
       if (__NATIVE__ && id === 'notifications') return false;
-      // In an app, a site reaches the wallet only as the Satori tab's (Android).
-      if (__NATIVE__ && id === 'sites' && !nativeSatoriPage) return false;
+      // In an app no site reaches the wallet.
+      if (__NATIVE__ && id === 'sites') return false;
       if (id === 'phone') return nativePhoneData !== null;
-      if (id === 'satori') return satoriOn;
+      if (id === 'satori') return nativeSatoriKeys !== null;
       // Monero rows follow the engine and the active wallet, not the mode.
       if (id === 'monero') return moneroChain !== null;
       if (id === 'moneroReveal') return isMoneroWallet;
@@ -1345,7 +1342,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
           </div>
           <span className="text-faint" style={{ fontSize: 10, display: 'block', marginTop: 6 }}>
             {settingsMode === 'basic'
-              ? `Everyday settings only. Expert adds servers, addresses, ${__NATIVE__ && !nativeSatoriPage ? '' : 'connected sites, '}export and diagnostics.`
+              ? `Everyday settings only. Expert adds servers, addresses, ${__NATIVE__ ? '' : 'connected sites, '}export and diagnostics.`
               : 'Everything, including settings that can break your connection if set wrong.'}
           </span>
         </div>
@@ -2797,11 +2794,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
               <EmptyState
                 icon={<Link2 size={22} />}
                 title="No connected sites"
-                description={
-                  __NATIVE__
-                    ? 'Open the wallet you want, then the Satori tab: it asks to connect.'
-                    : 'Sites you connect to Satori GO (Evrmore or Base/Ethereum) will appear here.'
-                }
+                description="Sites you connect to Satori GO (Evrmore or Base/Ethereum) will appear here."
               />
             </div>
           ) : (

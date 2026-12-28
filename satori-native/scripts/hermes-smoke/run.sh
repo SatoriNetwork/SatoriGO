@@ -22,7 +22,7 @@ abi=$($ADB shell getprop ro.product.cpu.abi | tr -d '\r')
 node "$here/modules.mjs"
 # the web app the Android project is built around
 [ -f "$android/app/src/main/assets/public/index.html" ] || (cd "$native/.." && npm run sync:android)
-(cd "$android" && ENTRY_FILE=scripts/hermes-smoke/entry.js $GRADLE --no-daemon -PsatoriNative=true \
+(cd "$android" && ENTRY_FILE=scripts/hermes-smoke/entry.js $GRADLE --no-daemon \
   -PreactNativeArchitectures="$abi" -I "$here/smoke.gradle" :app:assembleQa)
 
 log=$android/app/build/hermes-smoke.log

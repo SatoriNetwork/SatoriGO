@@ -1,8 +1,7 @@
-// Turning Satori on and off for the open account, where the Satori section is React Native's (the shell's switch).
+// Turning Satori on and off for the open account (Android).
 // The wallet asks (screens/satoriKeys) as the Satori tab is chosen, for an account with Base that has no keys on the
 // phone, and again from Settings. A yes makes its two Satori keys (derivedKeys.ts), signs the alias's link with the
-// account and hands both to the phone to keep (SatoriKeysPlugin.kt): the same keys and the same link as the web view's
-// way makes. A no, or an off in Settings, is remembered, and stands while Satori is on for another account.
+// account and hands both to the phone to keep (SatoriKeysPlugin.kt). A no, or an off in Settings, is remembered, and stands while Satori is on for another account.
 
 import { useCallback, useEffect, useState } from 'react';
 import { nativeSatoriKeys } from '#platform-native';
@@ -24,9 +23,8 @@ const notNow = async () => (await getStorage().get<string[]>(NOT_NOW)) ?? [];
 const keepNotNow = async (address: string) =>
   getStorage().set(NOT_NOW, [...new Set([...(await notNow()), address.toLowerCase()])]);
 
-/** What to ask: null, nothing; undefined, nothing ever, where the Satori section is not React Native's. */
-async function question(keys: NativeSatoriKeys, walletId: string | null): Promise<SatoriAsk | null | undefined> {
-  if (!(await keys.on())) return undefined;
+/** What to ask: null, nothing. */
+async function question(keys: NativeSatoriKeys, walletId: string | null): Promise<SatoriAsk | null> {
   const wallet = useLiveStore.getState().wallets.find((w) => w.id === walletId);
   if (!wallet) return null;
   const on = await keys.list();
@@ -102,9 +100,8 @@ export function useSatoriSheet(service: DappHostSession['service']) {
 export function useSatoriAsk(session: DappHostSession, inFront: boolean) {
   const sheet = useSatoriSheet(session.service);
   const { setAsk, close } = sheet;
-  // Once React Native's section is seen to be there, it stays under a cover until this visit's question is
-  // answered: else it would be seen for a moment before its sheet.
-  const [section, setSection] = useState(false);
+  // The section stays under a cover until this visit's question is answered: else it would be seen for a moment
+  // before its sheet.
   const [known, setKnown] = useState(false);
   const { unlocked, activeWalletId } = session;
 
@@ -114,8 +111,7 @@ export function useSatoriAsk(session: DappHostSession, inFront: boolean) {
     question(nativeSatoriKeys, activeWalletId).then(
       (found) => {
         if (!current) return;
-        setSection(found !== undefined);
-        setAsk(found ?? null);
+        setAsk(found);
         setKnown(true);
       },
       // A phone that does not answer is not asked over: the section says what it cannot read.
@@ -128,5 +124,5 @@ export function useSatoriAsk(session: DappHostSession, inFront: boolean) {
     };
   }, [inFront, unlocked, activeWalletId, setAsk, close]);
 
-  return { ...sheet, covers: !!sheet.ask || (section && !known) };
+  return { ...sheet, covers: !!sheet.ask || !known };
 }

@@ -1,9 +1,8 @@
-// Settings > Satori (the Android app, where the Satori section is React Native's): for the open account, on and
+// Settings > Satori (the Android app): for the open account, on and
 // off. On is the Satori tab's own question and yes (SatoriKeysSheet); off takes the account's keys from this phone.
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { nativeSatoriKeys } from '#platform-native';
 import { Toggle } from '../../components/Toggle';
 import type { NativeSatoriKeys } from '../../platform/types';
 import { turnSatoriOff, useSatoriSheet } from '../../services/satoriKeys/turnOn';
@@ -14,13 +13,6 @@ import { NEEDS_BASE, SatoriKeysSheet } from './SatoriKeysSheet';
 const SWITCH = 'Satori for this account';
 const OFF_SAYS = 'This phone no longer predicts for this account, and a stake made with it stays staked on Base.';
 const UNREADABLE = 'Could not read which accounts have Satori on.';
-
-/** Whether this build's Satori section is React Native's (the shell's switch): false until the shell has said. */
-export function useSatoriSwitch(): boolean {
-  const [on, setOn] = useState(false);
-  useEffect(() => void nativeSatoriKeys?.on().then(setOn, () => undefined), []);
-  return on;
-}
 
 export function LiveSatori({ keys }: { keys: NativeSatoriKeys }) {
   const wallet = useLiveStore((s) => s.wallets.find((w) => w.id === s.activeWalletId));

@@ -6,7 +6,7 @@ sealed with a key in the Android Keystore), `FileSavePlugin` (backup and CSV thr
 save dialog), `WalletClipboardPlugin` (a copy that is taken back), `MagicKeysPlugin` (Magic's keys, moved
 in), `MagicRecordsPlugin` (its channels and multisigs, read back), `PermissionsPlugin` (the camera and Phone data's permissions), `PhoneDataPlugin` (the
 location, below), `AlertsPlugin` (money received, told
-while the app is closed, below), the Satori site's daily run (below), `SecureWindowPlugin` (a secret on the screen is kept out of
+while the app is closed, below), the Satori tab's section and its daily run (below), `SecureWindowPlugin` (a secret on the screen is kept out of
 screenshots and recordings, below), `MainActivity`. Kotlin tests run on the JVM.
 
 Capacitor writes nothing to the phone's log, in a debug build either (`loggingBehavior: 'none'` in
@@ -84,37 +84,42 @@ Its screen is Settings > Notifications (`src/screens/live/LiveAlerts.tsx`). In `
 `?native=36,24&alerts=<state>` stands a fake phone behind it (`src/platform/native.dev.ts`, the
 states listed there).
 
-## The Satori site's daily run
+## The Satori section
 
-Every wallet of the Satori site's predicts once a day. The site runs it, keeps which wallets are
-done (a run cut off goes on with the rest) and says when the next would start; the app starts it
-then, open or not. Its switch is the site's, in the site's own Settings. The app puts
-`public/satori-page-daily.js` in every page of the site it shows: `window.satoriGoDaily`, without
-which the site runs nothing, and the two questions the app asks over `satoriGoJobPort`, a port
-apart from the wallet's: start the run (`window.satori.runDaily()`), and when is the next
-(`window.satori.status().daily.next`, the one thing of the status that leaves the page).
+The Satori tab is React Native (`satori-native/`, its own README) inside this app, on one React Native
+for the process (`satorinative/SatoriReact`). The APK carries its JavaScript and native libraries for
+`arm64-v8a` and `x86_64`, so a 32-bit phone cannot install it. Run `npm ci` in `satori-native/` before a
+build. `SatoriSectionPlugin` puts `SatoriNativeView`, over the whole window, on the screen while the app
+is on the tab: the section draws its own bar, with a button back to the wallet. Until its first screen
+is drawn the app's "Opening Satori" shows. It is hidden, covered (while the wallet asks something over
+the tab) and uncovered once the app's page has drawn what changed, or after a second where no draw is
+told (`SatoriSectionRules`). A crash of its JavaScript takes the view down and leaves the app; the next
+one is made when the person asks for it. It reads one thing of the vault, the Satori keys the wallet
+put there (`SatoriKeysStore`), never a key that moves the wallet's money.
 
-There is one job, 7303 (`daily/DailyJob`), set for the next start the site says: it waits for a
-network and is kept over a restart of the phone, and where the site says none (off, or no
-prediction made yet) there is none. The next start is read when the Satori tab or the app is left
-and after each run; a page just set up
-is waited on for up to 5 minutes, for the time its first prediction saves. The job is never set more
-than 25 hours ahead. After a force stop the app sets the job again when it is opened.
+The web view that showed the Satori website in this tab before is gone. What that site stored on a phone
+is left where it is: nothing here reads or clears it.
 
-The run is asked of the Satori tab's web view while that is on the screen with the app in front, and
-else of `DailyPage`, a web view drawn nowhere, on the site, in the same web view profile, with none of
-the wallet's scripts: the phone's wallet does not answer there, so nothing is asked of the person. A
-view of the tab's that is not on the screen as a run starts is closed first (Chromium stops a page
-out of sight after some minutes, its storage and timers with it), and the tab makes a new one when the
-person is next on it: never two pages at once. A run going in the tab's page as the person leaves is
-left to that page.
+## The daily run
+
+Every account Satori is on for predicts once a day. The section runs it, keeps which accounts are done
+(a run cut off goes on with the rest) and says when the next would start; the app starts it then, open
+or not, as the headless task `SatoriDaily` (`satorinative/SatoriDailyEngine`), with no screen. Its
+switch is in the section's own settings.
+
+There is one job, 7303 (`daily/DailyJob`), set for the next start the section says: it waits for a
+network and is kept over a restart of the phone, and where the section says none (off, or no
+prediction made yet) there is none. The next start is read when the Satori tab or the app is left and
+after each run. The job is never set more than 25 hours ahead. After a force stop the app sets the job
+again when it is opened.
+
 A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is
 run again by Android's backoff (30 seconds, doubled each time, up to 5 hours). There is no
 foreground service and no notice. A run's log: `adb logcat -s Daily`.
 
-`Daily` has no Android in it and is tested on the JVM; `DailyJob`, `DailyPhone` and `DailyPage`
-are Android around it, and `src/platform/androidDaily.test.ts` reads what no JVM test sees. To run
-a job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
+`Daily` and `DailyNative` have no Android in them and are tested on the JVM; `DailyJob` and `DailyPhone`
+are Android around them, and `src/platform/androidDaily.test.ts` reads what no JVM test sees. To run a
+job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
 
 ## What differs from iOS
 
@@ -149,28 +154,8 @@ a job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
 - Screenshots of the open wallet are allowed, as on the iPhone, except while a recovery phrase, a
   private key or the recovery code is on the screen, shown or being typed: then the window is secure
   (`FLAG_SECURE`), and no screenshot or screen recording takes it. Such a screen asks through
-  `useSecureWindow` (`src/services/secureWindow.ts`), which a new one has to call too. The Satori
-  site's screens in its own web view say so themselves (`secret:on`, `secret:off`, over the object
-  the view gives the site), which counts only while that view is on the screen and is forgotten
-  when a new page takes the screen: a load that leaves the old page there leaves what it said.
+  `useSecureWindow` (`src/services/secureWindow.ts`), which a new one has to call too.
   `MainActivity` sets the one flag for these and for Recents by one rule (`SecureWindow`).
-- The Satori tab has one bar at a time. The app puts `window.satoriAppBar` in the site's page at its
-  start, and only then does the site's bar get a Wallet button; the page says over the same object
-  `bar:on` or `bar:off` for its own bar (which at its first look, then at each change) and
-  `bar:wallet` for that button, which opens the Wallet tab. Once the page has said `bar:on` the view
-  goes down to the phone's edge, over the app's bottom bar: with a page that says nothing, one still
-  loading or one that failed, it ends on top of that bar, and `bar:off` takes it back there at once.
-  It goes down only when the web view answers that the page's bar is drawn (the word is said before
-  that is on the screen). The web view keeps its size through this, so the page has nothing to lay out
-  again: a holder around it moves, and what runs on under the holder's end is cut off there, the page
-  given that much room at its foot. Under the keyboard the web view ends where its holder does. While
-  the view stands over the whole of the app's page, that page is not offered to a screen reader. It is
-  hidden, covered and uncovered once the app's page has drawn what changed, since that page is drawn
-  by the same process as the site's and may wait its turn, and after a second where no draw is told.
-  What the app asks over the tab ends above the app's bar until the shell, taking the view away for it,
-  lifts that: the bar does not go from under a site's page that has none.
-  The view stays away for as long as such a request waits, on the tab or off it, so a return to the
-  tab or an unlock puts nothing of the site over what is asked.
 - While one of the app's own such screens is up, the keyboard is asked to learn nothing typed in any
   box of that screen, and to show no suggestions over a box that asks for none itself
   (`autocomplete="off"`: the phrase, key and code boxes, not a wallet's name), which is then told it

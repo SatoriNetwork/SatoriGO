@@ -1,6 +1,6 @@
 // The wallet's question, asked once for an account: turn Satori on for it? Yes has the wallet make the
 // account's two Satori keys and keep them on the phone, so the words say that and what it does not allow.
-// Drawn as the Satori tab's Connect is (DappApprovalEvm): a screen of its own, answered by its two buttons,
+// Drawn as a site's Connect is (DappApprovalEvm): a screen of its own, answered by its two buttons,
 // the phone's Back standing for the no, and a yes that takes no press in its first second.
 
 import { ShieldCheck } from 'lucide-react';

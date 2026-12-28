@@ -22,7 +22,7 @@ import type {
   NativePhoneData,
   NativePhoneLock,
   NativeSatoriKeys,
-  NativeSatoriPage,
+  NativeSatoriSection,
   NativeScanQr,
   NativeSecureWindow,
   NativeShareFile,
@@ -66,8 +66,8 @@ export const nativePhoneData: NativePhoneData | null = null;
 export const nativeAlerts: NativeAlerts | null = null;
 /** Only the Android app opens a wallet by the phone's own lock. */
 export const nativePhoneLock: NativePhoneLock | null = null;
-/** Only the Android app shows the Satori site with the wallet connected to it. */
-export const nativeSatoriPage: NativeSatoriPage | null = null;
+/** Only the Android app has the Satori section. */
+export const nativeSatoriSection: NativeSatoriSection | null = null;
 export const nativeSatoriKeys: NativeSatoriKeys | null = null;
 /** Only the Android app can keep its window out of screenshots. */
 export const nativeSecureWindow: NativeSecureWindow | null = null;

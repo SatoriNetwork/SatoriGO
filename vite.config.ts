@@ -211,7 +211,7 @@ function nativeGuard(): Plugin {
   };
 }
 
-/** The Satori page's screen and bridge are the Android app's alone: FAIL if any other build carries them. */
+/** The Satori section's host and its keys' derivation are the Android app's alone: FAIL if any other build carries them. */
 function satoriPageGuard(): Plugin {
   return {
     name: 'satori-page-guard',
@@ -225,7 +225,7 @@ function satoriPageGuard(): Plugin {
           : [],
       );
       if (leaked.length > 0) {
-        throw new Error(`The Android app's Satori page leaked into the ${target} build:\n  ${leaked.join('\n  ')}`);
+        throw new Error(`The Android app's Satori section leaked into the ${target} build:\n  ${leaked.join('\n  ')}`);
       }
     },
   };
@@ -341,7 +341,7 @@ export default defineConfig({
         find: /^#platform-native$/,
         replacement: resolve(rootDir, native ? 'src/platform/native.ts' : 'src/platform/native.off.ts'),
       },
-      // The two keys the Satori page asks the wallet for. The page is the Android app's alone and
+      // The two Satori keys the wallet makes of an account. The section is the Android app's alone and
       // satoriPageGuard() refuses its folder anywhere else, so every other build gets a stub.
       {
         find: /^#derived-keys$/,

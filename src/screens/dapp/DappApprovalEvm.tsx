@@ -21,7 +21,6 @@ import { ArrowLeftRight, FileSignature, SendHorizonal, ShieldCheck, TriangleAler
 import { hexToBytes, bytesToHex } from '@noble/hashes/utils';
 import { Button } from '../../components/Button';
 import { PasswordField } from '../../components/TextField';
-import { useFirstSecond } from './useFirstSecond';
 import { getStorage } from '../../services/storage';
 import { LiveWalletService } from '../../services/chain/liveWallet';
 import { createElectrumClient } from '../../services/chain/electrumClient';
@@ -72,15 +71,7 @@ export interface DappApprovalEvmProps {
   pending: PendingEvmRequest;
   hosted: boolean;
   session?: DappHostSession;
-  /** The app's Satori tab: Connect is for the open account alone, and says where Satori's keys come from.
-   *  Its yes takes no press in its first second, and typed data asks the password where a send does. */
-  satoriTab?: boolean;
-  /** Not before the person's eyes, so no first second runs: still under the Satori view, or kept off the
-   *  screen with a send out (the wallet locked, or the tab left). */
-  unshown?: boolean;
   settle(payload: { result?: unknown; error?: unknown; approveOrigin?: string; walletId?: string }): Promise<void>;
-  /** Told while a send is out: Confirm was pressed and its end is not known yet. */
-  onSendOut?(out: boolean): void;
   frame(children: ReactNode): ReactNode;
 }
 
@@ -106,9 +97,6 @@ export function decodeSignMessage(raw: string): { bytes: Uint8Array; text: strin
 
 const ADDRESS_RE = /^0x[0-9a-fA-F]{40}$/;
 
-/** The Satori tab's Connect, with a wallet open that Satori cannot use. */
-const OPEN_ONE_WITH_BASE = 'Satori connects the account that is open in your wallet. Open one with Base, then connect again.';
-
 /** The message of a personal_sign request. Normally [message, address]; some
  *  older sites send [address, message]. Swapped ONLY when the first looks like
  *  an address and the second does not, the worker's rule exactly: a 20-byte
@@ -121,7 +109,7 @@ export function personalSignMessage(params: readonly unknown[]): unknown {
 
 const toWei = (v: unknown): bigint => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? BigInt(v) : 0n);
 
-export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, settle, onSendOut, frame }: DappApprovalEvmProps) {
+export function DappApprovalEvm({ pending, hosted, session, settle, frame }: DappApprovalEvmProps) {
   const [wallet, setWallet] = useState<EvmWalletInfo | null>(null);
   const [choices, setChoices] = useState<EvmWalletInfo[]>([]);
   const [chain, setChain] = useState<EvmChainInfo | null>(null);
@@ -233,15 +221,14 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
           }
         }
         if (cancelled) return;
-        const offered = satoriTab ? evmWallets.filter((w) => w.id === session?.activeWalletId) : evmWallets;
-        setChoices(offered);
+        setChoices(evmWallets);
         setChain(thisChain);
         setTyped(parsed);
         setWallet(
           isConnect
-            ? (offered.find((w) => w.id === pending.walletId) ??
-                offered.find((w) => w.id === record?.activeId) ??
-                offered[0] ??
+            ? (evmWallets.find((w) => w.id === pending.walletId) ??
+                evmWallets.find((w) => w.id === record?.activeId) ??
+                evmWallets[0] ??
                 null)
             : (evmWallets.find((w) => w.id === pending.walletId) ?? null),
         );
@@ -270,14 +257,9 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
     };
   }, []);
 
-  // The review is a screen of its own: Confirm stands where Review was, under a second tap.
-  const yesArmed = useFirstSecond(!!satoriTab, loading || unshown ? null : review ? 'review' : 'ask');
-
   /** The hosting page's unlocked service, when it shows this very account. */
   const shared = hosted && session && session.unlocked && wallet && session.activeWalletId === wallet.id ? session : null;
   const needPassword = !shared && ((wallet?.appProtected ?? false) || !(wallet?.passwordless ?? false));
-  // Typed data can hand a token over (a permit): the Satori tab asks for it what it asks for a send.
-  const typedNeedsPassword = !!satoriTab && isTyped && !!shared?.sendNeedsPassword;
 
   /** Run `fn` with an unlocked service for the connected account: the lent
    *  one, or a fresh one unlocked with the typed password and locked after
@@ -306,10 +288,6 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
     void settle({ error: 'user-rejected' });
   };
 
-  const closeWithNoWallet = () => {
-    void settle({ error: { code: 4100, message: OPEN_ONE_WITH_BASE } });
-  };
-
   const approveSwitch = () => {
     // The worker applies the chain it parked; the page only says yes.
     void settle({ result: null });
@@ -333,10 +311,6 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
         signed = await withService((svc) => svc.personalSignEvm(bytes));
       } else {
         if (!typed) throw new Error('The site sent typed data Satori GO cannot read.');
-        if (typedNeedsPassword && !(await shared?.verifyPassword(password))) {
-          setActionError('Incorrect password.');
-          return;
-        }
         signed = await withService((svc) => svc.signTypedDataEvm(typed));
       }
       if (!signed) return;
@@ -412,7 +386,6 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
     if (!review || working || !chain) return;
     setActionError('');
     setWorking(true);
-    onSendOut?.(true);
     try {
       if (!review.owned && shared?.sendNeedsPassword && !(await shared.verifyPassword(password))) {
         setActionError('Incorrect password.');
@@ -445,7 +418,6 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setWorking(false);
-      onSendOut?.(false);
     }
   };
 
@@ -610,25 +582,15 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
                 </select>
               </div>
             )}
-            {(wallet || !satoriTab) && accountCard('Account')}
+            {accountCard('Account')}
             {!wallet && (
               <div className="banner warning" style={{ marginBottom: 10, flexShrink: 0 }} data-testid="dapp-no-evm-wallet">
-                {satoriTab
-                  ? OPEN_ONE_WITH_BASE
-                  : 'This site needs an EVM account. Open Satori GO, add Base (or another EVM network) to a wallet, then retry from the site.'}
+                This site needs an EVM account. Open Satori GO, add Base (or another EVM network) to a wallet, then retry from the site.
               </div>
             )}
-            {wallet && satoriTab && (
-              <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px 10px', flexShrink: 0 }} data-testid="dapp-satori-keys">
-                Satori makes its own keys from this account, so they come back when you restore your wallet.
-              </p>
-            )}
             <div style={{ display: 'flex', gap: 10, marginTop: 4, flexShrink: 0 }}>
-              {/* With no wallet to connect there is nothing to turn down, and the tab's first ask would take a Reject for the person's no. */}
-              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={satoriTab && !wallet ? closeWithNoWallet : reject}>
-                {satoriTab && !wallet ? 'Close' : 'Reject'}
-              </Button>
-              <Button block icon={<ShieldCheck size={16} />} data-testid="dapp-approve" disabled={!wallet || !yesArmed} onClick={approveConnect}>
+              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={reject}>Reject</Button>
+              <Button block icon={<ShieldCheck size={16} />} data-testid="dapp-approve" disabled={!wallet} onClick={approveConnect}>
                 Connect
               </Button>
             </div>
@@ -677,7 +639,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
             >
               {isTyped ? (typed ? JSON.stringify(typed.message, null, 2) : '') : signText || <span className="text-dim">(empty message)</span>}
             </div>
-            {(needPassword || typedNeedsPassword) && passwordBox}
+            {needPassword && passwordBox}
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 12, flexShrink: 0 }}>
               <Button block variant="secondary" data-testid="dapp-reject" data-phone-back disabled={working} onClick={reject}>Reject</Button>
@@ -686,7 +648,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
                 loading={working}
                 icon={working ? undefined : <ShieldCheck size={16} />}
                 data-testid="dapp-approve"
-                disabled={!wallet || (isTyped && !typed) || !yesArmed}
+                disabled={!wallet || (isTyped && !typed)}
                 onClick={() => void approveSign()}
               >
                 Sign
@@ -705,7 +667,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 4, flexShrink: 0 }}>
               <Button block variant="secondary" data-testid="dapp-reject" data-phone-back onClick={reject}>Reject</Button>
-              <Button block icon={<ArrowLeftRight size={16} />} data-testid="dapp-approve" disabled={!chain || !yesArmed} onClick={approveSwitch}>
+              <Button block icon={<ArrowLeftRight size={16} />} data-testid="dapp-approve" disabled={!chain} onClick={approveSwitch}>
                 Switch
               </Button>
             </div>
@@ -718,12 +680,7 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
               <SendHorizonal size={15} style={{ flexShrink: 0 }} />
               <span>
                 A transaction on the <strong>real</strong> {chainName} network. This cannot be undone.
-                {txData.length > 0 &&
-                  !call &&
-                  (satoriTab
-                    ? // The site is the app's own, shown by the app: no word of doubting it, only what is known.
-                      ` It calls the contract at ${shortAddress(txTo)}. Satori cannot read what this call does.`
-                    : ' It calls a contract; Satori GO cannot tell what the contract does, so only approve on sites you trust.')}
+                {txData.length > 0 && !call && ' It calls a contract; Satori GO cannot tell what the contract does, so only approve on sites you trust.'}
               </span>
             </div>
             <div className="card solid" style={{ marginBottom: 12, flexShrink: 0 }}>
@@ -795,13 +752,13 @@ export function DappApprovalEvm({ pending, hosted, session, satoriTab, unshown, 
                   loading={working}
                   icon={working ? undefined : <ShieldCheck size={16} />}
                   data-testid="dapp-confirm"
-                  disabled={!!review.plan.shortfall || !!review.plan.capRefusal || !yesArmed}
+                  disabled={!!review.plan.shortfall || !!review.plan.capRefusal}
                   onClick={() => void confirmSend()}
                 >
                   Confirm &amp; Send
                 </Button>
               ) : (
-                <Button block loading={working} data-testid="dapp-approve" disabled={!wallet || !txTo || !!callError || !yesArmed} onClick={() => void reviewSend()}>
+                <Button block loading={working} data-testid="dapp-approve" disabled={!wallet || !txTo || !!callError} onClick={() => void reviewSend()}>
                   Review
                 </Button>
               )}

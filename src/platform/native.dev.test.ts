@@ -20,10 +20,4 @@ describe('the stand-in phone', () => {
     expect((await import('./native.dev')).isAndroid).toBe(android);
   });
 
-  it('has no Satori view to wait out: asked to cover, it says at once that it is gone', async () => {
-    window.history.replaceState(null, '', '/?native=36,24');
-    vi.resetModules();
-    const page = (await import('./native.dev')).nativeSatoriPage!;
-    await expect(page.cover(true)).resolves.toBeUndefined();
-  });
 });

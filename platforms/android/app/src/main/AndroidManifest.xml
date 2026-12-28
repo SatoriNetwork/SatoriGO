@@ -40,7 +40,7 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
-        <!-- The Satori site's daily run: once a day, at the time of day the site says. -->
+        <!-- The Satori section's daily run: once a day, at the time of day the section says. -->
         <service
             android:name=".daily.DailyJob"
             android:exported="false"

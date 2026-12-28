@@ -1,5 +1,5 @@
 // One vector, both sides: the entry the wallet's yes puts (vector.json, which the wallet's SatoriPage.turnOn test holds
-// the yes to), read the way the section reads it, is what the web view's way gives for that account's key. The key is
+// the yes to), read the way the section reads it, is what the website's way gives for that account's key. The key is
 // the first account of BIP-39's test words ("abandon" eleven times, "about"), published and worthless; the pair in
 // the file is derivedKeysOf of it, as that test and the wallet's derivedKeys.test hold.
 import { privateKeyToAccount } from 'viem/accounts';
@@ -17,7 +17,7 @@ const loaded = (record) => {
 
 afterEach(() => vi.useRealTimers());
 
-it('reads an entry as the very keys and link the web view’s way gives the site', async () => {
+it('reads an entry as the very keys and link the website’s way gives the site', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(entry.created * 1000 + 400);
   const account = privateKeyToAccount(`0x${PRIVATE_KEY}`);

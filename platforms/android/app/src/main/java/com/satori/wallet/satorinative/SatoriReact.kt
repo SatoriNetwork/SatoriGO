@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import com.facebook.react.BaseReactPackage
+import com.facebook.react.PackageList
 import com.facebook.react.ReactHost
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
@@ -23,7 +24,7 @@ private val OURS: Map<String, (ReactApplicationContext) -> NativeModule> = mapOf
     SatoriDailyModule.NAME to ::SatoriDailyModule,
 )
 
-/** The app's React Native: one runtime a process. To be asked for only where [SATORI_NATIVE]. */
+/** The app's React Native: one runtime a process. */
 object SatoriReact {
     private var host: ReactHost? = null
 
@@ -33,7 +34,8 @@ object SatoriReact {
         val app = context.applicationContext as Application
         SoLoader.init(app, OpenSourceMergedSoMapping)
         DefaultNewArchitectureEntryPoint.load()
-        DefaultReactHost.getDefaultReactHost(app, autolinked(app) + Ours, useDevSupport = false, exceptionHandler = { crashed(app, it) })
+        // React Native's own package and those autolinking found (satori-native/package.json), then ours.
+        DefaultReactHost.getDefaultReactHost(app, PackageList(app).packages + Ours, useDevSupport = false, exceptionHandler = { crashed(app, it) })
     }.also { host = it }
 
     // Not thrown on, as React Native's own handler does: that closes the whole app, the wallet with it. React Native
