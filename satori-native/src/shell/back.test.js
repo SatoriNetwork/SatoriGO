@@ -78,12 +78,13 @@ test('a model the section opens on closes to its list before Back leaves', () =>
   expect(s.back()).toBe(false);
 });
 
-test('an open stream closes before its page is left', () => {
+test('a stream\'s detail left open on Satori Service is no step of Back: from Streams it goes to the page before', () => {
   const s = section();
-  s.a.go('streams');
+  s.a.go('service');
   s.a.openStream('u1');
-  s.back();
-  expect([s.place(), s.state.streamOpen]).toEqual(['streams', '']);
+  s.a.go('streams');
+  expect(s.back()).toBe(true);
+  expect([s.place(), s.state.streamOpen]).toEqual(['service', 'u1']);
   s.back();
   expect(s.place()).toBe('home');
 });

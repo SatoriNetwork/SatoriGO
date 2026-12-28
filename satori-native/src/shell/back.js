@@ -40,7 +40,6 @@ export function createTrail() {
 export function goBack(open, trail, state, a) {
   if (state.menuOpen) state.menuOpen = false;
   else if (open.length) open[open.length - 1]();
-  else if (state.tab === 'streams' && state.streamOpen) a.openStream('');
   else {
     const to = trail.back(state);
     if (to) a.go(to);
