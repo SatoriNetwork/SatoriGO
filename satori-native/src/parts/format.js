@@ -191,7 +191,7 @@ export function relayText(r) {
 }
 
 /** Under the relays, once, when one is blocked. */
-export const BLOCKED_NOTE = "A ws:// relay can't be reached from this page (only wss:// can), so it is left out: it doesn't count as down.";
+export const BLOCKED_NOTE = "A ws:// relay can't be reached from this app (only wss:// can), so it is left out: it doesn't count as down.";
 
 /** A relay observation's value as sent (a dict as JSON): for obsText, when it is no number. */
 export const rawText = (o) => (!o ? '' : typeof o.raw === 'string' ? o.raw : JSON.stringify(o.raw));

@@ -184,7 +184,7 @@ test('modelTitle: bar1d, the AR(1) on changes', () => {
 });
 
 test('BLOCKED_NOTE: said once under the relays when one cannot be reached', () => {
-  expect(BLOCKED_NOTE).toBe("A ws:// relay can't be reached from this page (only wss:// can), so it is left out: it doesn't count as down.");
+  expect(BLOCKED_NOTE).toBe("A ws:// relay can't be reached from this app (only wss:// can), so it is left out: it doesn't count as down.");
 });
 
 test('rpcText, stepText: plain words on the card', () => {
