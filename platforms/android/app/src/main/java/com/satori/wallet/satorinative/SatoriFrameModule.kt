@@ -27,7 +27,10 @@ class SatoriFrameModule(context: ReactApplicationContext) : ReactContextBaseJava
     @ReactMethod
     fun reload() = onScreen { it.reload() }
 
-    private fun onScreen(then: (SatoriNativeView) -> Unit) = UiThreadUtil.runOnUiThread { SatoriNativeView.up?.let(then) }
+    // A block body: the methods above return what this does, and must return nothing (SatoriModulesTest).
+    private fun onScreen(then: (SatoriNativeView) -> Unit) {
+        UiThreadUtil.runOnUiThread { SatoriNativeView.up?.let(then) }
+    }
 
     companion object {
         const val NAME = "SatoriFrame"
