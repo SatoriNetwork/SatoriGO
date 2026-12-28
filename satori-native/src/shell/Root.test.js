@@ -10,7 +10,7 @@ jest.mock('../parts/state.js', () => {
   return jest.requireActual('../parts/state.js');
 });
 jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place in a test'); } }));
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { BackHandler, Dimensions, NativeModules, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Root from './Root.js';
 import { createActions } from '../actions.js'; // after Root, which brings the store before the state
@@ -86,6 +86,18 @@ test('the bar and the menu open the pages, the menu listing those for this perso
   expect(screen.getByTestId('page-streams')).toBeTruthy();
   await tap('tab-game');
   expect(state.tab).toBe('game');
+});
+
+test('the menu is as the site\'s: the page on is bold, and it ends where the Menu button does', async () => {
+  await open();
+  await tap('tab-menu');
+  await tap('tab-streams');
+  await tap('tab-menu');
+  const words = (id, label) => within(screen.getByTestId(id)).getByText(label);
+  expect(words('tab-streams', 'Streams')).toHaveStyle({ fontWeight: '600' });
+  expect(words('tab-settings', 'Settings')).not.toHaveStyle({ fontWeight: '600' });
+  // Menu is the third of the bar's four: its right edge is one quarter of the bar's row in from the row's end.
+  expect(screen.getByTestId('tab-menu-list')).toHaveStyle({ marginRight: '25%' });
 });
 
 test('the menu closes on a tap outside it, and on Back', async () => {
