@@ -116,7 +116,7 @@ The app takes `src/db/driver-app.android.js` and `src/db/device-storage.android.
 
 ## The frame (`src/shell`)
 
-`Root.js` is the whole section: the header, the page, the menu and the one bar, and before Home the screens for opening, a failed start, a database that will not open and no account on. It takes `dark` (the wallet's theme) and `top` and `edge` (the room the phone's own bars take) from the Kotlin that shows it, makes the app (`src/app.js`) once and starts it when the section first opens. What throws while being drawn or started fails only its page, or the section, with "Try again" and the way back to the wallet.
+`Root.js` is the whole section: the header, the page, the menu and the one bar (not there while the keyboard is up), and before Home the screens for opening, a failed start, a database that will not open and no account on. It takes `dark` (the wallet's theme) and `top` and `edge` (the room the phone's own bars take) from the Kotlin that shows it, makes the app (`src/app.js`) once and starts it when the section first opens. What throws while being drawn or started fails only its page, or the section, with "Try again" and the way back to the wallet.
 
 A page is a component in `src/screens`, added with one line in `src/shell/pages.js`. The screen for no account on is `FIRST` there. Which page is open is `state.tab` (`src/parts/state.js`). The frame draws it, with the header, the bar and the scrolling, so a page draws only its content, with no up-and-down `ScrollView` of its own. A page left is kept, with what was typed in it. No `Modal` or `Alert` (lint refuses them): each is a window of its own, which would stand over the wallet's lock screen.
 

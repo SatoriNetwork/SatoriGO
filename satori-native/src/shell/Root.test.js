@@ -1,7 +1,7 @@
 // The frame whole, with a stand-in for the app.
 jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place in a test'); } }));
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { BackHandler, Dimensions, NativeModules, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, DeviceEventEmitter, Dimensions, NativeModules, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Root from './Root.js';
 import { createActions } from '../actions.js';
 import { Fold } from '../parts/kit.js';
@@ -141,6 +141,21 @@ test('a new display size draws the screen anew, and Back still knows where it wa
   expect(screen.getByText('drawn 2')).toBeTruthy();
   await back();
   expect(state.tab).toBe('home');
+  await act(() => Dimensions.set({ window: was, screen: was }));
+});
+
+// On a small phone a bar over the keyboard takes the room of the box typed in and its button.
+test('the bar is gone while the keyboard is up, over a screen drawn anew too, and back when it goes down', async () => {
+  const keyboard = (event) => act(() => { DeviceEventEmitter.emit(event, { endCoordinates: { height: 300 } }); });
+  await open({ edge: 16 });
+  await keyboard('keyboardDidShow');
+  expect(has('bar')).toBe(false);
+  expect(has('page-home')).toBe(true);
+  const was = Dimensions.get('window');
+  await act(() => Dimensions.set({ window: { ...was, scale: was.scale + 1 }, screen: { ...was, scale: was.scale + 1 } }));
+  expect(has('bar')).toBe(false);
+  await keyboard('keyboardDidHide');
+  expect(screen.getByTestId('bar').props.style).toMatchObject({ paddingBottom: 16 });
   await act(() => Dimensions.set({ window: was, screen: was }));
 });
 
