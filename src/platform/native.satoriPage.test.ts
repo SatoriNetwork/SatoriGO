@@ -8,6 +8,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 let platform = 'android';
+/** The shell's switch, as its plugin answers it. */
+let section = true;
 const calls: unknown[] = [];
 const listeners = new Map<string, (event: unknown) => void>();
 const removed = vi.fn();
@@ -23,7 +25,7 @@ const plugins: Record<string, unknown> = {
     removeAll: call('removeAll'),
   },
   SatoriPage: {
-    nativeSection: async () => ({ on: true }),
+    nativeSection: async () => ({ on: section }),
     show: call('show'),
     hide: call('hide'),
     cover: (options: unknown) => {
@@ -97,6 +99,8 @@ describe('the Satori page’s adapter', () => {
     const keys = (await import('./native')).nativeSatoriKeys!;
     calls.length = 0;
     await expect(keys.on()).resolves.toBe(true);
+    section = false;
+    await expect(keys.on()).resolves.toBe(false);
     await expect(keys.list()).resolves.toEqual(['0xab']);
     const entry = { address: '0xAb', name: 'a', alias: 'b', nostr: 'c', link: { message: 'm', signature: 's' }, created: 1 };
     await keys.put(entry);
