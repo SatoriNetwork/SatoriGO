@@ -27,7 +27,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/parts/state.js`: ArrowJS `reactive` is `src/parts/reactive.js`, and `useAppState()` draws a screen again
 - `src/parts/{market,streams,settings,models}.js`: only what the logic and other screens use of those screens
 - `src/parts/parts.js`: the site's `ui/parts.js` as components; the passphrase prompt, the word list and the backup panel left out
-- `src/parts/{style,text,draw,kit,table,clipboard,turnOn,motion,swipe,testStandIns}.js`: new here (`testStandIns.js` for the tests), the look of the site's `style.css` and the pieces the screens share
+- `src/parts/{style,text,draw,satoriMark,kit,table,clipboard,turnOn,motion,swipe,testStandIns}.js`: new here (`testStandIns.js` for the tests), the look of the site's `style.css` and the pieces the screens share
 - `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's. `phone.test.js` has 13 cases where the site's has 38: the browser's sentences are gone, and those for the camera, the web reminder and a browser's device key
 - `src/keys/{keys.js,keys.test.js}`: only the public key, the address, signing and a new secret, with no words and nothing typed; the test uses published secrets and ones made as it runs
 - `src/keys/index.js`: only what the copied logic calls: `loadKeys` (no wallet signer, no other alias for a job, and no signer hands out a private key), `connectedRecord`, `linkMessage` (from `keys/link.js`, a file of its own, as the wallet signs that text too), `keepRetired`; `recordFromEntry` is new here (an account's record from its entry in the wallet's vault); `recordFromRows` only throws, as a phone has no earlier keys
