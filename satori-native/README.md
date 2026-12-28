@@ -171,3 +171,15 @@ npm test
 - jest, with React Native's preset and Testing Library, for the tests in `screens`, `parts` and `shell`, and every `*.native.test.js`: what must be tried with the files the phone takes (`*.native.js`)
 
 `npm run lint` runs eslint.
+
+## The main paths, pressed on a phone
+
+`scripts/main-paths/run.mjs` installs an APK on a phone or emulator with its network on, sets up one wallet and presses the section's main paths by itself, against the live Satori Service and relays:
+
+```
+npm ci && (cd .. && npm ci)
+MAIN_PATHS_WORDS_FILE=<file with 12 words> node --no-warnings scripts/main-paths/run.mjs <apk> <package> [out-folder]
+```
+
+Node 24; `ADB=` and `INSTALL=` say how adb and the install are run where `adb` and `adb install -r` are not it. The words are of a wallet made for this and holding nothing: the same one every run, so the Service gets one account, not one a run. It removes the app of that package first, sets the phone's time zone for the length of the run (put back after) and, for one read at the end, restarts adb as root, so the phone is an emulator. One line a row, PASS or FAIL with what it read, a picture and the screen's words each in the out folder, and it exits 1 when a row failed. The last row waits for new observations (they come hourly), up to 50 minutes; `MAIN_PATHS_DUE=0` leaves it out.
+
