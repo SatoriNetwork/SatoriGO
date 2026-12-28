@@ -9,7 +9,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NativeSatoriKeys } from '../platform/types';
 
-const phone = vi.hoisted(() => ({ kept: new Set<string>(), keys: null as NativeSatoriKeys | null }));
+const phone = vi.hoisted(() => ({
+  kept: new Set<string>(),
+  /** The name the phone has for an account, where the wallet has told it one. */
+  named: new Map<string, string>(),
+  keys: null as NativeSatoriKeys | null,
+}));
 vi.mock('#platform-native', async (original) => ({
   ...(await original<typeof import('#platform-native')>()),
   get nativeSatoriKeys() {
@@ -50,11 +55,13 @@ beforeEach(async () => {
   useLiveStore.getState().lock();
   await liveService().reset();
   phone.kept = new Set();
+  phone.named = new Map();
   phone.keys = {
     on: async () => true,
     list: async () => [...phone.kept],
     put: async () => {},
     remove: async (address) => void phone.kept.delete(address.toLowerCase()),
+    rename: async (address, name) => void phone.named.set(address.toLowerCase(), name),
     removeAll: async () => phone.kept.clear(),
   };
 });
@@ -95,6 +102,30 @@ describe('an account leaving the wallet', () => {
     };
     await remove('First');
     expect(atWrite).toEqual([0]);
+  }, 30_000);
+
+  it('names a kept account as the wallet does: after a rename, and after its other wallet is removed', async () => {
+    await liveService().import(ABANDON, PW, 'mainnet', 'First', '', evm);
+    const [account] = await addresses();
+    phone.kept = new Set([account!]);
+    await useLiveStore.getState().renameWallet(await idOf('First'), 'Savings');
+    await settled();
+    expect(phone.named.get(account!)).toBe('Savings');
+    await liveService().importPrivateKey(ABANDON_KEY, PW, 'mainnet', 'Its key', evm);
+    await remove('Savings');
+    await settled();
+    expect(phone.named.get(account!)).toBe('Its key');
+  }, 30_000);
+
+  it('takes a left account’s keys where a kept one’s name cannot be written', async () => {
+    const { first, second } = await two();
+    phone.kept.add('0x' + '11'.repeat(20));
+    phone.keys!.rename = async () => {
+      throw new Error('the lock on the keys is lost');
+    };
+    await useLiveStore.getState().loadWallets();
+    await settled();
+    expect(on()).toEqual([first, second].sort());
   }, 30_000);
 
   it('keeps them while another wallet in the app is the same account', async () => {

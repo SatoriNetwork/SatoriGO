@@ -23,6 +23,14 @@ class SatoriKeysPlugin : Plugin() {
         JSObject()
     }
 
+    /** Takes {address, name}. */
+    @PluginMethod
+    fun rename(call: PluginCall) = attempt(call, "Your phone could not save the new name in Satori.") {
+        val address = requireNotNull(call.getString("address")) { "no address" }
+        store.rename(address, requireNotNull(call.getString("name")) { "no name" })
+        JSObject()
+    }
+
     /** Takes {address}. */
     @PluginMethod
     fun remove(call: PluginCall) = attempt(call, "Your phone could not turn Satori off. Try again.") {

@@ -58,6 +58,7 @@ function fakeKeys(on = true) {
   const kept: string[] = [];
   const put: SatoriKeysEntry[] = [];
   const keys: NativeSatoriKeys = {
+    rename: vi.fn(async () => undefined),
     remove: vi.fn(async () => undefined),
     removeAll: vi.fn(async () => undefined),
     on: vi.fn(async () => on),

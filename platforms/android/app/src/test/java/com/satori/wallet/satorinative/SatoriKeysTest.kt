@@ -103,6 +103,7 @@ class SatoriKeysTest {
         for (other in others) {
             assertThrows(other, IllegalArgumentException::class.java) { store().read(other) }
             assertThrows(other, IllegalArgumentException::class.java) { store().remove(other) }
+            assertThrows(other, IllegalArgumentException::class.java) { store().rename(other, "Savings") }
             assertThrows(other, IllegalArgumentException::class.java) { store().put(given(address = other)) }
         }
         assertEquals(before, disk())
@@ -123,6 +124,21 @@ class SatoriKeysTest {
         assertEquals(listOf(spending to "Spending", savings to "Savings"), accounts())
         store().put(given(savings, created = 300))
         assertEquals(listOf(savings to "Savings", spending to "Spending"), accounts())
+    }
+
+    @Test
+    fun aRenameChangesTheNameAloneAndWritesOnlyWhenItDiffers() {
+        store().put(given(savings))
+        fun sealed() = folder.listFiles()!!.single().readBytes().toList()
+        val before = JSONObject(store().read(savings)!!)
+        val written = sealed()
+        store().rename(savings.lowercase(), "Savings")
+        assertEquals(written, sealed())
+        store().rename(savings.lowercase(), "Holidays")
+        assertEquals(listOf(savings to "Holidays"), accounts())
+        assertEquals(before.put("name", "Holidays").toString(), JSONObject(store().read(savings)!!).toString())
+        store().rename(spending, "Spending")
+        assertEquals(listOf(savings.lowercase()), store().list())
     }
 
     @Test
@@ -235,7 +251,7 @@ class SatoriKeysTest {
         fun marked(type: Class<*>, mark: Class<out Annotation>) =
             type.declaredMethods.filter { it.isAnnotationPresent(mark) }.map { it.name }.toSet()
         assertEquals(setOf("accounts", "read"), marked(SatoriKeysModule::class.java, ReactMethod::class.java))
-        assertEquals(setOf("put", "remove", "list", "removeAll"), marked(SatoriKeysPlugin::class.java, PluginMethod::class.java))
+        assertEquals(setOf("put", "rename", "remove", "list", "removeAll"), marked(SatoriKeysPlugin::class.java, PluginMethod::class.java))
     }
 
     @Test

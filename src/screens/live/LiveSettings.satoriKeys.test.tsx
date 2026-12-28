@@ -48,6 +48,7 @@ function fakeKeys(on = true) {
       put.push(entry);
       kept.add(entry.address.toLowerCase());
     },
+    rename: async () => undefined,
     remove: async (address) => void kept.delete(address.toLowerCase()),
     removeAll: async () => kept.clear(),
   };

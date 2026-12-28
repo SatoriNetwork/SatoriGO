@@ -58,6 +58,12 @@ class SatoriKeysStore(private val folder: File, crypto: VaultCrypto) {
     /** The addresses that are on, in lower case. It opens nothing, so it answers with the key store silent too. */
     fun list(): List<String> = blobs.keysForCertain()
 
+    /** The wallet's name for the account, in the entry it has, written only where it differs. */
+    fun rename(address: String, name: String) {
+        val entry = JSONObject(read(address) ?: return)
+        if (entry.getString("name") != name) files.set(fileName(address), entry.put("name", name).toString())
+    }
+
     fun remove(address: String) = files.remove(fileName(address))
 
     fun removeAll() {

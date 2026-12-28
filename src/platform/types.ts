@@ -256,6 +256,8 @@ export interface NativeSatoriKeys {
   list(): Promise<string[]>;
   /** The account's entry, in place of any it had. A refusal's message says why, for the person. */
   put(entry: SatoriKeysEntry): Promise<void>;
+  /** The name of the account's entry, where it has one: nothing else of it changes. */
+  rename(address: string, name: string): Promise<void>;
   /** Off for the account: its entry goes. */
   remove(address: string): Promise<void>;
   /** Every entry goes: the app's reset. */
