@@ -7,7 +7,7 @@
 // VITE_NOSTR_WSS), which are not a user setting. main.js reads them from
 // import.meta.env; vite.config.js checks them before a build, so a bad value
 // stops the build.
-import { isHttps, isRelayUrl } from './util.js';
+import { errorWords, isHttps, isRelayUrl } from './util.js';
 import { checkRpcSetting } from './chain/config.js';
 
 // The dev server talks to the dev central and the test relay (scripts/test-relay.mjs),
@@ -84,7 +84,7 @@ export function defaultsFrom(env, base) {
 
   let rpc = base.rpc;
   if (value(env.VITE_BASE_RPC)) {
-    try { rpc = checkRpcSetting(env.VITE_BASE_RPC); } catch (err) { throw new Error(`VITE_BASE_RPC: ${err.message}`); }
+    try { rpc = checkRpcSetting(env.VITE_BASE_RPC); } catch (err) { throw new Error(`VITE_BASE_RPC: ${errorWords(err)}`); }
   }
   const pairs = value(env.VITE_NOSTR_WSS);
   const wss = pairs ? standIns(pairs) : { ...base.wss };

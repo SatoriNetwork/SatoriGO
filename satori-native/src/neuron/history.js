@@ -6,6 +6,7 @@
 // older than the stream's newest polled row only, so they never trigger a
 // prediction: only a poll's new row does, as in Lite.
 import { normalizeObservation } from '../central/index.js';
+import { errorWords } from '../util.js';
 
 export const HISTORY_LIMIT = 1000; // the route's maximum
 export const HISTORY_SPAN_S = HISTORY_LIMIT * 3600; // since = 1,000 h ago: central observes hourly, so the last ~41 days
@@ -17,7 +18,6 @@ export const HISTORY_RETRY_S = 86_400; // a route 404 (this central has no such 
 const streamNotFound = (err) => err?.status === 404 && /^Stream not found/i.test(String(err.detail ?? ''));
 
 const nowS = () => Date.now() / 1000;
-const errorText = (err) => String(err?.message ?? err);
 
 /**
  * Fetch the history of every central stream that needs it (db.needHistory: one
@@ -92,13 +92,13 @@ export async function backfillHistory({ db, central, now = nowS, onProgress = ()
       flush();
       await writing;
     }
-    const result = { at, url: central.url, streams, first, rows, left: todo.length - streams, error: failure ? errorText(failure) : null,
+    const result = { at, url: central.url, streams, first, rows, left: todo.length - streams, error: failure ? errorWords(failure) : null,
       retryAt: failure?.status === 404 ? at + HISTORY_RETRY_S : null };
     await db.set('central_history', result);
     await db.checkpoint();
     return result;
   } catch (err) {
     console.error('[satori] history', err);
-    return { error: errorText(err) };
+    return { error: errorWords(err) };
   }
 }

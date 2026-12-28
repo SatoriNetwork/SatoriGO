@@ -341,9 +341,18 @@ describe('transport', () => {
     const fetch = async (...a) => { if (n++ === 0) throw new TypeError('Failed to fetch'); return ok(...a); };
     expect(await client(fetch).observations()).toEqual([{ id: 1 }]);
   });
-  test('a non-JSON error body is the detail; a trailing slash on the URL is fine', async () => {
-    const { fetch, calls } = mockFetch({ 'GET /api/v1/observations/batch?limit=100': () => new Response('Bad Gateway', { status: 502 }) });
-    await expect(client(fetch, `${BASE}/`).observations()).rejects.toThrow('Satori Service 502: Bad Gateway');
+  test("only the Service's own words are shown: a proxy's error page leaves the status alone (429, 502)", async () => {
+    for (const [status, title] of [[429, 'Too Many Requests'], [502, 'Bad Gateway']]) {
+      const page = `<html>\r\n<head><title>${status} ${title}</title></head>\r\n<body>\r\n<center><h1>${status} ${title}</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n`;
+      const { fetch } = mockFetch({ 'GET /api/v1/observations/batch?limit=100': () => new Response(page, { status, headers: { 'content-type': 'text/html' } }) });
+      const err = await client(fetch).observations().catch((e) => e);
+      expect(err.message).not.toContain('<');
+      expect(err).toMatchObject({ status, detail: '', message: `Satori Service ${status}` });
+    }
+  });
+  test('a `detail` that is not a string is not words either; a trailing slash on the URL is fine', async () => {
+    const { fetch, calls } = mockFetch({ 'GET /api/v1/observations/batch?limit=100': () => json(422, { detail: [{ msg: 'field required' }] }) });
+    await expect(client(fetch, `${BASE}/`).observations()).rejects.toMatchObject({ status: 422, detail: '', message: 'Satori Service 422' });
     expect(calls[0].path).toBe('/api/v1/observations/batch?limit=100');
   });
 });

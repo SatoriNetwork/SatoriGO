@@ -4,7 +4,7 @@
 // the same skip or error merged into one row; Nostr publishes merged per hour;
 // history runs, wallet actions, address changes, central's contract addresses that differ, errors. Kept 90 days. A write that fails is
 // logged, never thrown: the neuron goes on.
-import { serial } from '../util.js';
+import { errorWords, serial } from '../util.js';
 import { UP } from '../chain/index.js';
 import { DAYS, HEARTBEAT_S, KEEP_S, SLEEP_S, isGood, missedBy } from './health.js';
 import { QUIET_SKIPS, FIXABLE_SKIPS } from './skip.js';
@@ -163,6 +163,6 @@ export function createActivity({ db, now = () => Date.now() / 1000, onChange = (
     }),
 
     /** An engine or database failure outside central's cycle. */
-    error: safely(async (where, err) => { await add('error', 'bad', { where, message: String(err?.message ?? err) }); }),
+    error: safely(async (where, err) => { await add('error', 'bad', { where, message: errorWords(err) }); }),
   };
 }

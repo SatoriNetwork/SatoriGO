@@ -5,6 +5,12 @@ export function isHttps(url) {
   try { return new URL(url).protocol === 'https:'; } catch { return false; }
 }
 
+/**
+ * A caught error's words for a person: viem's short message (its whole one holds the RPC's URL, the key in it, and the
+ * request), else the message, else the value.
+ */
+export const errorWords = (err) => String(err?.shortMessage ?? err?.message ?? err);
+
 /** A Nostr relay's URL: ws:// or wss://. */
 export function isRelayUrl(url) {
   try { return ['ws:', 'wss:'].includes(new URL(url).protocol); } catch { return false; }

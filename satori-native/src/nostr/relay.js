@@ -12,6 +12,7 @@
 // The backoff starts over only once a connection has worked (an EOSE, or 30 s open).
 // onTraffic(): each message sent or received (Home's glow, src/traffic.js).
 import { emit } from '../traffic.js';
+import { errorWords } from '../util.js';
 import { wellFormed } from './event.js';
 
 export const TIMEOUT_MS = 10_000; // satorilib's fetch_events (client.py:847)
@@ -121,7 +122,7 @@ export function createRelay(url, { WebSocket = globalThis.WebSocket, onEvent = (
     try {
       sock = new WebSocket(url);
     } catch (err) {
-      return lost(String(err?.message ?? err));
+      return lost(errorWords(err));
     }
     ws = sock;
     sock.onopen = () => {

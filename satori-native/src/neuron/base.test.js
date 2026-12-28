@@ -955,6 +955,10 @@ describe('createBase', () => {
 
     central.root = 'none';
     expect((await base.claim()).merkle).toEqual({ skipped: 'https://central2.example serves no merkle drop (Not Found)' });
+    const ask = central.merkleProof; // a 404 whose body is a proxy's page, so no words of the Service's: its status
+    central.merkleProof = async () => { throw new CentralError(404, ''); };
+    expect((await base.claim()).merkle).toEqual({ skipped: 'https://central2.example serves no merkle drop (Satori Service 404)' });
+    central.merkleProof = ask;
     central.root = '0xroot';
     expect((await base.claim()).merkle).toEqual({ skipped: 'this wallet is not in the current drop' });
 

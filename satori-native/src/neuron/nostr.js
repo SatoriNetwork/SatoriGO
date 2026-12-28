@@ -29,7 +29,7 @@ import { explainForecast as engineForecast } from '../engine/index.js';
 import { createWork } from './work.js';
 import { createOutbox } from './outbox.js';
 import { createWatch, followFilters, watchable, WATCH_SCAN_S, WATCH_SLACK_S, WATCH_CAP } from './records.js';
-import { isRelayUrl, serial, paced } from '../util.js';
+import { errorWords, isRelayUrl, serial, paced } from '../util.js';
 import { EPOCH } from '../central/index.js';
 import { RELAY_WINDOW, cadenceOf } from '../window.js';
 import { HISTORY_SPAN_S } from './history.js';
@@ -495,7 +495,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       try {
         await applyWatch(await watchScan(step));
       } catch (err) {
-        watchInfo = { ...watchInfo, error: err?.message ?? String(err) };
+        watchInfo = { ...watchInfo, error: errorWords(err) };
         // no relay open is expected now and then (it is tried again at the next relay open or hourly pass); anything else is worth a warning
         console[/No relay is connected/.test(watchInfo.error) ? 'info' : 'warn']('[satori] scan for prediction streams: tried again at the next relay open or hourly pass;', watchInfo.error);
       }

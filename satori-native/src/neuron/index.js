@@ -3,6 +3,7 @@
 //   poll ─▶ store (insert or ignore) ─▶ history ─▶ forecast each stream whose latest observation has no
 //   prediction yet (a new row, or one an interrupted cycle stored) ─▶ send everything pending
 // The forecasts: each target's own bvar spec, evolved after each poll (docs/design/engine.md).
+import { errorWords } from '../util.js';
 import { normalizeObservation, predictionItem, OFFCHAIN, ONCHAIN } from '../central/index.js';
 import { runModelsAsync } from '../engine/evolve.js';
 import { createSchedule } from './schedule.js';
@@ -31,7 +32,6 @@ export const failedCycle = (r) => !!(r?.poll?.error || r?.submit?.error || (r?.s
 export const SERVICE_PAUSED = 'central_paused';
 
 const nowS = () => Date.now() / 1000;
-const errorText = (err) => String(err?.message ?? err);
 /** Central was not reached at all (a network error or a timeout: CentralError status 0), as Home names it. */
 const reach = (err) => (err?.status === 0 ? { unreachable: true } : {});
 
@@ -52,7 +52,7 @@ export async function register({ central, wallet, link = null, nostrPubkey, alia
     return { at, ok: true, peer_id: r?.peer_id ?? null, message: r?.message ?? '', wallet, wallet_address: theirs,
       walletLinkError: r?.wallet_link_error ?? null, walletMismatch };
   } catch (err) {
-    return { at, ok: false, error: errorText(err) };
+    return { at, ok: false, error: errorWords(err) };
   }
 }
 
@@ -93,7 +93,7 @@ async function submit(db, central, now, report) {
     if (result.successful > 0) await db.markSent(pending.map((p) => p.id), result.at);
   } catch (err) {
     // how many it tried to send, and whether central refused the login (docs/design/health.md)
-    result = { at: now(), error: errorText(err), total_submitted: pending.length, ...(err?.login ? { login: true } : {}), ...reach(err) };
+    result = { at: now(), error: errorWords(err), total_submitted: pending.length, ...(err?.login ? { login: true } : {}), ...reach(err) };
   }
   await db.set('central_last_submit', result);
   return result;
@@ -106,7 +106,7 @@ async function pollAndSubmit({ db, central, engine, now, at, seed, backfill, rep
     batch = await central.observations(BATCH_LIMIT);
     if (!Array.isArray(batch)) throw new Error('the Satori Service sent no list of observations');
   } catch (err) {
-    const poll = { at, error: errorText(err), ...reach(err) };
+    const poll = { at, error: errorWords(err), ...reach(err) };
     await db.set('central_last_poll', poll);
     return { poll, submit: null };
   }
@@ -166,7 +166,7 @@ export async function cycle({ db, central, now = nowS, seed = '', engine = runMo
     return await pollAndSubmit({ db, central, engine, now, at, seed, backfill, report });
   } catch (err) {
     console.error('[satori] cycle failed', err);
-    const poll = { at, error: errorText(err), local: true }; // not central's: the database or the engine
+    const poll = { at, error: errorWords(err), local: true }; // not central's: the database or the engine
     await db.set('central_last_poll', poll).catch(() => {});
     return { poll, submit: null };
   }

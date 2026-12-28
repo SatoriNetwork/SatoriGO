@@ -53,7 +53,7 @@ import { createClosedWallets, sendOwn, walletRunner } from './neuron/dailywallet
 import { activeOf, pathOf, withAdded, withActive, walletsView, appGet, appPut, readWallets, writeWallets } from './wallets.js';
 import { createSession } from './session.js';
 import { createActions } from './actions.js';
-import { isHttps, serial } from './util.js';
+import { errorWords, isHttps, serial } from './util.js';
 import { defaultsFrom, BUILD_DEFAULTS } from './config.js';
 import { phone } from './platform/phone';
 
@@ -298,7 +298,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
         state[slot].error = '';
         at = nowS();
       } catch (err) {
-        state[slot].error = err?.shortMessage ?? err?.message ?? String(err);
+        state[slot].error = errorWords(err);
       }
     });
     return { read: run, refresh: (now = false) => (now || nowS() - at > 900 ? run() : undefined) };
@@ -350,7 +350,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     } catch (err) {
       if (n !== modelAsked) return;
       modelBox.detail = null;
-      state.modelError = `This model could not be opened: ${err?.message ?? err}`;
+      state.modelError = `This model could not be opened: ${errorWords(err)}`;
     }
     state.modelRev++;
   }
@@ -646,7 +646,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     try {
       await keepWallets({ ...wallets, wallets: wallets.wallets.map((w) => (w.id === old.id ? { ...w, file } : w)) });
     } catch (err) {
-      state.setAsideError = `It could not be set aside: ${err?.message ?? err}`;
+      state.setAsideError = `It could not be set aside: ${errorWords(err)}`;
       throw err;
     }
     dbPath = pathOf(activeOf(wallets));
@@ -948,7 +948,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       await startNeuron();
     } catch (err) {
       console.error('[satori] start', err);
-      state.fatal = err?.dbFile ? `The database file could not be opened: ${err?.message ?? err}` : `The app did not start: ${err?.message ?? err}`;
+      state.fatal = `${err?.dbFile ? 'The database file could not be opened' : 'The app did not start'}: ${errorWords(err)}`;
       Object.assign(state, { screen: err?.dbFile ? 'damaged' : 'fatal', cached: null });
     }
   }
@@ -971,7 +971,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       }
     } catch (err) {
       console.error('[satori] start', err);
-      Object.assign(state, { screen: 'fatal', cached: null, fatal: `The app did not start: ${err?.message ?? err}` });
+      Object.assign(state, { screen: 'fatal', cached: null, fatal: `The app did not start: ${errorWords(err)}` });
       return;
     }
     await openWallet();

@@ -12,7 +12,7 @@
 import { retrainer, canRetrain } from '../engine/retrain.js';
 import { fitter } from '../engine/evolve.js';
 import { fitKey, statsFrom } from './train.js';
-import { turn } from '../util.js';
+import { errorWords, turn } from '../util.js';
 
 /** Why a retrain can't start: thrown to the caller (the UI shows it; an agent reads it). */
 export class RetrainError extends Error {}
@@ -148,7 +148,7 @@ export function createRetrain({ db, work, seed, nameOf = (u) => u, after = async
           result = await runOne(uuid, entry);
         } catch (err) {
           console.error('[satori] retrain', uuid, err);
-          result = { n: entry.n, at: now(), outcome: 'error', kept: 'current', error: String(err?.message ?? err), tried: live.get(uuid)?.tried ?? 0 };
+          result = { n: entry.n, at: now(), outcome: 'error', kept: 'current', error: errorWords(err), tried: live.get(uuid)?.tried ?? 0 };
           results.set(uuid, result);
           await db.setRetrain(uuid, { n: entry.n, status: 'done', asked_at: entry.asked_at, result }).catch(() => {});
         }

@@ -12,7 +12,7 @@
 //   createTrainer({ db, work, read, after, baseHistory }) → { run(), last, baseFits }: one pass at a time, as Home's work
 import { fitter } from '../engine/evolve.js';
 import { explainForecast } from '../engine/index.js';
-import { turn } from '../util.js';
+import { errorWords, turn } from '../util.js';
 import { RELAY_WINDOW, cadenceOf as windowCadence } from '../window.js';
 
 /** Bumped when the engine's scoring changes, so every stored fit is computed again. */
@@ -121,7 +121,7 @@ export async function trainPass({ db, streams = [], subscriptions = [], lastBatc
       baseFits.set(id, { score: e?.score ?? null, persist: e?.persist ?? null, tests: e?.tests ?? 0 });
       out.base++;
     } catch (err) {
-      baseFits.set(id, { score: null, persist: null, tests: null, error: String(err?.message ?? err) }); // not asked again this session
+      baseFits.set(id, { score: null, persist: null, tests: null, error: errorWords(err) }); // not asked again this session
     }
     if (!(await next())) break;
   }

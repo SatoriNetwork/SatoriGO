@@ -427,6 +427,14 @@ describe('what a person does', () => {
     }
   });
 
+  it('says why a request to a keyed Base RPC failed, without the key or the address it was sent to', async () => {
+    await app.actions.saveBase({ rpc: 'https://base.test/v2/MADEUPKEY123', maxFee: '' });
+    await app.actions.walletAction('card', 'baseClaim');
+    expect(asked).toContain('https://base.test/v2/MADEUPKEY123'); // the request that failed was to it
+    expect(state.baseError).not.toMatch(/MADEUPKEY|base\.test|\/v2\//);
+    expect(state.baseError).toBe('HTTP request failed.');
+  });
+
   it('goes where it is told', () => {
     app.actions.go('models');
     expect(state.tab).toBe('models');

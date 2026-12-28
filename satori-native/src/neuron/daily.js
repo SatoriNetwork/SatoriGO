@@ -14,7 +14,7 @@
 //
 // Kept in IndexedDB satori/app under DAILY: { on, minute, day (the last run day finished, by the date it began), run:
 // { day, wallets }, last, tries, retryAt }. One page runs the neuron (claimTab), so one page writes it.
-import { serial } from '../util.js';
+import { errorWords, serial } from '../util.js';
 import { RETRY_S } from './index.js';
 
 export const DAILY = 'daily';
@@ -74,7 +74,6 @@ const ofList = (entries, list) => list.flatMap((w) => {
   const entry = entries.findLast((e) => isOf(e, w));
   return entry ? [{ ...entry, name: w.name ?? null }] : [];
 });
-const errorText = (err) => String(err?.message ?? err);
 
 export function createDaily({ store, wallets, runWallet, now = () => Date.now() / 1000, onChange = () => {} }) {
   const line = serial(); // the record's reads and writes, one at a time
@@ -103,7 +102,7 @@ export function createDaily({ store, wallets, runWallet, now = () => Date.now() 
       try {
         out[name] = await fn();
       } catch (err) {
-        out[name] = { state: 'not', why: errorText(err), retry: true };
+        out[name] = { state: 'not', why: errorWords(err), retry: true };
       }
       await keep();
       return out[name];
@@ -112,7 +111,7 @@ export function createDaily({ store, wallets, runWallet, now = () => Date.now() 
       if ((await runWallet(w, step, since)) === false) return update((s) => { delete s.run.wallets[w.file]; });
       out.done = true;
     } catch (err) {
-      out.why = errorText(err); // before or between its parts: not done, so it is run again
+      out.why = errorWords(err); // before or between its parts: not done, so it is run again
     }
     return keep();
   }

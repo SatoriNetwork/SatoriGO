@@ -7,6 +7,7 @@
 //   createPool({ central, wallet, alias }) → { status, known, read(), stake(address), unstake(), leave(), reset() }
 //   offered(status.open) → the ones the page lists to pick
 import { getAddress, isAddress, zeroAddress } from 'viem';
+import { errorWords } from '../util.js';
 
 export const NOT_BASE = 'A pool address is a Base address: 0x and 40 hex characters.';
 export const BAD_CHECKSUM = "That address's capital letters don't match its checksum: check it for a typo.";
@@ -57,7 +58,7 @@ export function createPool({ central, wallet, alias = null, now = nowS, onChange
     try {
       // an older Satori Service has no /pool/membership: the rest still reads
       const [s, o, m] = await Promise.all([central().lenderStatus(wallet), central().openPools(),
-        central().poolMembership().then((r) => ({ r }), (err) => ({ err: String(err?.message ?? err) }))]);
+        central().poolMembership().then((r) => ({ r }), (err) => ({ err: errorWords(err) }))]);
       const open = (o?.pools ?? []).filter((p) => HEX40.test(p?.address ?? ''))
         .map((p) => ({ address: getAddress(p.address), name: p.pool_name || null, commission: p.commission ?? null }))
         .sort((a, b) => (a.commission ?? 0) - (b.commission ?? 0));
@@ -65,7 +66,7 @@ export function createPool({ central, wallet, alias = null, now = nowS, onChange
       const worker = HEX40.test(m.r?.pool_address ?? '') ? { address: getAddress(m.r.pool_address), name: m.r.pool_name || null } : null;
       if (n === asked) put({ address, isPool: !!s?.is_pool, open, worker, workerError: m.err ?? null, at: now(), error: null, reading: false });
     } catch (err) {
-      if (n === asked) put({ error: String(err?.message ?? err), reading: false });
+      if (n === asked) put({ error: errorWords(err), reading: false });
     }
     return { ...st };
   }

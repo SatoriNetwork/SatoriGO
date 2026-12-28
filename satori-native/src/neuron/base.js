@@ -24,6 +24,7 @@ import { createWork } from './work.js';
 import { inviteLink, referrerOf } from './referral.js';
 import { emit, traced } from '../traffic.js';
 import { adopt, withBatchLock } from '../platform/handoff.js';
+import { errorWords } from '../util.js';
 
 export const FIRST_CHECK_S = 10;
 /**
@@ -600,7 +601,7 @@ export function createBase({ db, alias, walletAddress, wallet, central, defaultR
     if (p.state === 'not-in') return { skipped: 'this wallet is not in the current drop' };
     if (p.state === 'unknown') {
       if (!p.missing) throw p.error;
-      return { skipped: `${c.url} serves no merkle drop (${p.error.detail})` };
+      return { skipped: `${c.url} serves no merkle drop (${p.error.detail || errorWords(p.error)})` };
     }
     const before = await chain.alreadyMinted(walletAddress);
     if (p.amountWei <= before) return { skipped: 'already claimed: up to date with the drop' };

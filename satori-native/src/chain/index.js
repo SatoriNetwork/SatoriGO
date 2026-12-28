@@ -22,7 +22,7 @@ import {
   splitterAbi, tokenAbi, uupsAbi, votingAbi,
 } from './abi.js';
 import { approveFor, signPermit } from './permit.js';
-import { serial } from '../util.js';
+import { errorWords, serial } from '../util.js';
 
 export const ROUND_S = 86400; // a round is a UTC day (SatoriToken.sol:329-331)
 export const UP = 1; // base_predict.py:23-24
@@ -140,12 +140,12 @@ const PLAIN = {
   ...Object.fromEntries(VOTE_ERRORS.map((k) => [k, VOTE_TEXT[k]])),
 };
 
-/** An error in a line: the contract's error name (or its plain words), a wallet app's no, else viem's short message. */
+/** An error in a line: the contract's error name (or its plain words), a wallet app's no, else its words' first line. */
 export function errorText(err) {
   if (declined(err)) return DECLINED;
   const name = revertName(err);
   if (name) return PLAIN[name] ?? `reverted: ${name}`;
-  return String(err?.shortMessage ?? err?.message ?? err).split('\n')[0];
+  return errorWords(err).split('\n')[0];
 }
 
 /** The person said no in their wallet app (EIP-1193 4001), however viem wrapped it. */

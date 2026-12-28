@@ -4,6 +4,7 @@
 //   const actions = createActions({ exclusive, go, …, get db() { return db; }, … })
 import { state } from './parts/state.js';
 import { errorText, same, VOTE_TEXT } from './chain/index.js';
+import { errorWords } from './util.js';
 import { toggleDest } from './neuron/models.js';
 import { box as modelBox } from './parts/models.js';
 import { NEED_GAS, NEED_ALIAS_GAS, NEED_STAKE_GAS, checkVoteAmount } from './neuron/base.js';
@@ -45,7 +46,7 @@ export function createActions(app) {
     try {
       await fn(...args);
     } catch (err) {
-      state[key] = err?.message ?? String(err);
+      state[key] = errorWords(err);
     }
   };
 
@@ -80,7 +81,7 @@ export function createActions(app) {
         if (action === 'stop') app.retrain.stop(uuid);
         else await app.retrain.start(uuid);
       } catch (err) {
-        state.retrainError = err?.message ?? String(err);
+        state.retrainError = errorWords(err);
       }
     },
     /** The Models list's filters (where predictions go: a tap turns one off or on, the last stays on) and sort; the sort is kept on this device. */
@@ -100,7 +101,7 @@ export function createActions(app) {
         const r = await recordOf(key);
         if (state.recordOpen === key) Object.assign(state, r ? { recordDetail: r } : { recordError: 'No longer watched.' });
       } catch (err) {
-        if (state.recordOpen === key) state.recordError = `Its record could not be read: ${err?.message ?? err}`;
+        if (state.recordOpen === key) state.recordError = `Its record could not be read: ${errorWords(err)}`;
       }
     },
     /** Home's strip: a day opened (docs/design/health.md#a-day-opened), or the same day again: closed. */
@@ -111,7 +112,7 @@ export function createActions(app) {
         const day = await dayDetail(date);
         if (state.dayOpen === date) state.day = day;
       } catch (err) {
-        if (state.dayOpen === date) state.day = { date, error: `This day could not be read: ${err?.message ?? err}` };
+        if (state.dayOpen === date) state.day = { date, error: `This day could not be read: ${errorWords(err)}` };
       }
     },
     async openStream(uuid) {
@@ -270,7 +271,7 @@ export function createActions(app) {
         Object.assign(state.devFee, { result: done, txs });
         if (op === 'vote' || op === 'unvote') await actions.devFeeCheck(splitter, arg);
       } catch (err) {
-        state.devFee.actionError = err?.shortMessage ?? err?.message ?? String(err);
+        state.devFee.actionError = errorWords(err);
       }
     },
     devFeeRefresh: () => refreshDevFee(true),
@@ -291,7 +292,7 @@ export function createActions(app) {
         const txs = await adminAction(op, ...args);
         Object.assign(state.admin, { result: ADMIN_DONE[op](...args), txs });
       } catch (err) {
-        state.admin.actionError = err?.shortMessage ?? err?.message ?? String(err);
+        state.admin.actionError = errorWords(err);
       }
     },
     adminRefresh: () => refreshAdmin(true),
@@ -313,7 +314,7 @@ export function createActions(app) {
         const { txs, said } = await roleAction(role, action, typed);
         Object.assign(state.roles, { result: said, txs });
       } catch (err) {
-        state.roles.actionError = err?.shortMessage ?? err?.message ?? String(err);
+        state.roles.actionError = errorWords(err);
       }
     },
     /** A card that asks first (a freeze): ask, or (`''`) stop asking. */
@@ -335,7 +336,7 @@ export function createActions(app) {
           const { nonce } = await safeAction(card, () => app.base.safePropose(theSafe(), keyId, action, typed));
           state.safe.result = `Proposed as the Safe's transaction ${nonce}, with your signature. It waits for the other owners, under Waiting.`;
         } catch (err) {
-          state.safe.actionError = err?.shortMessage ?? err?.message ?? String(err);
+          state.safe.actionError = errorWords(err);
         }
       });
     },
@@ -353,7 +354,7 @@ export function createActions(app) {
             state.safe.result = 'Executed.';
           }
         } catch (err) {
-          state.safe.actionError = err?.shortMessage ?? err?.message ?? String(err);
+          state.safe.actionError = errorWords(err);
         }
       });
     },
@@ -365,7 +366,7 @@ export function createActions(app) {
       try {
         state.devFee.proposal = { splitter, ...await app.base.devFeeProposal(splitter, to) };
       } catch (err) {
-        state.devFee.proposal = { splitter, error: err?.shortMessage ?? err?.message ?? String(err) };
+        state.devFee.proposal = { splitter, error: errorWords(err) };
       }
     },
     baseRelink: () => baseUi('link', async () => {
@@ -453,7 +454,7 @@ export function createActions(app) {
     vote(streamId, f) {
       Object.assign(state, { voteDone: '', voteError: '' });
       let wei;
-      try { wei = checkVoteAmount(f.amount); } catch (err) { state.voteError = err.message; return undefined; }
+      try { wei = checkVoteAmount(f.amount); } catch (err) { state.voteError = errorWords(err); return undefined; }
       const balance = state.votes.balance == null ? null : parseEther(state.votes.balance);
       if (balance != null && wei > balance) return void (state.voteError = VOTE_TEXT.over(balance));
       return withWallet(`vote-${streamId}`, () => actions.voteNow(streamId, f.amount));

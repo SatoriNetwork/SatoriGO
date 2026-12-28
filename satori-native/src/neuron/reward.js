@@ -6,6 +6,7 @@
 //   createReward({ central, work, alias, wallet }) → { status, known, read(), set(address | null), reset() }
 import { getAddress, isAddress, zeroAddress } from 'viem';
 import { ZERO_ADDRESS } from './base.js';
+import { errorWords } from '../util.js';
 
 export const NOT_BASE = 'A reward address is a Base address: 0x and 40 hex characters.';
 export const BAD_CHECKSUM = "That address's capital letters don't match its checksum: check it for a typo.";
@@ -79,7 +80,7 @@ export function createReward({ central, work = null, now = nowS, onChange = () =
         const address = rewardFrom(await central().rewardAddress());
         if (n === asked) put({ address, at: now(), error: null, reading: false });
       } catch (err) {
-        if (n === asked) put({ error: String(err?.message ?? err), reading: false });
+        if (n === asked) put({ error: errorWords(err), reading: false });
       }
       return { ...st };
     },

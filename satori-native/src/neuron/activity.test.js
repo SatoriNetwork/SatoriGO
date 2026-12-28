@@ -1,6 +1,7 @@
 // The activity log's writer (docs/design/health.md#the-activity-log): sessions
 // and their heartbeat, a wake after sleep, merges, the 90-day prune, caught up.
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { createPublicClient, http } from 'viem';
 import { memoryDb } from '../../test/memory-db.js';
 import { createActivity } from './activity.js';
 import { CADENCE_S, HEARTBEAT_S, KEEP_S, SLEEP_S } from './health.js';
@@ -160,6 +161,19 @@ test('history (only a run that loaded a stream for the first time, or failed; a 
     ['wallet', 'ok', { action: 'stake', text: 'Staked with this app' }],
     ['error', 'bad', { where: 'nostr', message: 'IO Error' }],
   ]);
+});
+
+test("a request to a keyed Base RPC that failed is logged without the key or the address it was sent to", async () => {
+  vi.stubGlobal('fetch', async () => { throw new TypeError('no network in this test'); });
+  const client = createPublicClient({ transport: http('https://base.test/v2/MADEUPKEY123', { retryCount: 0 }) });
+  const err = await client.getBlockNumber().catch((e) => e);
+  vi.unstubAllGlobals();
+  expect(err.message).toContain('MADEUPKEY123'); // viem's full words hold it
+  const a = make();
+  await a.start();
+  await a.error('nostr', err);
+  expect(JSON.stringify(await db.activity(0))).not.toMatch(/MADEUPKEY|base\.test|\/v2\//);
+  expect((await db.activity(0)).at(-1).data).toEqual({ where: 'nostr', message: 'HTTP request failed.' });
 });
 
 test("address changes (the Satori Service's, the Base RPC) and central's contract addresses that differ: rows of their own", async () => {
