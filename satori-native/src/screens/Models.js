@@ -8,7 +8,7 @@ import { rowView, statusView } from '../parts/drill.js';
 import { Icon } from '../parts/draw.js';
 import { Badge, Button, Tile } from '../parts/kit.js';
 import { box } from '../parts/models.js';
-import { Mark } from '../parts/parts.js';
+import { Mark, steady } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { TAP, toneOf, useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
@@ -118,8 +118,9 @@ const Chip = ({ children }) => {
 };
 
 /** A model, in the phone's two lines: its name and where it goes; its mark, kind, inputs and latest → forecast. */
-function Row({ v, onPress }) {
+const Row = steady(({ a, v }) => {
   const c = useColors();
+  const onPress = () => { state.sortOpen = false; a.openModel(v.id); };
   return (
     <Pressable testID="model-row" accessibilityRole="button" onPress={onPress} style={{ paddingVertical: 10, gap: 6, borderTopWidth: 1, borderColor: c.line }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -149,7 +150,7 @@ function Row({ v, onPress }) {
       </View>
     </Pressable>
   );
-}
+});
 
 function List({ a }) {
   const s = useAppState();
@@ -160,7 +161,7 @@ function List({ a }) {
       <Controls a={a} />
       <View style={{ minHeight: s.sortOpen ? MENU_ROOM : 0 }}>
         <Tile testID="models" style={{ paddingVertical: 4 }}>
-          {views.map((v) => <Row key={v.id} v={v} onPress={() => { state.sortOpen = false; a.openModel(v.id); }} />)}
+          {views.map((v) => <Row key={v.id} a={a} v={v} />)}
           {views.length ? null : (
             <T testID="models-empty" muted small style={{ paddingVertical: 10 }}>
               {box.list.length ? 'No model sends its predictions there yet.' : 'No models yet: the first poll builds one for each stream the Satori Service serves.'}

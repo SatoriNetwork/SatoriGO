@@ -8,6 +8,7 @@ import { sparkPath } from '../parts/format.js';
 import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
 import { createFrame, FrameContext, ShownContext } from '../shell/frame.js';
+import * as ModelMark from './ModelMark.js';
 import Models from './Models.js';
 import { look } from './testLayout.js';
 
@@ -84,6 +85,21 @@ describe('the list', () => {
     model('bitcoin', { mark: 'better', ratio: 0.86, to: ['network', 'contract'] }),
     model('rain', { mark: 'tie', ratio: 1, kind: 'bar1', to: ['relays'], as: 'rain_pred' }),
   ];
+
+  test('a tick, or the same models read again, draws no row anew; a changed one is drawn', async () => {
+    box.list = three();
+    await draw();
+    const drawnRows = jest.spyOn(ModelMark, 'MarkPill'); // once for each row drawn
+    await act(async () => { state.now += 30; });
+    box.list = three();
+    await act(async () => { state.modelsRev += 1; });
+    expect(drawnRows).not.toHaveBeenCalled();
+    box.list = [model('gold', { value: 222 }), ...three().slice(1)];
+    await act(async () => { state.modelsRev += 1; });
+    expect(drawnRows).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('222')).toBeTruthy();
+    drawnRows.mockRestore();
+  });
 
   test('the engine resting: how many models of each kind, and how good against no change', async () => {
     box.list = three();

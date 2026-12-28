@@ -1,10 +1,11 @@
 // Every prediction stream on the relays with its verified track record (the site's ui/streams.js recordsCard): folded;
 // groups by source, best first; a tap on a row opens its record in place. The words are parts/record.js's.
+import { useMemo } from 'react';
 import { Pressable, View } from 'react-native';
 import { ChartKey, Chevron, TwoLines } from '../parts/draw.js';
 import { Badge, Button, CardHead, Detail, Fold } from '../parts/kit.js';
 import { firstRows, recordDetail, recordGroups, SHOWN, watchText } from '../parts/record.js';
-import { Spin } from '../parts/parts.js';
+import { Spin, steady } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { TAP, useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
@@ -21,7 +22,8 @@ function MarkPill({ mark, children }) {
   );
 }
 
-function Open({ a, s }) {
+function Open({ a }) {
+  const s = useAppState();
   const d = s.recordDetail ? recordDetail(s.recordDetail) : null;
   const chart = d?.chart;
   const pairs = chart ? s.recordDetail.pairs : [];
@@ -49,9 +51,8 @@ function Open({ a, s }) {
   );
 }
 
-function Row({ a, s, v }) {
+const Row = steady(({ a, v, open }) => {
   const c = useColors();
-  const open = s.recordOpen === v.key;
   return (
     <View testID="record" style={{ marginLeft: 10, borderTopWidth: 1, borderTopColor: c.line }}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => a.openRecord(open ? '' : v.key)}
@@ -69,12 +70,12 @@ function Row({ a, s, v }) {
         </View>
         <Chevron open={open} />
       </Pressable>
-      {open ? <Open a={a} s={s} /> : null}
+      {open ? <Open a={a} /> : null}
     </View>
   );
-}
+});
 
-function Group({ a, s, group }) {
+const Group = steady(({ a, group, open }) => {
   const c = useColors();
   return (
     <View testID="record-source" style={{ marginTop: 6, borderTopWidth: 1, borderTopColor: c.line, paddingBottom: 4 }}>
@@ -83,14 +84,14 @@ function Group({ a, s, group }) {
         <T muted small>{`by ${group.by}`}</T>
         {group.note ? <Badge kind="warn">{group.note}</Badge> : null}
       </View>
-      {group.rows.map((v) => <Row key={v.key} a={a} s={s} v={v} />)}
+      {group.rows.map((v) => <Row key={v.key} a={a} v={v} open={open === v.key} />)}
     </View>
   );
-}
+});
 
 export function PredictionStreams({ a }) {
   const s = useAppState();
-  const groups = recordGroups(s.records);
+  const groups = useMemo(() => recordGroups(s.records), [s.records]); // the list is put in anew, never changed
   const shown = s.recordsAll ? groups : firstRows(groups, SHOWN);
   return (
     <Fold kind="card" testID="records" summary={`Prediction Streams · ${s.records.length || 'none yet'}`}>
@@ -98,7 +99,9 @@ export function PredictionStreams({ a }) {
         {s.watchLine ? <Spin testID="records-spin" /> : null}
         <T muted small style={{ flexShrink: 1 }}>{s.watchLine || watchText(s.nostr.watching, s.records)}</T>
       </View>
-      {shown.map((group) => <Group key={group.key} a={a} s={s} group={group} />)}
+      {shown.map((group) => (
+        <Group key={group.key} a={a} group={group} open={group.rows.some((v) => v.key === s.recordOpen) ? s.recordOpen : ''} />
+      ))}
       {!s.recordsAll && s.records.length > SHOWN ? (
         <View style={{ alignItems: 'flex-start', marginTop: 8 }}>
           <Button small testID="records-all" label={`Show all ${s.records.length}`} onPress={() => { state.recordsAll = true; }} />

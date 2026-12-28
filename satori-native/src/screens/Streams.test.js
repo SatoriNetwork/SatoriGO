@@ -7,6 +7,8 @@ import { DEFAULTS } from '../chain/config.js';
 import { fmtWhen, sparkPath } from '../parts/format.js';
 import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
+import * as Table from '../parts/table.js';
+import * as ModelMark from './ModelMark.js';
 import Streams from './Streams.js';
 import { look, sideBySide } from './testLayout.js';
 
@@ -286,6 +288,20 @@ describe('Published Network Streams', () => {
     expect(screen.getByText('Not yet publishing any streams to the relays.')).toBeTruthy();
   });
 
+  test('a tick, or the same subscriptions read again, draws no row anew; a changed one is drawn', async () => {
+    state.nostr = nostr({ subscriptions: [sub, { ...sub, uuid: 'v', stream: 'eth', name: 'Ether' }] });
+    await draw();
+    await open();
+    const drawnRows = jest.spyOn(Table, 'StackRow');
+    await set({ now: state.now + 30 });
+    await set({ nostr: nostr({ subscriptions: [{ ...sub }, { ...sub, uuid: 'v', stream: 'eth', name: 'Ether' }] }) });
+    expect(drawnRows).not.toHaveBeenCalled();
+    await set({ nostr: nostr({ subscriptions: [{ ...sub, prediction: { ...sub.prediction, value: 103 } }, { ...sub, uuid: 'v', stream: 'eth', name: 'Ether' }] }) });
+    expect(drawnRows).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('103')).toBeTruthy();
+    drawnRows.mockRestore();
+  });
+
   test('a row’s buttons sit across from its name, and our prediction is in the accent colour', async () => {
     state.nostr = nostr({ subscriptions: [sub] });
     await draw();
@@ -332,6 +348,20 @@ describe('Prediction Streams', () => {
     await set({ watchLine: 'Reading the relays…' });
     expect(byId('records-status')).toHaveTextContent('Reading the relays…');
     expect(byId('records-spin')).toBeTruthy();
+  });
+
+  test('a tick, or the same records read again, draws no row anew; a changed one is drawn', async () => {
+    state.records = [rec(0), rec(1), rec(2)];
+    await draw();
+    await open();
+    const drawnRows = jest.spyOn(ModelMark, 'markColor'); // once for each row drawn, by its pill
+    await set({ now: state.now + 30 });
+    await set({ records: [rec(0), rec(1), rec(2)] });
+    expect(drawnRows).not.toHaveBeenCalled();
+    await set({ records: [rec(0), rec(1, { mark: 'better', markText: '12% better', scored: 9 }), rec(2)] });
+    expect(drawnRows).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('12% better')).toBeTruthy();
+    drawnRows.mockRestore();
   });
 
   test('groups by source, a row opens its record', async () => {

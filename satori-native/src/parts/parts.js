@@ -1,5 +1,6 @@
 // Pieces the screens share: the site's ui/parts.js, as components. Left out: the passphrase prompt and its error (the
 // section has no passphrase of its own), and the word list and backup panel (it shows no key's secret).
+import { memo } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { NEED_ALIAS_GAS } from '../neuron/base.js';
 import { Icon } from './draw.js';
@@ -7,6 +8,13 @@ import { Actions, Button } from './kit.js';
 import { useAppState } from './state.js';
 import { T } from './text.js';
 import { toneOf, useColors } from './style.js';
+
+/**
+ * A row of a long list, drawn again only when what it is given says something else, so a tick does not draw a hundred
+ * rows anew. It is given plain values made for it, never an object of the state, which may change in place; its
+ * actions don't count.
+ */
+export const steady = (Row) => memo(Row, (was, is) => JSON.stringify(was) === JSON.stringify(is));
 
 /** A muted line under what it is about. */
 export const Note = ({ children, testID }) => <T testID={testID} muted small style={{ marginTop: 8 }}>{children}</T>;

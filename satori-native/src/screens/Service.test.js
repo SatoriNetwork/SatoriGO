@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { StyleSheet } from 'react-native';
 import { state } from '../parts/state.js';
 import { LIGHT, MONO } from '../parts/style.js';
+import * as Format from '../parts/format.js';
 import Service from './Service.js';
 import { look, sideBySide } from './testLayout.js';
 
@@ -384,4 +385,23 @@ test('laid out as on the website: the tag beside the reward address, Copy at the
 test('the words under the reward address’s title stand as far from it as the site’s paragraph', async () => {
   await draw();
   expect(StyleSheet.flatten(screen.getByText(/^Where the Satori Service sends/).props.style).marginTop).toBeCloseTo(5.6);
+});
+
+describe('Service Streams', () => {
+  const row = (i, o = {}) => ({ uuid: `u${i}`, name: `stream_${i}`, obs_value: 100 + i, t2: 200 + i, status: 'sent', model: 'bar1', ...o });
+
+  test('a tick, or the same streams read again, draws no row anew; a changed one is drawn', async () => {
+    Object.assign(state, { streams: [row(0), row(1), row(2)], streamOpen: '', sparks: {}, streamPreds: [] });
+    await draw();
+    await fireEvent.press(screen.getByRole('button', { name: /^Service Streams/ }));
+    const numbers = jest.spyOn(Format, 'fmtNum'); // a row's two numbers, each time it is drawn
+    await set({ now: state.now + 30 });
+    await set({ streams: [row(0), row(1), row(2)] });
+    expect(numbers).not.toHaveBeenCalled();
+    await set({ streams: [row(0), row(1, { obs_value: 555 }), row(2)] });
+    expect(numbers).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('555')).toBeTruthy();
+    numbers.mockRestore();
+    state.streams = [];
+  });
 });

@@ -7,14 +7,17 @@ import {
   fmtNum, fmtWhen, historyText, mismatchText, modelText, modelTitle, networkLine, pollText, registrationText, submitText,
 } from '../parts/format.js';
 import { Badge, Button, CardHead, Detail, Fold } from '../parts/kit.js';
-import { Fact, Facts } from '../parts/parts.js';
+import { Fact, Facts, steady } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
 import { SIZE, TAP, useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
 
 /** An open stream, under its row. */
-function Open({ a, s, row, names }) {
+function Open({ a, uuid }) {
   const c = useColors();
+  const s = useAppState();
+  const row = s.streams.find((r) => r.uuid === uuid);
+  const names = new Map(s.streams.map((r) => [r.uuid, r.name]));
   return (
     <Detail testID="stream-detail">
       <CardHead title={row.name} level={3}>
@@ -57,35 +60,33 @@ function Columns() {
   );
 }
 
-function Row({ a, s, row, names }) {
+const Row = steady(({ a, uuid, name, value, next, status, open }) => {
   const c = useColors();
-  const open = s.streamOpen === row.uuid;
   return (
     <View testID="stream" style={{ borderTopWidth: 1, borderTopColor: c.line }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 7 }}>
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => a.openStream(open ? '' : row.uuid)}
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => a.openStream(open ? '' : uuid)}
             style={{ flex: 1, minWidth: TAP, minHeight: TAP, justifyContent: 'center' }}>
-            <T numberOfLines={1} color={c.accent} style={{ fontSize: 14.7, fontWeight: '500' }}>{row.name}</T>
+            <T numberOfLines={1} color={c.accent} style={{ fontSize: 14.7, fontWeight: '500' }}>{name}</T>
           </Pressable>
-          <T num style={NUM}>{fmtNum(row.obs_value)}</T>
-          <T num accent style={NUM}>{fmtNum(row.t2)}</T>
+          <T num style={NUM}>{fmtNum(value)}</T>
+          <T num accent style={NUM}>{fmtNum(next)}</T>
           <View style={STATUS}>
-            {row.status ? <Badge kind={row.status === 'sent' ? 'on' : ''} style={{ alignSelf: 'flex-end' }}>{row.status === 'sent' ? 'Sent' : 'Pending'}</Badge> : <T muted>–</T>}
+            {status ? <Badge kind={status === 'sent' ? 'on' : ''} style={{ alignSelf: 'flex-end' }}>{status === 'sent' ? 'Sent' : 'Pending'}</Badge> : <T muted>–</T>}
           </View>
         </View>
         <Chevron open={open} />
       </View>
-      {open ? <Open a={a} s={s} row={row} names={names} /> : null}
+      {open ? <Open a={a} uuid={uuid} /> : null}
     </View>
   );
-}
+});
 
 export function ServiceStreams({ a }) {
   const s = useAppState();
   const c = s.central;
   const failing = (c.registration && !c.registration.ok) || !!c.lastSubmit?.error || c.lastSubmit?.successful === 0;
-  const names = new Map(s.streams.map((r) => [r.uuid, r.name]));
   const mismatch = mismatchText(c.registration, s.base.signer);
   return (
     <Fold kind="card" testID="streams" summary={`Service Streams · ${s.streams.length || 'none yet'}`}>
@@ -107,7 +108,9 @@ export function ServiceStreams({ a }) {
       {s.streams.length ? (
         <>
           <Columns />
-          {s.streams.map((row) => <Row key={row.uuid} a={a} s={s} row={row} names={names} />)}
+          {s.streams.map((row) => (
+            <Row key={row.uuid} a={a} uuid={row.uuid} name={row.name} value={row.obs_value} next={row.t2} status={row.status} open={s.streamOpen === row.uuid} />
+          ))}
         </>
       ) : <T muted small>Streams: none yet. They arrive with the first poll.</T>}
     </Fold>
