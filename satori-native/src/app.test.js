@@ -506,6 +506,19 @@ describe('the day\'s run', () => {
     expect(sent()).toBe(true);
   }, 30_000);
 
+  it('sends its prediction before it stops, when the run itself fails', async () => {
+    const { relay, submitted } = service();
+    on = [ONE];
+    relay.opens = 1500; // the prediction is made, its send still waiting for the relay
+    const { accounts } = keys;
+    keys.accounts = async () => {
+      if (submitted.length) throw new Error('the key store is locked');
+      return accounts();
+    };
+    await expect(run()).rejects.toThrow('the key store is locked');
+    expect(relay.published.map((e) => e.tags[0]?.[1])).toContain('bitcoin_pred');
+  }, 30_000);
+
   it('predicts it when nothing else is due, and again only once there is a new one', async () => {
     const { relay, open } = service();
     on = [ONE];
