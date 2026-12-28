@@ -235,6 +235,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       await open();
       await begun;
       const r = await daily.run();
+      await Promise.all(sends); // out before the rest: end() stops the relays, also where settle() fails part way
       await settle().catch((err) => console.warn('[satori] daily run: what the account follows', err));
       return r;
     } finally {

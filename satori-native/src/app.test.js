@@ -329,14 +329,15 @@ describe('what a person does', () => {
 /**
  * The Satori Service and a relay, stood in for, for a run that goes through: one stream, predictions taken. `hold(n)`:
  * the n-th poll waits until released, → { asked, release }. `sockets`: the relay connections made. The relay holds
- * `stored`, answers a REQ with what it asks of them `slow` ms later, and keeps what is `published`.
+ * `stored`, opens a connection `opens` ms after it is made, answers a REQ with what it asks of them `slow` ms later,
+ * and keeps what is `published`.
  */
 function service() {
   const sockets = [];
   const registered = [];
   const submitted = [];
   const holds = new Map();
-  const relay = { stored: [], published: [], slow: 0 };
+  const relay = { stored: [], published: [], opens: 0, slow: 0 };
   let polls = 0;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal('fetch', vi.fn(async (url, { body } = {}) => {
@@ -368,7 +369,7 @@ function service() {
         if (this.readyState !== 0) return;
         this.readyState = 1;
         this.onopen?.();
-      });
+      }, relay.opens);
     }
     send(text) {
       const [type, a, ...filters] = JSON.parse(text);
@@ -483,6 +484,26 @@ describe('the day\'s run', () => {
     expect([...left]).toEqual([]);
     expect(platform.onWake).not.toHaveBeenCalled(); // no screen's parts
     expect(state).toMatchObject({ screen: 'loading', cached: null }); // a screen opening next takes nothing for running
+  }, 30_000);
+
+  it('sends its prediction before it stops, when what the account follows cannot be read', async () => {
+    const { relay, submitted, sockets } = service();
+    on = [ONE];
+    relay.opens = 12_000; // after the last look for what is followed has given up (10 s), within the send's wait (15 s)
+    const sent = () => relay.published.some((e) => e.tags[0]?.[1] === 'bitcoin_pred');
+    // That look fails to read, whenever it comes: with no relay open, or once the prediction is out
+    const fails = () => submitted.length > 0 && (sent() || !sockets.some((x) => x.readyState === 1));
+    const { open } = databases;
+    databases.open = async (path) => {
+      const db = await open(path);
+      return { ...db, relayStreams: (q) => {
+        if (fails()) throw new Error('disk I/O error');
+        return db.relayStreams(q);
+      } };
+    };
+    await run();
+    expect(console.warn).toHaveBeenCalledWith('[satori] daily run: what the account follows', expect.any(Error));
+    expect(sent()).toBe(true);
   }, 30_000);
 
   it('predicts it when nothing else is due, and again only once there is a new one', async () => {
