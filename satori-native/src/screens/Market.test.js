@@ -183,3 +183,11 @@ test('laid out as on the website: a total’s number larger than its muted label
   for (const name of ['Make free', 'Stop']) expect(look(screen.getByRole('button', { name })).alignSelf).toBe('flex-start');
   expect(screen.getByText(`ETH price ${SHORT} · 0.002 SATORI each`)).toBeTruthy();
 });
+
+test('the price to sell at is a narrow field, as on the website', async () => {
+  state.nostr = nostr({ subscriptions: [sub()] });
+  await draw();
+  let box = screen.getByLabelText(PRICE);
+  while (look(box).width === undefined && box.parent) box = box.parent;
+  expect(look(box).width).toBe(120);
+});

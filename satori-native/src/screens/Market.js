@@ -21,7 +21,7 @@ const done = async (act) => {
 
 /** A field with its button across: a form of one input. */
 const Line = ({ children }) => <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>{children}</View>;
-const Input = (props) => <View style={{ flex: 1 }}><Field {...props} /></View>;
+const Input = ({ width, ...props }) => <View style={width ? { width } : { flex: 1 }}><Field {...props} /></View>;
 
 /** A channel's settings in place: its grace period, and for a buyer of ours where its payments go. */
 function ChannelDetails({ a, channel, grace, payout }) {
@@ -84,7 +84,7 @@ function SellingRow({ a, sub }) {
         <Button small disabled={busy} style={{ alignSelf: 'flex-start', marginTop: 8 }} label={running ? '…' : 'Make free'} onPress={() => a.unsell(stream)} />
       ) : (
         <Line>
-          <Input accessibilityLabel={`Price per value of ${stream}, in SATORI (empty: ${DEFAULT_PRICE})`} placeholder={DEFAULT_PRICE} keyboardType="decimal-pad" value={price} onChangeText={setPrice} onSubmitEditing={() => { if (!busy) sell(); }} />
+          <Input width={120} accessibilityLabel={`Price per value of ${stream}, in SATORI (empty: ${DEFAULT_PRICE})`} placeholder={DEFAULT_PRICE} keyboardType="decimal-pad" value={price} onChangeText={setPrice} onSubmitEditing={() => { if (!busy) sell(); }} />
           <Button small kind="primary" disabled={busy} label={running ? '…' : 'Sell'} onPress={sell} />
         </Line>
       )}
