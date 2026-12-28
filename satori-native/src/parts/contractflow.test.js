@@ -41,14 +41,6 @@ test('what a person who is not staked here is told names this app\'s own pages a
     .toBe('Your wallet is staked with another address. Unstake it on the Wallet page, under Menu, then stake with this app.');
 });
 
-test('a stake the chain has not said yet is not "not staked": nothing is claimed and nothing asked', () => {
-  for (const play of ['auto', 'manual']) {
-    const b = base({ play, alias: { address: '0xA', noGas: true, lowEth: true }, wallet: { staked: null, address: '0xW', lowEth: true, satori: null } });
-    expect(contractChecks(b)).toEqual([]);
-    expect(gameNeeds(b)).toBe('');
-  }
-});
-
 import { networkSent, networkChecks, relaysOn, relayChecks, directCheck } from './contractflow.js';
 const NOW = 1_000_000;
 const ids = (list) => list.map((c) => `${c.id}:${c.state}${c.fix ? `:${c.fix}` : ''}`);

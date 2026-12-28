@@ -2,8 +2,8 @@
 // on Home.
 import { Card, Checks } from '../parts/kit.js';
 
-export const PageStatus = ({ title, checks, testID }) => (checks.length ? (
+export const PageStatus = ({ title, checks, testID }) => (
   <Card title={title} testID={testID}>
     <Checks testID="page-checks" itemTestID="page-check" items={checks.map(({ fix: _, ...c }) => c)} />
   </Card>
-) : null);
+);

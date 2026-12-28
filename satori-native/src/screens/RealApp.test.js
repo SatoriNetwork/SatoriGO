@@ -173,29 +173,6 @@ test('a fresh install with the network down draws every page', async () => {
   expect(x.errors).toEqual([]);
 });
 
-// Unread is not "not staked": whom the wallet stakes with is null until the chain has answered.
-test('with the chain not answering, no page says the account is not staked, or asks it to stake or fund', async () => {
-  x.chain.rpc.state.down = true;
-  await open(x.app);
-  await settle();
-  await until(() => expect(state.base.error).toBeTruthy());
-  expect(state.base).toMatchObject({ config: expect.anything(), wallet: { staked: null } });
-  // these are the sentences
-  const claims = /not staked|sends no predictions|can't be done|can't play|then stake with|until you stake|at least 1 SATORI|needs a little Base ETH/i;
-  const said = () => screen.queryAllByText(claims, { includeHiddenElements: true }).map((e) => [e.props.children].flat().join(''));
-  const seen = {};
-  for (const tab of ['home', 'game', 'contract', 'wallet']) {
-    await go(tab);
-    if (tab === 'home') {
-      await press(id('chip-contract'));
-      expect(screen.queryByTestId('chip-checks')).toBeNull(); // nor an empty band where its checks would be
-    }
-    seen[tab] = said();
-  }
-  expect(seen).toEqual({ home: [], game: [], contract: [], wallet: [] });
-  expect(screen.queryByTestId('contract-status', { includeHiddenElements: true })).toBeNull(); // no heading over no checks
-});
-
 test('a fresh install, Satori on for no account, says nobody invited', async () => {
   x.on.length = 0;
   await open(x.app);

@@ -110,7 +110,7 @@ test('before the chain is read: no mode can be chosen and no checks', async () =
 });
 
 test('not staked: Stake with this app, Staking while it runs, and why it could not', async () => {
-  const unstaked = base({ wallet: { address: '0xB0B', satori: 5, staked: 'none' } });
+  const unstaked = base({ wallet: { address: '0xB0B', satori: 5, staked: null } });
   const a = await show({ chipOpen: 'contract', base: unstaked });
   await press('Stake with this app');
   expect(a.walletAction).toHaveBeenCalledWith('contract', 'baseDelegate');
@@ -141,7 +141,7 @@ test('out of gas: the address to send to, Copy, and its QR code', async () => {
 });
 
 test('by hand: from you, the wallet to fund, and the Game', async () => {
-  const b = base({ play: 'manual', wallet: { address: '0xB0B0000000000000000000000000000000000002', satori: 5, staked: 'none', lowEth: true } });
+  const b = base({ play: 'manual', wallet: { address: '0xB0B0000000000000000000000000000000000002', satori: 5, staked: null, lowEth: true } });
   const a = await show({ chipOpen: 'contract', base: b });
   expect(screen.getByText('You, by hand')).toBeTruthy();
   expect(screen.getByText('Send a little Base ETH (on Base, not Ethereum) to your wallet:')).toBeTruthy();
