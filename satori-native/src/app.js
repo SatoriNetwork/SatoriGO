@@ -963,6 +963,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
    */
   async function openWallet() {
     try {
+      (await closedWallets.letGo(activeOf(wallets).file))(); // the daily run may hold it; from here it takes the parts that run
       db = await databases.open(dbPath, { onStep: (e) => { state.engine = e; } });
       state.engine = { step: 'ready' };
       state.recovered = db.recovered;

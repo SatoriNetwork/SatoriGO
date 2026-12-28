@@ -665,6 +665,24 @@ describe('the day\'s run', () => {
     expect(platform.reload).not.toHaveBeenCalled();
   }, 30_000);
 
+  it('lets go of the file the run holds, when that account becomes the one in use', async () => {
+    const { hold, submitted } = service();
+    kv.set('daily', { on: true, minute: 0, day: '2999-01-01' }); // nothing due as the section opens
+    await app.start(); // TWO in use
+    await until(() => expect(submitted).toHaveLength(1));
+    const theirs = hold(2); // ONE's poll, in the run below
+    due();
+    wake(); // the heartbeat's run, ONE's file held for it
+    await theirs.asked();
+    on = [ONE]; // TWO turned off, and the app left
+    const ran = run();
+    // the section's end may first wait out a send its stop cut (nostr/relay.js TIMEOUT_MS)
+    await vi.waitFor(() => expect(state).toMatchObject({ screen: 'home', wallet: ONE }), { timeout: 15_000 });
+    theirs.release();
+    await ran;
+    expect(twice).toEqual([]);
+  }, 30_000);
+
   it('opens an account once when it was just turned on and the heartbeat comes during the job', async () => {
     const { hold } = service();
     on = [];
