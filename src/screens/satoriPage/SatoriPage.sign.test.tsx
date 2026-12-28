@@ -119,6 +119,20 @@ describe('the Sign screen for the Satori section', () => {
     expect(covered).toBe(false);
   });
 
+  it('an old answer that ends late clears nothing but its own request', async () => {
+    render(app());
+    await asked(1);
+    let answered: () => void = () => undefined;
+    vi.mocked(section.answer).mockImplementationOnce(() => new Promise<void>((r) => void (answered = r)));
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Sign' })));
+    await act(async () => drop(1));
+    await asked(2);
+    await act(async () => answered());
+    await settle();
+    expect(sheet()).not.toBeNull();
+    expect(covered).toBe(true);
+  });
+
   it('goes when the request is let go, and does not come for one let go while it was checked', async () => {
     render(app());
     await asked(1);

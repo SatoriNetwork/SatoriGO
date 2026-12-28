@@ -79,6 +79,13 @@ export interface DappApprovalEvmProps {
   satoriTab?: boolean;
   /** Asked at the yes, before anything is signed or sent: false, and nothing is. */
   stillMay?(): Promise<boolean>;
+  /** Kept off the screen with a send out (the wallet locked, or the tab left): no first second runs, and what was
+   *  typed as the password is dropped. */
+  unshown?: boolean;
+  /** The request waits no more: nothing more is signed for it, and the screen is there to be read and closed. */
+  over?: boolean;
+  /** Told while a send is out: Confirm was pressed and its end is not known yet. */
+  onSendOut?(out: boolean): void;
 }
 
 function shortAddress(addr: string): string {
@@ -115,7 +122,8 @@ export function personalSignMessage(params: readonly unknown[]): unknown {
 
 const toWei = (v: unknown): bigint => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? BigInt(v) : 0n);
 
-export function DappApprovalEvm({ pending, hosted, session, settle, frame, satoriTab, stillMay }: DappApprovalEvmProps) {
+export function DappApprovalEvm(props: DappApprovalEvmProps) {
+  const { pending, hosted, session, settle, frame, satoriTab, stillMay, unshown, over, onSendOut } = props;
   const [wallet, setWallet] = useState<EvmWalletInfo | null>(null);
   const [choices, setChoices] = useState<EvmWalletInfo[]>([]);
   const [chain, setChain] = useState<EvmChainInfo | null>(null);
@@ -269,7 +277,10 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
   // A signature can hand a token over (a permit): Satori's asks for it what a send asks.
   const signAsksPassword = !!satoriTab && !!shared?.sendNeedsPassword;
   // The review is a screen of its own: Confirm stands where Review was, under a second tap.
-  const yesArmed = useFirstSecond(!!satoriTab, loading ? null : review ? 'review' : 'ask');
+  const yesArmed = useFirstSecond(!!satoriTab, loading || unshown ? null : review ? 'review' : 'ask') && !over;
+  useEffect(() => {
+    if (unshown) setPassword('');
+  }, [unshown]);
 
   /** Run `fn` with an unlocked service for the connected account: the lent
    *  one, or a fresh one unlocked with the typed password and locked after
@@ -401,6 +412,7 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
     if (!review || working || !chain) return;
     setActionError('');
     setWorking(true);
+    onSendOut?.(true);
     try {
       if (!review.owned && shared?.sendNeedsPassword && !(await shared.verifyPassword(password))) {
         setActionError('Incorrect password.');
@@ -434,6 +446,7 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setWorking(false);
+      onSendOut?.(false);
     }
   };
 
@@ -765,8 +778,15 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
               </div>
             )}
             {errorBox}
+            {over && (
+              <div className="banner warning" style={{ marginTop: 10, flexShrink: 0 }} data-testid="dapp-over">
+                Satori is no longer waiting for this request.
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 10, marginTop: 12, flexShrink: 0 }}>
-              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back disabled={working} onClick={reject}>Reject</Button>
+              <Button block variant="secondary" data-testid="dapp-reject" data-phone-back disabled={working} onClick={reject}>
+                {over ? 'Close' : 'Reject'}
+              </Button>
               {review ? (
                 <Button
                   block

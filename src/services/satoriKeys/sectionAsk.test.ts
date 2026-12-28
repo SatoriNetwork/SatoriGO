@@ -117,6 +117,7 @@ describe('a transaction or typed data the section asks for', () => {
     ['typed data for another chain', typed({ chainId: 1 })],
     ['typed data that names no chain', typed({})],
     ['typed data that cannot be read', raw('eth_signTypedData_v4', [ME, '{'])],
+    ['typed data under an older method\'s name', raw('eth_signTypedData_v3', [ME, JSON.stringify(permit())])],
     ['eth_sign', raw('eth_sign', [ME, `0x${'11'.repeat(32)}`])],
     ['a transaction only to be signed', raw('eth_signTransaction', [tx()])],
   ])('is refused before any screen where it is %s', async (_name, asked) => {

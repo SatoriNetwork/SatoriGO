@@ -78,18 +78,18 @@ export function SatoriKeysSheet({ name, address, busy, error, onYes, onNo }: Sat
   );
 }
 
-/** The open account has no Base and Satori has nothing else to show. */
-export function SatoriNeedsBase({ onClose }: { onClose(): void }) {
+/** A word of Satori's over the app, and its one button. */
+function SatoriWord({ testId, kind, words, onClose }: { testId: string; kind: 'info' | 'warning'; words: string; onClose(): void }) {
   return (
-    <div className="app-frame screen-enter" data-testid="satori-keys-sheet">
+    <div className="app-frame screen-enter" data-testid={testId}>
       <div className="sub-header">
         <span style={{ width: 32 }} />
         <h2 style={{ flex: 1 }}>Satori</h2>
         <span style={{ width: 32 }} />
       </div>
       <div className="app-content">
-        <div className="banner warning" style={{ marginBottom: 10 }}>
-          {NEEDS_BASE}
+        <div className={`banner ${kind}`} style={{ marginBottom: 10 }}>
+          {words}
         </div>
         <Button block variant="secondary" data-phone-back onClick={onClose}>
           Close
@@ -97,4 +97,15 @@ export function SatoriNeedsBase({ onClose }: { onClose(): void }) {
       </div>
     </div>
   );
+}
+
+/** The open account has no Base and Satori has nothing else to show. */
+export function SatoriNeedsBase({ onClose }: { onClose(): void }) {
+  return <SatoriWord testId="satori-keys-sheet" kind="warning" words={NEEDS_BASE} onClose={onClose} />;
+}
+
+/** A transaction that went out after Satori had stopped waiting for it: only the wallet can say so. */
+export function SatoriSent({ onClose }: { onClose(): void }) {
+  const words = 'Sent. Satori had stopped waiting for it, so look for it in your wallet\'s activity.';
+  return <SatoriWord testId="satori-sent" kind="info" words={words} onClose={onClose} />;
 }

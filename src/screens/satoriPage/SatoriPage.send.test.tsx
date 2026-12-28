@@ -66,7 +66,9 @@ vi.mock('#platform-native', async (original) => ({
     return phone.keys;
   },
 }));
-vi.mock('../../services/satoriKeys/turnOn', () => ({ useSatoriAsk: () => ({ covers: false, ask: null }) }));
+/** The wallet's question of turning Satori on, where one is to be asked. */
+const turnOn = vi.hoisted(() => ({ ask: null as null | { kind: 'no-base' } }));
+vi.mock('../../services/satoriKeys/turnOn', () => ({ useSatoriAsk: () => ({ covers: !!turnOn.ask, ask: turnOn.ask, no: () => undefined }) }));
 vi.mock('../../services/chain/engine', async (orig) => ({
   ...(await orig<typeof import('../../services/chain/engine')>()),
   loadEvmModules: async () => import('../../services/chain/evm'),
@@ -84,12 +86,13 @@ vi.mock('../../store/evmBalances', () => ({
 }));
 
 let asks: (request: SatoriSectionRequest) => void;
+let drops: (id: number) => void;
 let covered: boolean;
 let heard: SatoriSectionAnswer[];
 const section = {
   cover: vi.fn(async (on: boolean) => void (covered = on)),
   onRequest: (listener: typeof asks) => ((asks = listener), () => undefined),
-  onRequestDropped: () => () => undefined,
+  onRequestDropped: (listener: typeof drops) => ((drops = listener), () => undefined),
   answer: vi.fn(async (a: SatoriSectionAnswer) => void heard.push(a)),
 } as unknown as NativeSatoriSection;
 
@@ -128,6 +131,7 @@ function OnTheTab() {
   useStandsInFront();
   return null;
 }
+let tab: ReturnType<typeof render>;
 const host = (over: Partial<DappHostSession> = {}) => <SatoriPageHost section={section} session={session(over)} />;
 
 const approval = () => screen.queryByTestId('dapp-approval');
@@ -166,7 +170,8 @@ beforeEach(async () => {
   for (const fn of [sign, signTyped, signText]) fn.mockClear();
   heard = [];
   covered = false;
-  render(<OnTheTab />);
+  turnOn.ask = null;
+  tab = render(<OnTheTab />);
 });
 afterEach(() => {
   cleanup();
@@ -288,5 +293,221 @@ describe('the account is asked about again at the yes', () => {
     expect(node.taken).toHaveLength(0);
     expect(approval()).toBeNull();
     expect(covered).toBe(false);
+  });
+});
+
+/** The node keeps its answer back to the signed bytes: Confirm is pressed and the send is out. */
+const sendOut = async (node_ = node) => {
+  const held = node_.holdNext('eth_sendRawTransaction');
+  await tap('dapp-confirm');
+  await held.asked;
+  return held;
+};
+const drop = (id = 1) => act(async () => drops(id));
+/** Its screen is still there, off the screen: Reject is on Confirm's screen, and on the strip behind the lock. */
+const unshown = () => screen.queryByTestId('dapp-reject')?.closest('[hidden]') != null;
+const shown = () => screen.queryByTestId('dapp-host-overlay') !== null && !unshown();
+type View = ReturnType<typeof render>;
+/** The two ways the wallet puts something else before the person. */
+const AWAY: [string, (view: View, away: boolean, asks?: Partial<DappHostSession>) => void][] = [
+  ['the section\'s tab is left', (_view, away) => tab.rerender(away ? <></> : <OnTheTab />)],
+  ['the wallet is locked', (view, away, asks) => view.rerender(host({ ...asks, unlocked: !away }))],
+];
+const turn = (turns: (typeof AWAY)[number][1], view: View, away: boolean, asks?: Partial<DappHostSession>) =>
+  act(async () => turns(view, away, asks));
+
+describe('before anything is sent', () => {
+  it.each(AWAY)('when %s the screen goes, the request waits, and it is reviewed anew', async (_name, turns) => {
+    const view = render(host());
+    await reviewed();
+    await turn(turns, view, true);
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+    expect(heard).toEqual([]);
+    await turn(turns, view, false);
+    await waitFor(() => expect(approval()).toBeTruthy());
+    expect(screen.queryByTestId('dapp-confirm')).toBeNull();
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it('a request let go takes its screen with it', async () => {
+    render(host());
+    await reviewed();
+    await drop();
+    expect(approval()).toBeNull();
+    expect(covered).toBe(false);
+    expect(sign).not.toHaveBeenCalled();
+  });
+
+  it.each<Method>(['eth_sendTransaction', 'eth_signTypedData_v4'])(
+    '%s let go while the password is still being checked: nothing is signed',
+    async (method) => {
+      let right: (ok: boolean) => void = () => undefined;
+      render(host({ sendNeedsPassword: true, verifyPassword: () => new Promise((r) => void (right = r)) }));
+      await asked(method);
+      if (method === 'eth_sendTransaction') await tap('dapp-approve');
+      await screen.findByTestId('dapp-password', {}, { timeout: 5000 });
+      type('right');
+      await tap(method === 'eth_sendTransaction' ? 'dapp-confirm' : 'dapp-approve');
+      await drop();
+      await act(async () => right(true));
+      await settle();
+      expect(signatures()).toBe(0);
+      expect(node.taken).toHaveLength(0);
+      expect(heard).toEqual([]);
+    },
+  );
+
+  it('the app left for Home: the yes takes no press again for its first second', async () => {
+    const seen = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    render(host());
+    await reviewed();
+    await waitFor(() => expect(button('dapp-confirm').disabled).toBe(false), { timeout: 5000 });
+    for (const state of ['hidden', 'visible'] as const) {
+      seen.mockReturnValue(state);
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+      expect(button('dapp-confirm').disabled).toBe(true);
+    }
+    seen.mockRestore();
+    expect(sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('a send that is out stays on its screen until it ends', () => {
+  it.each(AWAY)('when %s: kept off the screen, never asked anew, and answered once', async (_name, turns) => {
+    const view = render(host());
+    await reviewed();
+    const out = await sendOut();
+    await turn(turns, view, true);
+    expect(unshown()).toBe(true);
+    await turn(turns, view, false);
+    expect(shown()).toBe(true);
+    // As a person would who sees it asked again: whatever is offered is pressed.
+    expect(screen.queryByTestId('dapp-approve')).toBeNull();
+    await act(async () => fireEvent.click(button('dapp-confirm')));
+    await act(async () => out.release());
+    await waitFor(() => expect(heard).toEqual([{ id: 1, result: hashOfTaken() }]));
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(node.taken).toHaveLength(1);
+    expect(approval()).toBeNull();
+  });
+
+  it.each(AWAY)('when %s and it fails meanwhile: what became of it is there on return', async (_name, turns) => {
+    const asks = { sendNeedsPassword: true };
+    const view = render(host(asks));
+    await asked();
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    type('right');
+    node.refuseNext = 'insufficient funds for gas * price + value';
+    const out = await sendOut();
+    await turn(turns, view, true, asks);
+    await act(async () => out.release());
+    await settle();
+    expect(unshown()).toBe(true);
+    await turn(turns, view, false, asks);
+    expect(screen.getByTestId('dapp-error').textContent).toContain('insufficient funds');
+    // Off the screen it was: the yes waits its second anew, and the password is typed anew.
+    expect(button('dapp-confirm').disabled).toBe(true);
+    expect((screen.getByTestId('dapp-password') as HTMLInputElement).value).toBe('');
+    // Seen: the next time it is left, it goes and is reviewed anew, as any request.
+    await turn(turns, view, true, asks);
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+    expect(heard).toEqual([]);
+  });
+
+  it.each(AWAY)('when %s while the password is still being checked: the send is out already', async (_name, turns) => {
+    let right: (ok: boolean) => void = () => undefined;
+    const asks = { sendNeedsPassword: true, verifyPassword: () => new Promise<boolean>((r) => void (right = r)) };
+    const view = render(host(asks));
+    await asked();
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    type('right');
+    await tap('dapp-confirm');
+    await turn(turns, view, true, asks);
+    expect(unshown()).toBe(true);
+    await turn(turns, view, false, asks);
+    expect(screen.queryByTestId('dapp-approve')).toBeNull();
+    await act(async () => right(true));
+    await waitFor(() => expect(heard).toEqual([{ id: 1, result: hashOfTaken() }]));
+    expect(node.taken).toHaveLength(1);
+  });
+
+  it('the question of turning Satori on does not take its screen: that comes after', async () => {
+    const view = render(host());
+    await reviewed();
+    node.refuseNext = 'insufficient funds for gas * price + value';
+    const out = await sendOut();
+    turnOn.ask = { kind: 'no-base' };
+    await act(async () => view.rerender(host()));
+    await act(async () => out.release());
+    await settle();
+    expect(screen.getByTestId('dapp-error').textContent).toContain('insufficient funds');
+    expect(screen.queryByTestId('satori-keys-sheet')).toBeNull();
+    await tap('dapp-reject');
+    expect(await screen.findByTestId('satori-keys-sheet')).toBeTruthy();
+  });
+
+  it('the phone\'s Back is held', async () => {
+    render(host());
+    await reviewed();
+    const out = await sendOut();
+    await act(async () => pressPhoneBack());
+    await settle();
+    expect(shown()).toBe(true);
+    expect(heard).toEqual([]);
+    await act(async () => out.release());
+    await waitFor(() => expect(heard).toEqual([{ id: 1, result: hashOfTaken() }]));
+  });
+
+  it('let go meanwhile and then sent: the screen stays, and says it was sent', async () => {
+    render(host());
+    await reviewed();
+    const out = await sendOut();
+    await drop();
+    expect(screen.getByTestId('dapp-confirm')).toBeTruthy();
+    expect(covered).toBe(true);
+    await act(async () => out.release());
+    expect((await screen.findByTestId('satori-sent')).textContent).toContain('Sent');
+    expect(approval()).toBeNull();
+    expect(node.taken).toHaveLength(1);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Close' })));
+    expect(screen.queryByTestId('dapp-host-overlay')).toBeNull();
+    expect(covered).toBe(false);
+    expect(heard).toEqual([]);
+  });
+
+  it('let go meanwhile and then refused: the reason is there, and nothing more is signed', async () => {
+    render(host());
+    await reviewed();
+    node.refuseNext = 'insufficient funds for gas * price + value';
+    const out = await sendOut();
+    await drop();
+    await act(async () => out.release());
+    await waitFor(() => expect(screen.getByTestId('dapp-error').textContent).toContain('insufficient funds'));
+    expect(screen.getByTestId('dapp-over').textContent).toBe('Satori is no longer waiting for this request.');
+    await act(async () => new Promise<void>((r) => setTimeout(r, 1100)));
+    expect(button('dapp-confirm').disabled).toBe(true);
+    expect(button('dapp-reject').textContent).toBe('Close');
+    await tap('dapp-reject');
+    await waitFor(() => expect(screen.queryByTestId('dapp-host-overlay')).toBeNull());
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(covered).toBe(false);
+  });
+
+  it('let go meanwhile: a second request is refused while it is on the screen, and comes up after', async () => {
+    render(host());
+    await reviewed();
+    const out = await sendOut();
+    await drop();
+    await says('eth_signTypedData_v4', 2);
+    await settle();
+    expect(heard).toEqual([expect.objectContaining({ id: 2, code: -32002 })]);
+    expect(screen.getByTestId('dapp-send-to').textContent).toBe(CONTRACT);
+    await act(async () => out.release());
+    await screen.findByTestId('satori-sent');
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Close' })));
+    await asked('eth_signTypedData_v4', 3);
+    expect(screen.queryByTestId('dapp-send-to')).toBeNull();
   });
 });
