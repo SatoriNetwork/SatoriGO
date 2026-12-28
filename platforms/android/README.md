@@ -95,7 +95,9 @@ is drawn the app's "Opening Satori" shows. It is hidden, covered (while the wall
 the tab) and uncovered once the app's page has drawn what changed, or after a second where no draw is
 told (`SatoriSectionRules`). A crash of its JavaScript takes the view down and leaves the app; the next
 one is made when the person asks for it. It reads one thing of the vault, the Satori keys the wallet
-put there (`SatoriKeysStore`), never a key that moves the wallet's money.
+put there (`SatoriKeysStore`), never a key that moves the wallet's money. A signature of the wallet's it asks
+for (`SatoriFrame.ask`): one waits at a time, the app's page checks it (`src/services/satoriKeys/sectionAsk.ts`)
+and shows it on the wallet's own Sign screen, and the answer goes back.
 
 The web view that showed the Satori website in this tab before is gone. What that site stored on a phone
 is left where it is: nothing here reads or clears it.

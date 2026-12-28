@@ -248,9 +248,6 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     showing "n/a" rather than blanking the screen. Nothing there is cross-checked
     against the chain. That is the extension's tab. **In the Android app the tab
     is the app's own Satori section** (see PRIVACY.md), with these limits:
-    - It cannot sign with your wallet: what needs that says it can't be done in
-      the app yet. For a fresh link, turn Satori off for the account and on again,
-      in Settings, then Satori.
     - It makes no direct links to other neurons; everything comes over the relays.
     - Buying a stream is not in it.
     - Android decides when the daily job runs: it can be late, and after a force

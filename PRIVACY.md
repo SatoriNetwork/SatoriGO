@@ -389,8 +389,26 @@ tab's settings stops the daily job.
 
 It makes no direct links to other neurons. Each server sees your IP address.
 
-**What it cannot do.** It cannot sign with your wallet or move anything it holds.
-Sending is the wallet's own screen.
+**What it can ask your wallet to sign.** No key that can move your wallet's
+money reaches the tab. When something needs your wallet's signature, the tab
+asks, and the wallet shows the request on its own screen, where you approve or
+reject it. Your wallet signs and sends nothing for the tab until you approve.
+
+- A request is a transaction or a message, only on Base, one at a time. The tab
+  asks for the account it is open on, and the wallet refuses an account you have
+  not turned Satori on for.
+- Its buttons ask for these: stake and unstake, a vote, a game you play
+  yourself, a claim, a payment channel's settings and taking back what is left
+  in it, a new link between the alias and your address, and the dev fee, role,
+  Safe and admin actions for those who hold them.
+- Read each request before you approve it: a transaction you approve can move
+  money, like one a website asks for.
+- With the app closed it can ask for nothing.
+
+With its own two keys it signs without asking: what it publishes, its sign-in to
+the Satori Service, and the alias's own transactions, whose fees are paid from
+the Base ETH you send to the alias. Sending from your wallet is the wallet's own
+screen.
 
 **What stays on the phone, and for how long.** Turning Satori off, or removing the
 account from the app, removes its two keys. The database stays. Turning Satori off
