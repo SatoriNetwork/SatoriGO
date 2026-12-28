@@ -5,6 +5,9 @@ import { playerOf } from '../neuron/play.js';
 /** A prediction went to the contract this round: the app's batch, or the game played by hand. */
 export const predictedToday = (b) => b?.round != null && (b.lastBatch?.round === b.round || b.lastPlay?.round === b.round);
 
+/** No signer and not staked with the app: it can't stake this account, so nothing asks for a stake or for funds to make one. */
+export const cannotStake = (b) => b.signer === false && b.wallet?.staked !== 'alias';
+
 /**
  * The checks for the mode the app is in. Each: { id, state: 'ok' | 'bad' | 'wait', text, fix? } (fix: 'stake',
  * 'fund' with its address, 'game'). By hand, the player is the alias when the wallet is staked with it, else the wallet.
@@ -16,6 +19,10 @@ export function contractChecks(b) {
   const fund = (who, address) => ({ fix: 'fund', address, who });
   // first, in both modes: SATORI to take part with
   const satori = { id: 'satori', state: Number(b.wallet?.satori ?? 0) >= 1 ? 'ok' : 'bad', text: 'Must have at least 1 SATORI in your wallet to participate' };
+  if (cannotStake(b)) {
+    const why = staked === 'other' ? 'Your wallet is staked with another address, and' : 'Not staked:';
+    return [satori, { id: 'stake', state: 'bad', text: `${why} staking can't be done in the app yet.` }];
+  }
   if (b.play === 'manual') {
     const byAlias = playerOf(staked) === 'alias';
     const out = [satori];

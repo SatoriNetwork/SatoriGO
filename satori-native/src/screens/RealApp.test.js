@@ -39,6 +39,7 @@ const ONLY_WHEN = new Set([
   'central.history.at', // once a backfill has run
   'base.lastCheck.sent', 'base.lastCheck.skipped', // the check's outcome is one of sent, skipped or an error
   'work.base', // while the Base flow works
+  'base.signer', // false once the app says it has no signer of the wallet's; absent, it can sign
   // the open model: parts/drill.js works these out where the model has none; `as` is a published output's
   'box.detail.algorithms', 'box.detail.description', 'box.detail.kindLabel', 'box.detail.outputs[].as', 'box.list[].outputs[].as',
   'box.retrains.*', // a stream Retrain was not pressed on

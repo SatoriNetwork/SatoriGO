@@ -118,6 +118,20 @@ test('preload gas: the alias’s address, Copy, QR and the amount; low gas said 
   expect(screen.getByText('Send a little Base ETH to this address from the wallet.')).toBeTruthy();
 });
 
+test('with no signer, an account not staked with the app is not told to preload gas', async () => {
+  const of = (signer, staked) => base({ signer, wallet: wallet({ staked }) });
+  state.base = of(false, 'none');
+  await draw();
+  expect(screen.queryByTestId('wallet-preload-card')).toBeNull();
+  expect(byId('base-preloaded')).toHaveTextContent('0.001');
+  await set({ base: of(false, 'other') });
+  expect(screen.queryByTestId('wallet-preload-card')).toBeNull();
+  await set({ base: of(false, 'alias') });
+  expect(byId('wallet-preload-card')).toBeTruthy();
+  await set({ base: of(true, 'none') });
+  expect(byId('wallet-preload-card')).toBeTruthy();
+});
+
 test('not staked: Stake with this app, and playing by hand', async () => {
   const a = await draw();
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue();

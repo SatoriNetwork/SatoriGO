@@ -90,6 +90,8 @@ describe('the daily batch', () => {
     expect(byId('base-check')).toHaveTextContent(/^Waits until you stake · /);
     await set({ base: base({ checking: true }) });
     expect(byId('base-check')).toHaveTextContent('Checking…');
+    await set({ base: base({ signer: false, wallet: { staked: 'none' } }) });
+    expect(byId('base-check')).toHaveTextContent(/^Not staked · /);
   });
 
   test('the last batch’s transaction, linked when there is an explorer', async () => {

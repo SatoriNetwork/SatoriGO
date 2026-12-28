@@ -2,6 +2,7 @@
 // Claimable, Details, and the accounts. Send is the wallet's own screen, so a line says so where the form was.
 import { Linking, Pressable, View } from 'react-native';
 import { BUY_URL, DEFAULTS, SATORI_DAILY_URL } from '../chain/config.js';
+import { cannotStake } from '../parts/contractflow.js';
 import { MAINNET, SATORI_OLD_TOKEN_ADDRESS } from '../chain/mainnet.js';
 import { OUT_OF_SYNC } from '../neuron/base.js';
 import { Qr } from '../parts/draw.js';
@@ -126,6 +127,7 @@ function PreloadCard({ a }) {
   const b = s.base;
   const { address, preload, lowEth } = b.alias;
   const shown = !!address && s.contractQr === address;
+  if (cannotStake(b)) return null;
   return (
     <Card testID="wallet-preload-card">
       {lowEth && b.wallet.staked === 'alias' ? <Alert testID="base-low-gas">{`The alias is low on Base ETH for the daily batch: ${gasText(b.alias)}. Preload gas, below.`}</Alert> : null}

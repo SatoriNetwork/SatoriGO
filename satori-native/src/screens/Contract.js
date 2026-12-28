@@ -1,7 +1,7 @@
 // The Satori Contract page (the site's ui/pages.js contractTab, and the cards it takes from settings.js and wallet.js):
 // everything that is on-chain scoring only.
 import { View } from 'react-native';
-import { contractChecks } from '../parts/contractflow.js';
+import { cannotStake, contractChecks } from '../parts/contractflow.js';
 import { batchText, checkText, gasText, INVITE_EARNS, referralText } from '../parts/format.js';
 import { Actions, Button, Card, Segmented } from '../parts/kit.js';
 import { Fact, Facts, IdRow } from '../parts/parts.js';
@@ -40,7 +40,7 @@ function BatchCard() {
   const b = s.base;
   const low = b.alias.lowEth && b.wallet.staked === 'alias';
   const check = b.checking ? workText(s.work.base) || 'Checking…'
-    : b.wallet.staked === 'none' ? `Waits until you stake · ${checkText(null, b.nextCheck)}` : checkText(b.lastCheck, b.nextCheck);
+    : b.wallet.staked === 'none' ? `${cannotStake(b) ? 'Not staked' : 'Waits until you stake'} · ${checkText(null, b.nextCheck)}` : checkText(b.lastCheck, b.nextCheck);
   return (
     <Card title="Daily batch" testID="contract-batch-card">
       <P muted small>Each day the app sends its predictions to the Satori contract in one batch, from its alias, which pays the gas.</P>
