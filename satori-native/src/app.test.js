@@ -730,6 +730,43 @@ describe('the day\'s run', () => {
     expect(row).not.toHaveProperty('why');
   }, 30_000);
 
+  /** A phone: each read of the database takes its time, in order, the close behind them. */
+  const slowPhone = () => {
+    const { open } = databases;
+    databases.open = async (path, o) => {
+      const db = await open(path, o);
+      return Object.fromEntries(Object.entries(db).map(([name, f]) => [name, typeof f !== 'function' ? f
+        : async (...a) => {
+          await new Promise((r) => setTimeout(r, 20));
+          return f(...a);
+        }]));
+    };
+  };
+  const noError = async () => {
+    await new Promise((r) => setTimeout(r, 500)); // what was left behind has had its time
+    expect(console.error.mock.calls).toEqual([]);
+  };
+
+  it('logs no error for a status still to be read when the job stops', async () => {
+    service();
+    relays = ['wss://relay.test', 'wss://other.test']; // each says so as it is closed: the second asks while the first is read
+    app = make();
+    on = [ONE];
+    slowPhone();
+    await run();
+    await noError();
+  }, 30_000);
+
+  it('logs no error for a Base status being read when the section stops', async () => {
+    service();
+    on = [ONE];
+    slowPhone();
+    await app.start();
+    await app.actions.baseRefresh(); // asks for the card's status, and waits for none
+    await app.stop();
+    await noError();
+  }, 30_000);
+
   // {run:false}: what Kotlin asks as the section or the app is left, here with a run cut off (its answer from the
   // Service held, as a frozen run's is) and no run task standing
   for (const open of [false, true]) {

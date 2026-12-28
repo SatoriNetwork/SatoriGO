@@ -270,6 +270,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     if (state.streamOpen) state.streamPreds = await db.predictions(state.streamOpen, 10);
   }
 
+  let halted = false; // halt() has come: a run under way ends, none follows it
   /** `fn` one run at a time: calls during a run ask for one more run after it. Never rejects (an error is logged). */
   function coalesce(name, fn) {
     let running = null;
@@ -277,7 +278,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     return () => {
       stale = true;
       running ??= (async () => {
-        while (stale) {
+        while (stale && !halted) {
           stale = false;
           await fn();
         }
@@ -348,7 +349,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     modelBox.list = await listModels({ streams: state.streams, nostrStatus: state.nostr, baseStatus: state.base });
     state.modelsRev++;
     if (state.modelOpen) await loadModel(state.modelOpen);
-    trainer?.run();
+    if (!halted) trainer?.run();
   });
   const detailOf = (id, { streams, nostrStatus, baseStatus }) => modelDetail({ db, id, streams, subscriptions: nostrStatus.subscriptions,
     lastBatch: baseStatus.lastBatch, baseHistory: (streamId) => base.history(streamId) });
@@ -431,6 +432,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   let following = null; // the relays' start under way
   let filling = null; // central's history under way, at the start
   async function startNeuron() {
+    halted = false;
     const { alias, walletPublic } = session;
     state.alias = alias.evmAddress;
     state.serviceAlias = session.serviceAlias.evmAddress;
@@ -1031,6 +1033,9 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     await poller?.idle();
     for (const t of [...pollTimers]) cancel(t);
     await Promise.all(sends);
+    halted = true;
+    // the statuses being read now, which closing the database would fail (a call hands back the run under way)
+    await Promise.all([refreshNostr(), refreshRecords(), refreshBase(), refreshModels()]);
     await db?.close();
     db = base = nostr = poller = activity = trainer = retrain = central = reward = pool = null;
     begun = following = filling = null;
