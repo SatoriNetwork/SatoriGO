@@ -95,7 +95,7 @@ function found(secrets, sinks) {
 
 // ── a phone: two accounts, everything that leaves the logic noted ──
 
-let dir, day, entries, secrets, sinks, app, down, unwatch;
+let dir, day, entries, secrets, sinks, app, down, refused, unwatch;
 
 /** What a road is given, read now: it may be wiped, changed or forgotten after. */
 const note = (road, given) => { for (const text of read(given)) sinks[road].add(text); };
@@ -150,6 +150,7 @@ beforeEach(async () => {
     .map((road) => [road, new Set()]));
   device.note = (...a) => note('device', a);
   down = {};
+  refused = new Set(); // what a relay was asked and said no to
   NativeModules.SatoriKeys = {
     accounts: async () => JSON.stringify(entries.map((e) => ({ address: e.address, name: e.name }))),
     read: async (a) => {
@@ -181,7 +182,11 @@ beforeEach(async () => {
 
     send(text) {
       note('requests', text);
-      return super.send(text);
+      const [type, a] = JSON.parse(text);
+      if (!down.relays || (type !== 'EVENT' && type !== 'REQ')) return super.send(text);
+      refused.add(type);
+      const reply = type === 'EVENT' ? ['OK', a.id, false, 'blocked: not here'] : ['CLOSED', a, 'error: broke'];
+      setTimeout(() => { for (const m of [['NOTICE', 'bad req'], reply]) this.onmessage?.({ data: JSON.stringify(m) }); }, 0);
     }
   });
   Object.assign(state, { tab: 'home', screen: 'loading', fatal: '' });
@@ -252,6 +257,17 @@ describe("the section's two secrets go nowhere", () => {
     await until(() => expect(state.daily?.last).toBeTruthy());
     await app.stop();
     logged(said);
+    expect(search()).toEqual([]);
+  }, 120_000);
+
+  it('when only the relays refuse', async () => {
+    down.relays = true;
+    app = make();
+    await job(true);
+    expect(run()).toMatchObject({ ran: true, left: 0 });
+    expect([...refused].sort()).toEqual(['EVENT', 'REQ']);
+    logged('closed subscription');
+    logged('notice: bad req');
     expect(search()).toEqual([]);
   }, 120_000);
 
