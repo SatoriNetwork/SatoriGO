@@ -39,9 +39,9 @@ class RpcError extends Error {
 
 /**
  * @param {Record<string, {abi: any[], fns: Record<string, Function>}>} contracts
- * @param {{timestamp?: number, eth?: Record<string, bigint>, gasPrice?: bigint}} [opts]
+ * @param {{timestamp?: number, eth?: Record<string, bigint>, gasPrice?: bigint, chainId?: number}} [opts]
  */
-export function fakeRpc(contracts, { timestamp = 20741 * 86400 + 3600, eth = {}, gasPrice = 1_000_000n } = {}) {
+export function fakeRpc(contracts, { timestamp = 20741 * 86400 + 3600, eth = {}, gasPrice = 1_000_000n, chainId = 84532 } = {}) {
   const byAddr = Object.fromEntries(Object.entries(contracts).map(([a, c]) => [a.toLowerCase(), c]));
   const balances = Object.fromEntries(Object.entries(eth).map(([a, v]) => [a.toLowerCase(), v]));
   const sent = []; // sent transactions: { from, to, functionName, args, value, hash, status, nonce, mined, replaced }
@@ -122,7 +122,7 @@ export function fakeRpc(contracts, { timestamp = 20741 * 86400 + 3600, eth = {},
     log.push(method);
     if (state.down) throw new RpcError(-32603, 'upstream unavailable');
     switch (method) {
-      case 'eth_chainId': return toHex(84532);
+      case 'eth_chainId': return toHex(chainId);
       case 'eth_blockNumber': return toHex(blocks.at(-1).number);
       case 'eth_getBlockByNumber': {
         const tag = params[0];
@@ -164,7 +164,7 @@ export function fakeRpc(contracts, { timestamp = 20741 * 86400 + 3600, eth = {},
         sent.push(entry);
         txs[hash] = {
           hash, from, to: tx.to, nonce: toHex(nonce), value: toHex(tx.value ?? 0n), gas: toHex(tx.gas ?? 0n),
-          input: tx.data ?? '0x', type: '0x2', chainId: toHex(84532), maxFeePerGas: toHex(tx.maxFeePerGas ?? 0n),
+          input: tx.data ?? '0x', type: '0x2', chainId: toHex(chainId), maxFeePerGas: toHex(tx.maxFeePerGas ?? 0n),
           maxPriorityFeePerGas: toHex(tx.maxPriorityFeePerGas ?? 0n), v: '0x0', r: '0x1', s: '0x1', yParity: '0x0',
           blockHash: null, blockNumber: null, transactionIndex: null, accessList: [],
         };

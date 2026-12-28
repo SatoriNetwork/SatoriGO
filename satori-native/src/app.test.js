@@ -1,5 +1,5 @@
 // The section's wiring, as a person would see it in `state`: the wallet's keys, the database and the phone stood in for.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1115,6 +1115,16 @@ describe('what only the wallet signs', () => {
     await app.actions.baseRelink();
     expect([state.baseError, state.baseBusy]).toEqual([DECLINED, '']);
     expect(what().at(-1)).toEqual([ONE, 'personal_sign']);
+  });
+
+  // the wallet's check is run on this request too, with the others the logic makes (asks.test.js)
+  it('asks for a fresh link as test/fixtures/sectionAsks.json has it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_800_000_000_000 });
+    await section();
+    await app.actions.baseRelink();
+    vi.useRealTimers();
+    const { address: account, method, params } = w.asked.at(-1);
+    expect([{ account, method, params }]).toEqual(JSON.parse(readFileSync(new URL('../test/fixtures/sectionAsks.json', import.meta.url), 'utf8')).asks.link);
   });
 
   it('says there is no gas before anything is asked of the wallet', async () => {

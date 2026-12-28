@@ -28,7 +28,7 @@ import { fakeRpc, revert, panic } from './fake-rpc.js';
 
 export const E18 = 10n ** 18n;
 /** SATORI's EIP-712 domain here (ERC-5267's eip712Domain says it; DOMAIN_SEPARATOR is its hash). */
-export const TOKEN_DOMAIN = { name: 'Satori', version: '1', chainId: 84532, verifyingContract: DEFAULTS.token };
+export const TOKEN_DOMAIN = { name: 'Satori', version: '1', chainId: DEFAULTS.chainId, verifyingContract: DEFAULTS.token };
 const PERMIT = { Permit: [{ name: 'owner', type: 'address' }, { name: 'spender', type: 'address' }, { name: 'value', type: 'uint256' },
   { name: 'nonce', type: 'uint256' }, { name: 'deadline', type: 'uint256' }] };
 /** A revert with the error's arguments (fake-rpc.js encodes a name alone). */
@@ -515,7 +515,7 @@ export function fakeSatori({ round = 20741, hour = 9, eth = {} } = {}) {
     nonce: () => s.safe.nonce,
     // as the Safe: the hash at its nonce, `threshold` signatures by distinct owners in rising order, then the call as it
     execTransaction: ([to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, sigs], ctx) => {
-      const hash = safeTxHash(84532, { safe: SAFE, to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, nonce: s.safe.nonce });
+      const hash = safeTxHash(DEFAULTS.chainId, { safe: SAFE, to, value, data, operation, safeTxGas, baseGas, gasPrice, gasToken, refundReceiver, nonce: s.safe.nonce });
       const signers = [];
       for (let i = 0; i < Number(s.safe.threshold); i++) {
         const sig = sigs.slice(2 + 130 * i, 2 + 130 * (i + 1));
@@ -531,7 +531,7 @@ export function fakeSatori({ round = 20741, hour = 9, eth = {} } = {}) {
       return true;
     },
   });
-  const rpc = fakeRpc(contracts, { timestamp: round * 86400 + hour * 3600, eth });
+  const rpc = fakeRpc(contracts, { timestamp: round * 86400 + hour * 3600, eth, chainId: DEFAULTS.chainId });
   return { s, rpc };
 }
 

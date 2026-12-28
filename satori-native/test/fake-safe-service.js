@@ -7,7 +7,7 @@ import { safeTx, safeTxHash } from '../src/chain/safe.js';
 export function fakeSafeService({ chainId = 84532 } = {}) {
   const txs = []; // { safe, safeTxHash, nonce, to, value, data, operation, isExecuted, confirmations: [{ owner, signature }] }
   async function handle(method, url, body) {
-    const path = new URL(url).pathname.replace(/^\/tx-service\/basesep/, '');
+    const path = new URL(url).pathname.replace(/^\/tx-service\/base(sep)?/, '');
     let m = path.match(/^\/api\/v2\/safes\/(0x[0-9a-fA-F]{40})\/multisig-transactions\/$/);
     if (m && method === 'GET') {
       const q = new URL(url).searchParams;
