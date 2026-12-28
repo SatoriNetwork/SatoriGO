@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
@@ -128,6 +129,7 @@ class SatoriNativeView(
     fun destroy() {
         up = null
         app.covers(false)
+        hide() // out of sight as by any other way: its keyboard goes down
         press.remove()
         surface.stop()
         host.onHostDestroy(activity)
@@ -137,7 +139,12 @@ class SatoriNativeView(
     private fun see(next: Sight) {
         val was = sight
         sight = next
+        val leaves = SatoriSectionRules.goesOutOfSight(was, next)
+        // Asked before the view is hidden, while the box still has the keyboard.
+        if (leaves) activity.getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(holder.windowToken, 0)
         holder.visibility = if (next.visible) View.VISIBLE else View.INVISIBLE
+        // The box's cursor with it, or the keyboard could come back with the section for a box nobody tapped.
+        if (leaves) holder.clearFocus()
         if (next.visible != was.visible) app.covers(next.visible)
         if (next.load != was.load) app.stands(next.load)
         // Heard by src/platform/phone.native.js.

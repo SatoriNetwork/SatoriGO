@@ -46,6 +46,19 @@ class SatoriSectionRulesTest {
     }
 
     @Test
+    fun `its keyboard goes down by every way it goes out of sight, and at no other change`() {
+        // The tab left; the lock or a question over it; started anew; stopped on a crash.
+        for (now in listOf(up.copy(tab = false), up.copy(covered = true), up.after(Event.ASKED), up.copy(load = Load.STOPPED))) {
+            assertTrue("$now", SatoriSectionRules.goesOutOfSight(up, now))
+        }
+        // In sight still, coming into it, or out of it already: a keyboard up then is not to be taken down.
+        val off = up.copy(tab = false)
+        for ((was, now) in listOf(up to up, off to up, Sight(tab = true) to up, off to off.copy(covered = true), up.copy(covered = true) to off)) {
+            assertFalse("$was to $now", SatoriSectionRules.goesOutOfSight(was, now))
+        }
+    }
+
+    @Test
     fun `started anew it is not seen until its first screen is drawn again`() {
         val anew = up.after(Event.ASKED)
         assertEquals(Load.LOADING, anew.load)

@@ -36,6 +36,13 @@ object SatoriSectionRules {
     /** Whether the section comes into sight from [was] to [now]: it is told so, and looks at its accounts again. */
     fun comesIntoSight(was: Sight, now: Sight) = now.visible && !was.visible
 
+    /**
+     * Whether the section goes out of sight from [was] to [now], by whatever hides it: its keyboard goes down then,
+     * and its box loses the cursor, or what is typed would show over what covers it. Only from in sight: a keyboard
+     * up while it is out of sight is the wallet's.
+     */
+    fun goesOutOfSight(was: Sight, now: Sight) = was.visible && !now.visible
+
     /** Whether a motion on the section is the app in use, for the idle lock: as the app's page counts them. */
     fun isTouch(action: Int) = action == MotionEvent.ACTION_DOWN
 
