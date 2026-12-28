@@ -14,7 +14,8 @@ import { RELAY_WINDOW } from '../window.js';
 import { DEFAULTS } from '../chain/config.js';
 import { publicKey, evmAddress, signDigest } from '../keys/keys.js';
 import { nip04Decrypt, nip04Encrypt } from '../nostr/nip04.js';
-import { deliveryEvent, subscriptionEvent, predMetadata } from '../nostr/satori.js';
+import { deliveryEvent, subscriptionEvent, predMetadata, paymentEvent, paymentJson } from '../nostr/satori.js';
+import { signVoucher } from '../chain/channels.js';
 import { signBinding } from './market.js';
 import { fakeChannels } from '../../test/fake-channels.js';
 import { selectWatched, WATCH_SCAN_S, WATCH_DROP_S, WATCH_CAP, WATCH_SLACK_S } from './records.js';
@@ -1552,6 +1553,39 @@ describe('the track record: watching prediction streams (docs/design/track-recor
     expect((await db.watchObservations([uuids.pred])).get(uuids.pred)[1]).toMatchObject({ seq: 2, received_at: Math.ceil(arrived) });
   });
 
+  // a phone's engine takes ~50 ms a check, and the day's job ends only when what its start brought in is taken
+  test("a watched stream's event is checked once: from each relay and asked again, and not at a later start", async () => {
+    const c = await watching(['btc']);
+    const u = relays.get(USER_RELAY);
+    const e = observe('btc', '100', 1, clock - 10);
+    c.stored.push(e);
+    u.stored.push(e);
+    // nothing here is for sale: a stranger's subscription could change nothing
+    const wish = signEvent(subscriptionEvent({ stream: 'btc_pred', provider: ME_PUB, subscriber: P_PUB, now: clock }), P);
+    c.stored.push(wish);
+    u.stored.push(wish);
+    const spy = vi.spyOn(schnorr, 'verify');
+    await c.deliver(e);
+    await u.deliver(e);
+    await c.deliver(wish);
+    await u.deliver(wish);
+    await nostr.takeLatest();
+    expect(spy).toHaveBeenCalledTimes(1);
+    nostr.stop();
+    spy.mockClear();
+    const again = createNostr({ db, key: { secret: ME, pubkey: ME_PUB }, aliasPubkey: ALIAS, central: () => central,
+      makeRelay: relays.make, now, defaults: { relays: [USER_RELAY], centralWrite: false }, setInterval: () => 0, clearInterval: () => {},
+      openWaitMs: 0 });
+    await again.start();
+    const next = relays.get(USER_RELAY);
+    next.state = 'open';
+    next.stored.push(e);
+    await next.deliver(e);
+    await again.takeLatest();
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
   test('records(): each prediction scored as its outcome arrives; ours marked mine (our own `_pred` comes back through the follow)', async () => {
     const c = await watching(['btc'], { centralWrite: false });
     const u = relays.get(USER_RELAY);
@@ -1722,6 +1756,32 @@ describe('paid streams (docs/design/market.md#selling-and-buying-over-the-relays
     chain: async () => ({ channels: chainApi, config: DEFAULTS, chainTime: async () => clock }) }, ...o });
   const tagOf = (e, n) => e.tags.find((t) => t[0] === n)?.[1];
   beforeEach(() => { chainApi = fakeChannels(() => clock); });
+
+  // the sale is kept only once the chain has been read: a payment handed over meanwhile waits its turn behind it
+  test("sell: a buyer's voucher that arrives while their subscription's channel is still being read is kept", async () => {
+    await boot(market());
+    openAll();
+    await settle();
+    const u = relays.get(USER_RELAY);
+    relays.get(CENTRAL_RELAY).stored.push(announce('btc'));
+    await nostr.subscribe(PROV_PUB, 'btc', PREDICT);
+    await nostr.sell('btc_pred', '0.001');
+    await settle();
+    const { id } = await chainApi.openChannel({ wallet: OTHER_WALLET, alias: OTHER_ID, payee: WALLET.evmAddress, deposit: 5n * 10n ** 15n });
+    const read = chainApi.readChannel;
+    let answer;
+    const held = new Promise((resolve) => (answer = resolve));
+    chainApi.readChannel = async (x) => { await held; return read(x); };
+    await u.deliver(signEvent(subscriptionEvent({ stream: 'btc_pred', provider: ME_PUB, subscriber: OTHER_PUB, now: clock,
+      paymentChannel: { chain: 84532, contract: DEFAULTS.channels, id, binding: signBinding(OTHER_ID, id, OTHER_PUB) } }), OTHER));
+    const voucher = { channel: id, cumulative: String(10n ** 15n),
+      signature: await signVoucher(OTHER_ID, { chainId: DEFAULTS.chainId, contract: DEFAULTS.channels, channelId: id, cumulative: 10n ** 15n }) };
+    const content = await nip04Encrypt(OTHER, ME_PUB, paymentJson({ from: OTHER_PUB, to: ME_PUB, stream: 'btc_pred', seq: 1, amountSats: 100000, timestamp: clock, voucher }));
+    await u.deliver(signEvent(paymentEvent({ stream: 'btc_pred', provider: ME_PUB, seq: 1, content, now: clock }), OTHER));
+    answer();
+    await settle();
+    expect((await nostr.status()).market.selling[0].buyers).toMatchObject([{ pubkey: OTHER_PUB, paid: '0.001' }]);
+  });
 
   test('sell: our `_pred` announced with its listing; in public a heartbeat; each buyer whose channel checks gets the value, encrypted', async () => {
     await boot(market());

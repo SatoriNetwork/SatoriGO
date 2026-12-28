@@ -110,6 +110,8 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
   let prunedAt = -Infinity; // the last prune of the relay streams' observations (s)
   const sending = new Set();
   const log = (err) => console.error('[satori] nostr', err);
+  // observations' signatures checked: every relay hands one, and takeLatest() asks them all again
+  const heard = new SeenSet(2000);
   // the track record: the watched prediction streams and their sources (src/neuron/records.js)
   const watch = createWatch({ db, me: key.pubkey, now, onChange: onRecords });
   // paid streams (src/neuron/market.js): what we sell and buy
@@ -536,7 +538,10 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       return;
     }
     if (e?.kind === KIND.SUBSCRIPTION || e?.kind === KIND.PAYMENT) { // to us, as a seller
-      if (await paced(() => verifyEvent(e))) background(marketLine(() => market.onEvent(e)));
+      // asked at its turn in the market's line: a payment names no stream, only the sale made just before it says it is ours
+      background(marketLine(async () => {
+        if (market.heeds(e) && await paced(() => verifyEvent(e, heard))) await market.onEvent(e);
+      }));
       return;
     }
     const d = parseObservation(e) ? null : deliveryOf(e);
@@ -546,7 +551,9 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     const uuid = relayUuid(o.provider, o.stream_name);
     const watched = watch.has(uuid);
     const sub = await db.relayStream(uuid);
-    if ((!sub?.active && !watched) || !(await paced(() => verifyEvent(e)))) return;
+    // one a watched stream alone already holds changes nothing: not checked again at each start (~50 ms in the phone)
+    if (!sub?.active && (!watched || await db.hasWatchObservation(e.id))) return;
+    if (!(await paced(() => verifyEvent(e, heard)))) return;
     if (watched) await watch.intake(uuid, o, e, at);
     if (sub?.active) await predict(e, o, uuid, sub, at);
   }

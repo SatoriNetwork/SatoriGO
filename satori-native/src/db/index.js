@@ -18,7 +18,7 @@
 //   db.addRelayObservation(o) → new? / relayHistory(uuid, windowS?) / pruneRelay({ buckets, now }) / nextPredSeq(uuid) / addRelayPrediction(p) / relayPredictions(uuid, limit)
 //   db.setRelayFit(uuid, seq, { score, persist, tests }): a `_pred`'s backtest, kept later (the training pass)
 //   the track record (docs/design/track-record.md): db.watchStreams() / saveWatch(rows) / retainWatch(uuids) → streams dropped
-//   db.addWatchObservation(o) → new? / watchObservations(uuids, { last }) → Map(uuid → [{seq, ts, value, received_at}]) / watchCounts(uuids)
+//   db.addWatchObservation(o) → new? / hasWatchObservation(eventId) / watchObservations(uuids, { last }) → Map(uuid → [{seq, ts, value, received_at}]) / watchCounts(uuids)
 //   db.pruneWatch({ buckets, now })
 //   the activity log (docs/design/health.md): db.addActivity(row) → id / updateActivity(id, fields) / activity(since) / firstSession() / pruneActivity(before)
 //   await db.checkpoint() / db.close()
@@ -471,6 +471,8 @@ export async function openDb(conn) {
     addWatchObservation: inOrder(async (o) => (await rows(`INSERT INTO watch_observations SELECT ?, ?, ?, ?, ?, ?
         WHERE EXISTS (SELECT 1 FROM watch_streams WHERE uuid = ?) ON CONFLICT DO NOTHING RETURNING seq`,
       o.stream_uuid, int(o.seq), int(o.ts), o.value, int(o.received_at), o.event_id, o.stream_uuid)).length > 0),
+    /** Whether a watched stream's observation is kept, by its event id. */
+    hasWatchObservation: inOrder(async (id) => (await rows('SELECT 1 AS n FROM watch_observations WHERE event_id = ?', id)).length > 0),
     /**
      * Some watched streams' observations in one read: Map(uuid → [{seq, ts, value, received_at}]), each by time (then
      * seq), in the order asked; with `last`, only each stream's last `last` by time (a record reads ~60, not 400 cadences).

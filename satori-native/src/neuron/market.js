@@ -387,6 +387,14 @@ export function createMarket({ db, key, alias = null, walletAddress = null, wall
     bought: () => new Set(Object.values(m.buys).map((b) => `${b.pubkey}:${b.stream}`)),
 
     /** A verified 34602 or 34603 addressed to us (the seller's side). */
+    /**
+     * Whether onEvent(e) could do anything with this event, asked before its signature is checked: we serve its sender
+     * already, or price the stream its subscription names. Who sells nothing checks none.
+     */
+    heeds(e) {
+      if (Object.values(m.sales).some((s) => s.buyer === e.pubkey)) return true;
+      return !!m.prices[parseSubscription(e)?.stream_name];
+    },
     async onEvent(e) {
       if (e.kind === KIND.SUBSCRIPTION) return onSubscription(e);
       if (e.kind === KIND.PAYMENT) return onPayment(e);
