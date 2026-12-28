@@ -545,7 +545,9 @@ async function spoiledKeys() {
   const same = () => root(`cmp -s ${entry} ${kept} && echo same`).includes('same');
   // written into the file that is there, so its owner and label stay
   const putBack = () => root(`cat ${kept} > ${entry}`);
-  const saysUnread = (what) => until(`${what}: ${UNREAD.slice(0, 50)}`, (ns) => own(ns).some((n) => n.text === UNREAD) && ns, 60);
+  // the screen of a section that could not start says them after words of its own
+  const unread = (text) => text.endsWith(UNREAD);
+  const saysUnread = (what) => until(`${what}: ${UNREAD.slice(0, 50)}`, (ns) => own(ns).some((n) => unread(n.text)) && ns, 60);
   // a process that has opened the section has read the entry, and a day's run may be going: force-stop ends both
   sh(`am force-stop ${PKG}`);
   root(`cp ${entry} ${kept}`);
@@ -558,7 +560,7 @@ async function spoiledKeys() {
     await press('the Satori tab', (ns) => byText(ns, 'Satori Network'));
     const failed = await saysUnread('the section');
     keep('8-unread', failed);
-    const title = textsOf(failed).find((t) => t !== UNREAD && /could not|can't/i.test(t));
+    const title = textsOf(failed).find((t) => !unread(t) && /could not|can't/i.test(t));
     await press('Wallet', (ns) => byId(ns, 'tab-app-wallet'));
     await until('the wallet after the Wallet button', walletUp, 30);
     await press('the Satori tab', (ns) => byText(ns, 'Satori Network'));
