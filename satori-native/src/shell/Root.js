@@ -1,7 +1,7 @@
 // The whole Satori section: its header, the page or the screen before Home, the menu and the one bar. The Kotlin that
 // shows it says whether the wallet is dark and how much of the window the phone's own bars take.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, useWindowDimensions, View } from 'react-native';
+import { BackHandler, Keyboard, useWindowDimensions, View } from 'react-native';
 import { app } from '../app.js';
 import { INVITE_EARNS } from '../parts/format.js';
 import { Notice } from '../parts/kit.js';
@@ -19,6 +19,17 @@ import { createStart } from './start.js';
 
 const theSection = createStart(() => app());
 
+// As heard since the frame was first drawn. Not Keyboard.isVisible(): that answer outlives the activity, and a view
+// made anew is never told of a keyboard that went down before it.
+function useKeyboardUp() {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const heard = [['keyboardDidShow', true], ['keyboardDidHide', false]].map(([event, is]) => Keyboard.addListener(event, () => setUp(is)));
+    return () => heard.forEach((one) => one.remove());
+  }, []);
+  return up;
+}
+
 function Frame({ top, edge, section }) {
   const s = useAppState();
   const c = useColors();
@@ -27,6 +38,7 @@ function Frame({ top, edge, section }) {
   const { actions: a } = section.app();
   const [failed, setFailed] = useState(null);
   const [opened, setOpened] = useState([]); // the pages drawn so far
+  const typing = useKeyboardUp();
 
   const begin = useCallback(() => {
     setFailed(null);
@@ -68,7 +80,7 @@ function Frame({ top, edge, section }) {
           ))}
           {pages && s.menuOpen ? <Menu a={a} /> : null}
         </View>
-        <Bar a={a} pages={pages} edge={edge} />
+        {typing ? null : <Bar a={a} pages={pages} edge={edge} />}
       </View>
     </FrameContext.Provider>
   );

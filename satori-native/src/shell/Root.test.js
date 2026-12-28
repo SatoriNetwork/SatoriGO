@@ -159,6 +159,16 @@ test('the bar is gone while the keyboard is up, over a screen drawn anew too, an
   await act(() => Dimensions.set({ window: was, screen: was }));
 });
 
+// The activity can be made anew with the JavaScript going on (the phone's font size changed): the new view is never
+// told of a keyboard that went down before it.
+test('a section made anew has its bar, though the keyboard went down unheard', async () => {
+  const was = await open();
+  await act(() => { DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height: 300 } }); });
+  await was.unmount();
+  await open();
+  expect(has('bar')).toBe(true);
+});
+
 test('a page is asked for only when first opened', async () => {
   const asked = jest.fn(() => () => null);
   PAGES.find((p) => p.id === 'market').screen = asked;

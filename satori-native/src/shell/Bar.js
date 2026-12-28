@@ -1,8 +1,7 @@
 // The one bar, along the bottom, as the site's on a phone: Game, Home, Menu with the other pages, and Wallet, the way
-// back to the wallet. Before Home only Wallet leads anywhere, so it stands alone. While the keyboard is up there is no
-// bar: on a small phone it would take the room of the box typed in and its button.
-import { useSyncExternalStore } from 'react';
-import { Keyboard, NativeModules, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+// back to the wallet. Before Home only Wallet leads anywhere, so it stands alone. The frame leaves it out while the
+// keyboard is up: on a small phone it would take the room of the box typed in and its button.
+import { NativeModules, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Icon } from '../parts/draw.js';
 import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
@@ -29,17 +28,10 @@ const go = (a, id) => () => {
   a.go(id);
 };
 
-const onKeyboard = (changed) => {
-  const heard = ['keyboardDidShow', 'keyboardDidHide'].map((event) => Keyboard.addListener(event, changed));
-  return () => heard.forEach((one) => one.remove());
-};
-const keyboardUp = () => Keyboard.isVisible();
-
 /** `pages`: the pages can be opened (else only the way back to the wallet is there). */
 export function Bar({ a, pages, edge }) {
   const s = useAppState();
   const c = useColors();
-  if (useSyncExternalStore(onKeyboard, keyboardUp)) return null;
   return (
     <View testID="bar" style={{ flexDirection: 'row', backgroundColor: c.card, borderTopWidth: 1, borderColor: c.line, paddingTop: 4, paddingHorizontal: 4, paddingBottom: edge }}>
       {pages ? BAR.map((id) => <Item key={id} id={`tab-${id}`} icon={id} words={label(id)} on={s.tab === id} onPress={go(a, id)} />) : null}
