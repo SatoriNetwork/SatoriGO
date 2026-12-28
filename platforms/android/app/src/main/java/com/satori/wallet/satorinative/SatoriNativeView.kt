@@ -99,6 +99,9 @@ class SatoriNativeView(
     /** The Wallet button in the section's bar. */
     fun walletAsked() = app.walletAsked()
 
+    /** Typed into the section: the keyboard's touches are not its own, and this is use as much. */
+    fun touched() = app.touched()
+
     /** A fresh JavaScript runtime, which starts again with what is on. */
     fun reload() {
         DailyPhone.native(activity).lost()

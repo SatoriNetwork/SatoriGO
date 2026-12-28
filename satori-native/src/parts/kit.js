@@ -1,6 +1,6 @@
 // The pieces both halves' screens repeat: buttons, cards, tiles, choices, folds, notices, checklists and fields.
 import { useContext, useState } from 'react';
-import { Pressable, Switch, TextInput, View } from 'react-native';
+import { NativeModules, Pressable, Switch, TextInput, View } from 'react-native';
 import { CheckMark, Chevron } from './draw.js';
 import { ShownContext } from '../shell/frame.js';
 import { Heading, T } from './text.js';
@@ -185,14 +185,19 @@ export function Toggle(props) {
 }
 
 /** A text field under its `label`, `top` below what is above it. Addresses and URLs are typed into it, so nothing is capitalized or corrected. */
-export function Field({ label, style, top = 12, ...input }) {
+export function Field({ label, style, top = 12, onChangeText, ...input }) {
   const c = useColors();
+  // The keyboard's touches are not the section's: each change typed is told as use, for the wallet's idle lock.
+  const typed = (text) => {
+    NativeModules.SatoriFrame?.touched();
+    onChangeText?.(text);
+  };
   return (
     <View style={{ marginTop: top }}>
       {label ? <T muted style={{ fontSize: 14.4 }}>{label}</T> : null}
       <TextInput accessibilityLabel={label} placeholderTextColor={c.muted} autoCapitalize="none" autoCorrect={false}
         style={[{ minHeight: input.multiline && input.numberOfLines ? input.numberOfLines * 22 + 20 : TAP, marginTop: 4, color: c.text, backgroundColor: c.bg, borderColor: c.line, borderWidth: 1, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, fontSize: SIZE.text }, style]}
-        {...input} />
+        {...input} onChangeText={typed} />
     </View>
   );
 }

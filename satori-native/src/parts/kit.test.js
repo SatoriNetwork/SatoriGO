@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { useState } from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { NativeModules, StyleSheet, Text } from 'react-native';
 import { Badge, Button, Card, Checks, CodeBlock, Field, Fold, Notice, Segmented, Tile } from './kit.js';
 import { DarkContext, HEADING_FONT, ScrollContext, Section } from '../shell/frame.js';
 import { state } from './state.js';
@@ -151,4 +151,14 @@ test('mono words have lines as close as their size asks', async () => {
   await render(<><CodeBlock>0xabc</CodeBlock><T mono>0xdef</T></>);
   expect(flat(screen.getByText('0xabc'))).toMatchObject({ fontSize: 12.8, lineHeight: 19 });
   expect(flat(screen.getByText('0xdef'))).toMatchObject({ fontSize: 14.4, lineHeight: 22 });
+});
+
+// The keyboard's touches are not the section's: the wallet's idle lock would fire on someone typing.
+test('typing in a field is told to the app as use', async () => {
+  NativeModules.SatoriFrame = { touched: jest.fn() };
+  const typed = jest.fn();
+  await render(<Field label="Base RPC" value="" onChangeText={typed} />);
+  await fireEvent.changeText(screen.getByLabelText('Base RPC'), 'h');
+  expect(NativeModules.SatoriFrame.touched).toHaveBeenCalledTimes(1);
+  expect(typed).toHaveBeenCalledWith('h');
 });

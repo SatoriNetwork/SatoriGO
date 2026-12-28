@@ -25,6 +25,9 @@ class SatoriFrameModule(context: ReactApplicationContext) : ReactContextBaseJava
     fun secret(on: Boolean) = onScreen { it.secret(on) }
 
     @ReactMethod
+    fun touched() = onScreen { it.touched() }
+
+    @ReactMethod
     fun reload() = onScreen { it.reload() }
 
     // A block body: the methods above return what this does, and must return nothing (SatoriModulesTest).
