@@ -2,7 +2,7 @@
 // shows it says whether the wallet is dark and how much of the window the phone's own bars take.
 import '../platform/store.js'; // first: the state reads this device's choices as it is made
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, NativeModules, View } from 'react-native';
+import { BackHandler, NativeModules, useWindowDimensions, View } from 'react-native';
 import { app } from '../app.js';
 import { INVITE_EARNS } from '../parts/format.js';
 import { Notice } from '../parts/kit.js';
@@ -23,6 +23,7 @@ const theSection = createStart(() => app());
 function Frame({ top, edge, section }) {
   const s = useAppState();
   const c = useColors();
+  const { scale } = useWindowDimensions();
   const frame = useMemo(() => createFrame({ onSecret: (on) => NativeModules.SatoriFrame?.secret(on) }), []);
   const { actions: a } = section.app();
   const [failed, setFailed] = useState(null);
@@ -54,7 +55,8 @@ function Frame({ top, edge, section }) {
 
   return (
     <FrameContext.Provider value={frame}>
-      <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {/* Drawn anew at a new display size: Android leaves a text that has not changed at its old one. */}
+      <View key={scale} style={{ flex: 1, backgroundColor: c.bg }}>
         <View style={{ flex: 1 }}>
           <Header a={a} top={top} />
           <View style={{ paddingHorizontal: 16 }}>
