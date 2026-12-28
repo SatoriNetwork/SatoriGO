@@ -81,3 +81,13 @@ test('an airdrop batch through the Safe; a call the app does not know is said as
   expect(describe(chain, { to: NEW, data: '0x12345678' })).toBe('A call to 0xabab…abab (not one of Satori\'s)');
   expect(revertName(new Error('x'))).toBe(null);
 });
+
+const refusal = (body, status) => safeService({ fetch: async () => new Response(body, { status }) }).confirm(`0x${'12'.repeat(32)}`, '0x').catch((e) => e.message);
+
+test("a server's error page is not the service's words: the status alone", async () => {
+  expect(await refusal('<html><body><h1>502 Bad Gateway</h1></body></html>', 502)).toBe("Safe's service refused it (502)");
+});
+
+test("the service's own refusal, which is JSON, still says its words", async () => {
+  expect(await refusal('{"nonFieldErrors":["not an owner"]}', 422)).toBe('Safe\'s service refused it (422): {"nonFieldErrors":["not an owner"]}');
+});

@@ -49,7 +49,8 @@ export function safeService({ url = SAFE_SERVICE, fetch: get = globalThis.fetch.
   async function call(path, init) {
     const r = await get(`${url}${path}`, { ...init, headers: { 'content-type': 'application/json', ...init?.headers } });
     if (!r.ok) {
-      const body = await r.text().catch(() => '');
+      // the service's own refusals are JSON; any other body (a proxy's error page) is no words
+      const body = await r.json().then(JSON.stringify, () => '');
       throw new Error(`Safe's service refused it (${r.status})${body ? `: ${body.slice(0, 200)}` : ''}`);
     }
     return r.status === 204 || r.status === 201 ? null : r.json();
