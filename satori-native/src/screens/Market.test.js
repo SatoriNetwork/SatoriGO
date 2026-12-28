@@ -17,7 +17,7 @@ const buyer = (o = {}) => ({ channel: 'c1', pubkey: PUB, paid: '0.5', settled: '
 const sale = (o = {}) => ({ stream: 'btc_pred', price: '0.001', buyers: [], ...o });
 const bought = (o = {}) => ({ channel: 'c9', pubkey: PUB, stream: 'eth', name: 'ETH price', price: '0.002', status: 'open', left: '0.1', deposit: '0.2', refundable: '0', grace: 172800, closeAt: null, ...o });
 const nostr = (o = {}) => ({ ...state.nostr, subscriptions: [], market: market(), ...o });
-beforeEach(() => Object.assign(state, { base: { ...state.base, signer: true }, marketBusy: '', marketError: '', nostr: nostr() }));
+beforeEach(() => Object.assign(state, { base: { ...state.base }, marketBusy: '', marketError: '', nostr: nostr() }));
 
 const draw = async (a = actions()) => {
   await render(<Market a={a} />);
@@ -149,24 +149,6 @@ test('a stopped one with something left: Take back, to the wallet or an address'
   await type('Address to send it to (the wallet if empty)', PAYOUT);
   await press('Take back');
   expect(a.takeBack).toHaveBeenLastCalledWith('c9', { amount: '0.01', to: PAYOUT });
-});
-
-test('with no signer, or none read yet, no Set, Set days or Take back is offered, and where they stood it says why', async () => {
-  const why = "This can't be done in the app yet.";
-  Object.assign(state, { base: { ...state.base, signer: false }, nostr: nostr({ subscriptions: [sub()],
-    market: market({ selling: [sale({ buyers: [buyer()] })], bought: [bought({ status: 'stopped', refundable: '0.05' })] }) }) });
-  await draw();
-  for (const fold of screen.getAllByRole('button', { name: /Channel details/ })) await fireEvent.press(fold);
-  const offered = () => ['Set', 'Set days', 'Take back'].map((name) => screen.queryAllByRole('button', { name }).length);
-  expect(offered()).toEqual([0, 0, 0]);
-  expect(screen.queryByLabelText('Grace period, in days')).toBeNull();
-  expect(screen.getAllByText('Grace period 1 day')).toHaveLength(1);
-  expect(screen.getAllByText(why)).toHaveLength(3); // the Take back's place, and in each channel's details
-  await set({ base: { ...state.base, signer: undefined } });
-  expect(offered()).toEqual([0, 0, 0]);
-  expect(screen.queryByText(why)).toBeNull();
-  await set({ base: { ...state.base, signer: true } });
-  expect(offered()).toEqual([1, 2, 1]);
 });
 
 test('the keyboard’s Go sends each of the page’s forms; not while its button is off', async () => {

@@ -37,9 +37,6 @@ test('registrationText and mismatchText', () => {
   expect(mismatchText({ ok: true, wallet: ours, wallet_address: null, walletMismatch: 'none' }))
     .toBe('Wallet not linked: the Satori Service has no wallet linked to this app, so it has no Base address to pay its rewards to.'
       + ' Link this wallet, on Home: it signs a fresh link.');
-  // no signer: Home can't link it, so the way that does is said
-  expect(mismatchText({ ok: true, wallet: ours, wallet_address: null, walletMismatch: 'none' }, false))
-    .toMatch(/pay its rewards to\. Turn Satori off for this account and on again, in the wallet's Settings, then Satori: that signs a fresh link\.$/);
 });
 
 test('pollText and submitText', () => {
@@ -207,9 +204,6 @@ test('playNote: the neuron plays on-chain automatically, Satori Daily by hand, n
   expect(text('none')).toBe('Stake with this app to let it predict every round, or play Satori Daily by hand.');
   expect(playNote('other')).toBe(null); // staked elsewhere: the Staking line says with whom
   expect(playNote(null)).toBe(null); // before the first chain read
-  // no signer: nothing can stake or unstake, so neither is asked for
-  expect(playNote('alias', false)?.join('Satori Daily')).toBe("Your SATORI is staked with this app, so it can't also play Satori Daily by hand.");
-  expect(playNote('none', false)).toBe(null);
 });
 
 const SPEC = JSON.stringify({ companions: ['u-eth', 'u-gold'], lambda1: 0.2, lambda2: 0.5 });

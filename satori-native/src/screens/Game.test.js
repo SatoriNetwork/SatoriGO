@@ -76,9 +76,7 @@ describe('the states', () => {
     await setGame({ streams: [stream(1, { blocked: 'StaleValue' })] });
     expect(get('game-nothing')).toHaveTextContent(/Unable to predict right now\. Come back later\./);
     await setGame({ streams: [stream(1, { blocked: 'Delegated' })] });
-    await act(() => { state.base = { ...state.base, signer: false }; });
-    expect(get('game-nothing')).toHaveTextContent(/Unstaking can't be done in the app yet\./);
-    await act(() => { state.base = { ...state.base, signer: undefined }; });
+    expect(get('game-nothing')).toHaveTextContent(/Unstake on the Wallet page, under Menu, to play\./);
   });
 
   test('the app plays for you: the game behind is inert, Play by hand and Keep automatic', async () => {
@@ -95,22 +93,6 @@ describe('the states', () => {
     expect(a.setPlay).toHaveBeenCalledWith('manual');
     await press('play-keep');
     expect(a.go).toHaveBeenCalledWith('home');
-  });
-
-  test('with no signer and not staked with the app, the card does not say the app plays for you; its buttons stay', async () => {
-    const unstaked = (staked) => base({ play: 'auto', signer: false, wallet: { satori: 120.5, staked } });
-    state.base = unstaked('none');
-    await draw();
-    expect(screen.queryByText('The app plays for you')).toBeNull();
-    expect(screen.getByText("The app can't play for you yet")).toBeTruthy();
-    expect(screen.getByText("Not staked: staking can't be done in the app yet. The app sends no predictions to the Satori contract.")).toBeTruthy();
-    expect(get('play-manual')).toBeTruthy();
-    expect(get('play-keep')).toBeTruthy();
-    await set({ base: unstaked('other') });
-    expect(screen.getByText("Your wallet is staked with another address, and staking can't be done in the app yet. The app sends no predictions to the Satori contract.")).toBeTruthy();
-    await set({ base: unstaked('alias') });
-    expect(screen.getByText('The app plays for you')).toBeTruthy();
-    await set({ base: base({ signer: undefined }) });
   });
 
   test('its grey eases away when it is yours to play', async () => {
@@ -344,29 +326,6 @@ describe('submit', () => {
     expect(get('game-send-error')).toHaveTextContent('no gas', { exact: true });
   });
 
-  test('with no signer, or none read yet, SUBMIT is offered only where the app sends: staked with it', async () => {
-    const of = (signer, staked) => base({ signer, wallet: { satori: 120.5, eth: 0.01, staked } });
-    Object.assign(state, { game: at(), base: of(false, 'none') });
-    await draw();
-    none('game-send');
-    expect(get('game-cannot')).toHaveTextContent("This can't be done in the app yet.", { exact: true });
-    await set({ base: of(undefined, 'none') });
-    none('game-send');
-    none('game-cannot');
-    await set({ base: of(false, null) }); // the stake not read is not "not staked": it may be with the app
-    none('game-send');
-    none('game-cannot');
-    await set({ base: of(true, 'none') });
-    expect(get('game-send')).toBeTruthy();
-    await set({ base: of(false, 'alias') });
-    expect(get('game-send')).toBeTruthy();
-    // nor the early SUBMIT, on the screen of the calls
-    await set({ base: of(false, 'none'), game: game({ favs: 2, index: 2, picks: { 1: UP } }) });
-    none('game-submit');
-    await set({ base: of(false, 'alias') });
-    expect(get('game-submit')).toBeTruthy();
-  });
-
   test('no calls: a line, no SUBMIT', async () => {
     state.game = at({ picks: {} });
     await draw();
@@ -379,6 +338,13 @@ describe('submit', () => {
     const a = await draw();
     await swipe('game-submit-screen', RIGHT);
     expect(a.gameBack).toHaveBeenCalledTimes(1);
+  });
+
+  test('SUBMIT is offered to a wallet not staked with the app too, which signs on its own screen', async () => {
+    Object.assign(state, { game: at(), base: base({ wallet: { satori: 120.5, eth: 0.01, staked: 'none' } }) });
+    const a = await draw();
+    await press('game-send');
+    expect(a.gameSend).toHaveBeenCalledTimes(1);
   });
 });
 

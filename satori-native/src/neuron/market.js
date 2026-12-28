@@ -12,7 +12,6 @@ import { formatEther, hashMessage, hexToBytes, parseEther, recoverMessageAddress
 import { DEFAULTS } from '../chain/config.js';
 import { CLOSE_GRACE_S, MAX_AMOUNT, channelErrorText, signVoucher, verifyVoucher } from '../chain/channels.js';
 import { same } from '../chain/index.js';
-import { NO_SIGNER } from './base.js';
 import { signEvent, verifyEvent } from '../nostr/event.js';
 import { nip04Decrypt, nip04Encrypt } from '../nostr/nip04.js';
 import { KIND, deliveryEvent, deliveryOf, parseSubscription, paymentEvent, paymentJson, subscriptionEvent } from '../nostr/satori.js';
@@ -228,7 +227,7 @@ export function createMarket({ db, key, alias = null, walletAddress = null, wall
       const amount = deposit ?? l.price * BigInt(DEPOSIT_OBS);
       if (amount < l.price) throw new Error(`The deposit must cover at least one observation (${sat(l.price)} SATORI).`);
       const v = wallet();
-      if (!v) throw new Error(NO_SIGNER);
+      if (!v) throw new Error('Unlock the wallet first');
       const { channels } = await chain();
       const old = Object.values(m.buys).find((b) => b.pubkey === entry.pubkey && b.stream === entry.stream_name);
       let id;
@@ -320,7 +319,7 @@ export function createMarket({ db, key, alias = null, walletAddress = null, wall
       const b = m.buys[channel];
       if (!b || b.status === 'open') throw new Error('Stop buying it first: what is left can be taken back after its grace period.');
       const v = wallet();
-      if (!v) throw new Error(NO_SIGNER);
+      if (!v) throw new Error('Unlock the wallet first');
       if (to != null && !isAddress(String(to), { strict: false })) throw new Error('That is not a Base address.');
       const { channels } = await chain();
       try {
@@ -346,7 +345,7 @@ export function createMarket({ db, key, alias = null, walletAddress = null, wall
       const rec = m.buys[channel] ?? m.sales[channel];
       if (!rec) throw new Error('No such channel bought or sold here.');
       const v = wallet();
-      if (!v) throw new Error(NO_SIGNER);
+      if (!v) throw new Error('Unlock the wallet first');
       const { channels } = await chain();
       let applied;
       try {
@@ -369,7 +368,7 @@ export function createMarket({ db, key, alias = null, walletAddress = null, wall
       const s = m.sales[channel];
       if (!s) throw new Error('No buyer of ours has that channel.');
       const v = wallet();
-      if (!v) throw new Error(NO_SIGNER);
+      if (!v) throw new Error('Unlock the wallet first');
       const { channels } = await chain();
       try {
         await channels.setPayout(v, channel, address);

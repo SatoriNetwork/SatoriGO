@@ -68,28 +68,6 @@ test('the Game', async () => {
   expect(a.go).toHaveBeenCalledWith('game');
 });
 
-test('with no signer and not staked with the app, nothing says it predicts or sends a person to play by hand', async () => {
-  const why = "Not staked: staking can't be done in the app yet. The app sends no predictions to the Satori contract.";
-  state.base = base({ signer: false, wallet: { staked: 'none' } });
-  const a = await draw();
-  for (const play of ['auto', 'manual']) {
-    await set({ base: base({ play, signer: false, wallet: { staked: 'none' } }) });
-    expect(screen.getByText(why)).toBeTruthy();
-    expect(said().join(' ')).not.toMatch(/choose By hand|you play in the Game tab|yourself/);
-    expect(screen.getByText("The Satori contract's games are in the Game tab.")).toBeTruthy();
-    expect(screen.queryByText(/Each day the app sends its predictions/)).toBeNull(); // the Daily batch card's too
-    expect(byId('base-check')).toHaveTextContent(/^Not staked · /); // its facts stay
-  }
-  await press('Open the Game');
-  expect(a.go).toHaveBeenCalledWith('game');
-  await set({ base: base({ signer: false }) }); // staked with the app: it predicts, signer or not
-  expect(screen.getByText('Automatic: the app sends its predictions each day. To play the Game tab yourself, choose By hand.')).toBeTruthy();
-  expect(screen.getByText(/^Each day the app sends its predictions/)).toBeTruthy();
-  await set({ base: base({ signer: false, wallet: { staked: null } }) }); // unread is not "not staked"
-  expect(screen.getByText(/^Each day the app sends its predictions/)).toBeTruthy();
-  await set({ base: base({ signer: undefined }) });
-});
-
 describe('the daily batch', () => {
   test('nothing read yet', async () => {
     await draw();
@@ -112,8 +90,6 @@ describe('the daily batch', () => {
     expect(byId('base-check')).toHaveTextContent(/^Waits until you stake · /);
     await set({ base: base({ checking: true }) });
     expect(byId('base-check')).toHaveTextContent('Checking…');
-    await set({ base: base({ signer: false, wallet: { staked: 'none' } }) });
-    expect(byId('base-check')).toHaveTextContent(/^Not staked · /);
   });
 
   test('the last batch’s transaction, linked when there is an explorer', async () => {

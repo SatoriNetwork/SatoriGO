@@ -1,7 +1,7 @@
 // The Admin page (the site's ui/admin.js, and what its e2e admin spec looks at), for test/fake-satori.js's admin and
 // levers, each control calling the action it calls there.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { NO_SIGNER } from '../app.js';
+import { DECLINED } from '../chain/index.js';
 import { createChain } from '../chain/index.js';
 import { DEFAULTS } from '../chain/config.js';
 import { adminState } from '../neuron/admin.js';
@@ -185,8 +185,8 @@ test('handing the admin on: both fields before anything is asked', async () => {
 
 test('what an action did shows in its own card, the logic’s refusal as it says it', async () => {
   await draw();
-  await set({ did: 'admin-fee', actionError: NO_SIGNER });
-  expect(card('admin-fee').getByTestId('admin-error')).toHaveTextContent(NO_SIGNER, { exact: true });
+  await set({ did: 'admin-fee', actionError: DECLINED });
+  expect(card('admin-fee').getByTestId('admin-error')).toHaveTextContent(DECLINED, { exact: true });
   expect(all('admin-error')).toHaveLength(1);
   await set({ did: 'admin-games', actionError: '', result: '"btc" is approved: it can earn now.', txs: [{ hash: `0x${'12'.repeat(32)}`, label: 'Approved' }] });
   expect(card('admin-games').getByTestId('admin-result')).toHaveTextContent('"btc" is approved: it can earn now.', { exact: true });

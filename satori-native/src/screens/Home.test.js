@@ -14,7 +14,7 @@ const health = (o = {}) => ({
   status: 'ok', tone: 'idle', title: 'Predicted', line: 'Up to date · next in 11 h', action: null, days: [], reasons: [], feed: [], notices: [],
   channels: { network: channel('8 sent just now'), contract: channel('Not staked'), relays: channel('No streams') }, ...o,
 });
-const base = (o = {}) => ({ ...state.base, signer: true, round: 7, error: '', wallet: { eth: null, satori: null, staked: null }, claimable: { total: null }, ...o });
+const base = (o = {}) => ({ ...state.base, round: 7, error: '', wallet: { eth: null, satori: null, staked: null }, claimable: { total: null }, ...o });
 const day = (date, o = {}) => ({ date, code: 'full', network: 'ok', contract: 'ok', ran: true, today: false, ...o });
 const actions = () => ({
   pollNow: jest.fn(), act: jest.fn(), dismissAdvice: jest.fn(), openDay: jest.fn(), toggleChip: jest.fn(), walletAction: jest.fn(), preloadNow: jest.fn(),
@@ -342,17 +342,6 @@ describe('the wallet and the claimable rewards', () => {
     expect(screen.getByRole('button', { name: 'Staking…', disabled: true })).toBeTruthy();
     await set({ baseBusy: '', baseDid: 'stake', baseResult: 'Staked.' });
     expect(words('home-stake-result')).toHaveTextContent('Staked.', { exact: true });
-  });
-
-  test('with no signer, or none read yet, no Stake is offered', async () => {
-    const holding = (signer, staked) => base({ signer, wallet: { satori: '120', eth: '0.002', staked } });
-    state.base = holding(false, 'none');
-    await draw();
-    expect(screen.queryByTestId('home-stake')).toBeNull();
-    await set({ base: holding(false, 'other') });
-    expect(screen.queryByTestId('home-stake')).toBeNull();
-    await set({ base: holding(undefined, 'none') });
-    expect(screen.queryByTestId('home-stake')).toBeNull();
   });
 
   test('staked here says so; none to stake shows no button', async () => {

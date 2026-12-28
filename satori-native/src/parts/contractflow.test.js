@@ -1,4 +1,4 @@
-import { predictedToday, cannotStake, contractChecks, gameNeeds } from './contractflow.js';
+import { predictedToday, contractChecks, gameNeeds } from './contractflow.js';
 
 const base = (o = {}) => ({ config: 'bundled', round: 20, play: 'auto', lastBatch: null, lastPlay: null,
   wallet: { staked: 'alias', address: '0xW', lowEth: false, satori: '100' }, alias: { address: '0xA', noGas: false, lowEth: false, batchesLeft: 40 }, ...o });
@@ -30,25 +30,20 @@ test("by hand: the player's gas, staked (else Stake), played today (else Play)",
   expect(contractChecks(base({ play: null }))).toEqual([]);
 });
 
-test('with no signer, an account not staked with the app is asked for no gas and no stake', () => {
-  const empty = { noGas: true, lowEth: true, address: '0xA' };
-  const not = (play, staked = 'none') => base({ signer: false, play, alias: empty, wallet: { staked, address: '0xW', lowEth: true, satori: '2' } });
-  const satori = { id: 'satori', state: 'ok', text: 'Must have at least 1 SATORI in your wallet to participate' };
-  for (const play of ['auto', 'manual']) {
-    expect(contractChecks(not(play))).toEqual([satori, { id: 'stake', state: 'bad', text: "Not staked: staking can't be done in the app yet." }]);
-    expect(contractChecks(not(play, 'other'))).toEqual([satori,
-      { id: 'stake', state: 'bad', text: "Your wallet is staked with another address, and staking can't be done in the app yet." }]);
-  }
-  expect(gameNeeds(not('manual'))).toBe("Not staked: staking can't be done in the app yet.");
-  // staked with the app: its gas lines as ever
-  expect(states(base({ signer: false, alias: empty }))).toEqual(['satori:ok', 'stake:ok', 'gas:bad:fund', 'today:wait']);
-  expect(states(base({ signer: false, play: 'manual', alias: empty }))).toEqual(['satori:ok', 'gas:bad:fund', 'stake:ok', 'today:wait:game']);
+test('what a person who is not staked here is told names this app\'s own pages and the wallet\'s Sign screen', () => {
+  const b = (staked, play) => base({ play, alias: { address: '0xA' }, wallet: { staked, address: '0xW', satori: '2' } });
+  const text = (x, id) => contractChecks(x).find((c) => c.id === id).text;
+  expect(text(b('none', 'manual'), 'stake'))
+    .toBe('Not staked: your wallet asks you to sign each time you play. Stake with this app so it sends your plays for you.');
+  expect(text(b('other', 'manual'), 'free'))
+    .toBe("Your wallet is staked with another address, so it can't play here. Unstake it on the Wallet page, under Menu.");
+  expect(text(b('other', 'auto'), 'stake'))
+    .toBe('Your wallet is staked with another address. Unstake it on the Wallet page, under Menu, then stake with this app.');
 });
 
-test('with no signer, a stake not read yet is not "not staked": nothing is claimed and nothing asked', () => {
+test('a stake the chain has not said yet is not "not staked": nothing is claimed and nothing asked', () => {
   for (const play of ['auto', 'manual']) {
-    const b = base({ signer: false, play, alias: { address: '0xA', noGas: true, lowEth: true }, wallet: { staked: null, address: '0xW', lowEth: true, satori: null } });
-    expect(cannotStake(b)).toBe(false);
+    const b = base({ play, alias: { address: '0xA', noGas: true, lowEth: true }, wallet: { staked: null, address: '0xW', lowEth: true, satori: null } });
     expect(contractChecks(b)).toEqual([]);
     expect(gameNeeds(b)).toBe('');
   }

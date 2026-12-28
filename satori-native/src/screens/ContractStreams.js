@@ -3,7 +3,6 @@
 // sign with, the logic refuses and says so in the composer's line.
 import { useState } from 'react';
 import { View } from 'react-native';
-import { canSign } from '../parts/contractflow.js';
 import { figure, unitText, valueText, votesText } from '../parts/format.js';
 import { Actions, Button, Field, Fold } from '../parts/kit.js';
 import { useEase } from '../parts/motion.js';
@@ -57,7 +56,7 @@ function Composer({ a, s, id }) {
 function VoteRow({ a, s, stream }) {
   const c = useColors();
   const open = s.voteOpen === stream.streamId;
-  const votable = stream.approved && !stream.isDefault && canSign(s.base);
+  const votable = stream.approved && !stream.isDefault;
   useEase(open); // the composer, in place under its row
   return (
     <View testID="vote-stream" style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 8 }}>

@@ -6,7 +6,6 @@ import { Animated, Easing, Pressable, View } from 'react-native';
 import { fmtAgo, CHIP_OF } from '../neuron/health.js';
 import { subscribe } from '../traffic.js';
 import { Chevron, Icon } from '../parts/draw.js';
-import { canSign } from '../parts/contractflow.js';
 import { fmtNum, figure, amountText, daysText, claimParts, claimableText, openingText } from '../parts/format.js';
 import { createGlow } from '../parts/glow.js';
 import { Button, Fold, Tile } from '../parts/kit.js';
@@ -314,7 +313,7 @@ function Money({ a, s }) {
   const b = baseNow(s);
   const cached = cachedNow(s);
   const staked = b.wallet.staked === 'alias';
-  const canStake = canSign(b) && ['none', 'other'].includes(b.wallet.staked) && Number(b.wallet.satori) > 0;
+  const canStake = ['none', 'other'].includes(b.wallet.staked) && Number(b.wallet.satori) > 0;
   const parts = claimParts(b.claimable).filter(([, x]) => Number(x) > 0).map(([what, x]) => `${fmtNum(Number(x))} ${what}`).join(' · ');
   const said = (did) => s.baseDid === did && (s.baseResult || s.baseError);
   const row = { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 };

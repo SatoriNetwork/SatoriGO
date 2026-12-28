@@ -1,7 +1,7 @@
 // The special keys' pages (the site's ui/roles.js, and what its e2e roles spec looks at), for test/fake-satori.js's
 // keys held by one wallet: a page for each of ROLES, each control calling the action it calls there.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { NO_SIGNER } from '../app.js';
+import { DECLINED } from '../chain/index.js';
 import { createChain } from '../chain/index.js';
 import { DEFAULTS } from '../chain/config.js';
 import { publicKey, evmAddress } from '../keys/keys.js';
@@ -126,8 +126,8 @@ test('nothing read yet for the key: its head alone; a read that did not come', a
 
 test('what an action did shows in its own card, the logic’s refusal as it says it; busy, nothing is pressed', async () => {
   await draw('split');
-  await set({ did: 'split:share', actionError: NO_SIGNER });
-  expect(card('share').getByTestId('role-error')).toHaveTextContent(NO_SIGNER, { exact: true });
+  await set({ did: 'split:share', actionError: DECLINED });
+  expect(card('share').getByTestId('role-error')).toHaveTextContent(DECLINED, { exact: true });
   expect(all('role-error')).toHaveLength(1);
   await set({ actionError: '', result: 'The off-chain share is 40% from the next round.', txs: [{ hash: `0x${'12'.repeat(32)}`, label: 'Off-chain share' }] });
   expect(card('share').getByTestId('role-result')).toHaveTextContent('The off-chain share is 40% from the next round.', { exact: true });

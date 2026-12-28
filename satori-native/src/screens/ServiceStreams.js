@@ -88,7 +88,7 @@ export function ServiceStreams({ a }) {
   const s = useAppState();
   const c = s.central;
   const failing = (c.registration && !c.registration.ok) || !!c.lastSubmit?.error || c.lastSubmit?.successful === 0;
-  const mismatch = mismatchText(c.registration, s.base.signer);
+  const mismatch = mismatchText(c.registration);
   return (
     <Fold kind="card" testID="streams" summary={`Service Streams · ${s.streams.length || 'none yet'}`}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 }}>

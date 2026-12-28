@@ -179,9 +179,9 @@ test('with the chain not answering, no page says the account is not staked, or a
   await open(x.app);
   await settle();
   await until(() => expect(state.base.error).toBeTruthy());
-  expect(state.base).toMatchObject({ signer: false, config: expect.anything(), wallet: { staked: null } });
+  expect(state.base).toMatchObject({ config: expect.anything(), wallet: { staked: null } });
   // these are the sentences
-  const claims = /not staked|sends no predictions|can't be done|can't play|then stake with|until you stake|at least 1 SATORI|Preload gas|needs a little Base ETH/i;
+  const claims = /not staked|sends no predictions|can't be done|can't play|then stake with|until you stake|at least 1 SATORI|needs a little Base ETH/i;
   const said = () => screen.queryAllByText(claims, { includeHiddenElements: true }).map((e) => [e.props.children].flat().join(''));
   const seen = {};
   for (const tab of ['home', 'game', 'contract', 'wallet']) {
@@ -290,7 +290,7 @@ test('Satori Contract and Wallet', async () => {
   await opened();
   await go('contract');
   await says('contract-status', 'Satori contract');
-  await says('play-setting', "Not staked: staking can't be done in the app yet. The app sends no predictions");
+  await says('play-setting', 'Automatic: the app sends its predictions each day.');
   await says('base-alias-words', '0.01 ETH');
   await says('base-check', /\d/);
   await says('alias', ALIAS);
@@ -305,7 +305,7 @@ test('Satori Contract and Wallet', async () => {
   await says('base-wallet-satori', '25');
   await says('base-wallet-eth', '0.1');
   await says('base-preloaded', '0.01');
-  expect(screen.queryByTestId('wallet-preload-card')).toBeNull(); // not staked, and the app can't sign the stake
+  expect(id('wallet-preload-card')).toBeTruthy();
   await says('base-staking', 'Not staked');
   await says('base-claimable', '3 SATORI rewards');
   await press(screen.getByText('Details'));
@@ -313,10 +313,12 @@ test('Satori Contract and Wallet', async () => {
   await says('base-rpc', 'rpc.test');
   expect(screen.getAllByTestId('wallet-row')).toHaveLength(1);
   await says('wallets', 'Savings');
-  // no signer: the card says why and offers neither act
-  await says('base-stake-note', "Not staked: staking can't be done in the app yet.");
-  expect(screen.queryByTestId('base-stake')).toBeNull();
+  // Stake is put on the wallet's Sign screen, where this person says no: the card says so and Stake stands
   expect(screen.queryByTestId('base-unstake')).toBeNull();
+  await press(id('base-stake'));
+  await shows('Declined in the wallet app.');
+  expect(x.ask.mock.calls.map(([account, method]) => [account, method])).toEqual([[ONE, 'eth_sendTransaction']]);
+  expect(id('base-stake').props.accessibilityState.disabled).toBeFalsy();
 });
 
 test('Streams and Market: a stream followed, predicted and sold, a buyer and what was bought', async () => {
@@ -330,7 +332,7 @@ test('Streams and Market: a stream followed, predicted and sold, a buyer and wha
   await until(() => expect(screen.getAllByTestId('vote-stream').length).toBeGreaterThan(0));
   await says('votes-status', 'voted in all');
   await shows('gold');
-  expect(screen.queryByTestId('vote-open')).toBeNull(); // a vote is the wallet's to sign, and there is no signer
+  expect(screen.getAllByTestId('vote-open').length).toBeGreaterThan(0);
   expect(Number(state.votes.balance)).toBe(25);
 
   await press(screen.getByText(/^Network Streams ·/));
@@ -372,11 +374,14 @@ test('Streams and Market: a stream followed, predicted and sold, a buyer and wha
   await shows('Surf');
   await says('market-bought', '0.00001 SATORI each');
 
-  // what only the wallet signs, and the app has no signer: the buyer's payout, a grace period, what is left taken back
+  // what only the wallet signs: a grace period is set with the wallet of this account (the channels' contract is a
+  // stand-in here, so nothing reaches its Sign screen)
+  const grace = jest.spyOn(globalThis.testChannels, 'setGrace');
   const [details] = screen.getAllByText('Channel details');
   await press(details);
-  for (const name of ['Set', 'Set days', 'Take back']) expect(screen.queryByText(name)).toBeNull();
-  expect(screen.getAllByText("This can't be done in the app yet.").length).toBeGreaterThan(0);
+  await press(screen.getAllByText('Set days')[0]);
+  await until(() => expect(grace.mock.calls.map(([wallet]) => wallet.evmAddress)).toEqual([ONE]));
+  expect(grace.mock.calls[0][0].provider).toBeTruthy();
 
   // Stop is the alias's to sign: the channel is asked to close
   await press(screen.getByText('Stop'));

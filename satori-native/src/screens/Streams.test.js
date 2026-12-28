@@ -19,7 +19,7 @@ const actions = () => Object.fromEntries(['loadVotes', 'openVote', 'voteTyped', 
 const nostr = (o = {}) => ({ ...state.nostr, subscriptions: [], watching: { streams: 0, sources: 0, found: 0, left: 0, at: null, error: null }, ...o });
 const votes = (o = {}) => ({ loading: false, loaded: 0, error: '', balance: null, burned: null, streams: [], ...o });
 beforeEach(() => Object.assign(state, {
-  base: { ...state.base, signer: true }, baseBusy: '', votes: votes(), voteOpen: 0, voteLine: '', voteDone: '', voteError: '', catalog: [], catalogQuery: '', catalogCounts: null,
+  base: { ...state.base }, baseBusy: '', votes: votes(), voteOpen: 0, voteLine: '', voteDone: '', voteError: '', catalog: [], catalogQuery: '', catalogCounts: null,
   discovering: false, subscribing: '', networkLine: '', networkError: '', nostr: nostr(), records: [], watchLine: '',
   recordOpen: '', recordDetail: null, recordError: '', recordsAll: false,
 }));
@@ -57,18 +57,6 @@ describe('Contract Streams', () => {
     expect(byId('votes-status')).toHaveTextContent("Each round's SATORI is split across these games by their votes. 3 SATORI voted in all.");
     await set({ votes: read({ burned: '0' }) });
     expect(byId('votes-status')).toHaveTextContent(/No votes yet\.$/);
-  });
-
-  test('with no signer, or none read yet, no stream offers a Vote', async () => {
-    Object.assign(state, { base: { ...state.base, signer: false }, votes: read() });
-    await draw();
-    await fold('Contract Streams');
-    expect(screen.getByText('ETH price')).toBeTruthy();
-    expect(screen.queryByTestId('vote-open')).toBeNull();
-    await set({ base: { ...state.base, signer: undefined } });
-    expect(screen.queryByTestId('vote-open')).toBeNull();
-    await set({ base: { ...state.base, signer: true } });
-    expect(screen.getByTestId('vote-open')).toBeTruthy();
   });
 
   test('a chain that did not answer, with Try again', async () => {

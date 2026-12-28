@@ -1,7 +1,7 @@
 // The Safe page (the site's ui/safe.js, and what its e2e safe spec looks at), for test/fake-satori.js's Safe (3 of 5)
 // with the wallet an owner, each control calling the action it calls there.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
-import { NO_SIGNER } from '../app.js';
+import { DECLINED } from '../chain/index.js';
 import { createChain } from '../chain/index.js';
 import { DEFAULTS } from '../chain/config.js';
 import { publicKey, evmAddress } from '../keys/keys.js';
@@ -110,8 +110,8 @@ test('the waiting ones: what each does and who signed; Sign for one not signed, 
   expect(a.safeWaiting).toHaveBeenLastCalledWith('execute', HASH);
   await press('Sign', rows[1]);
   expect(a.safeWaiting).toHaveBeenLastCalledWith('sign', OTHER);
-  await set({ did: 'waiting', actionError: NO_SIGNER });
-  expect(within(byId('safe-waiting')).getByTestId('safe-error')).toHaveTextContent(NO_SIGNER, { exact: true });
+  await set({ did: 'waiting', actionError: DECLINED });
+  expect(within(byId('safe-waiting')).getByTestId('safe-error')).toHaveTextContent(DECLINED, { exact: true });
   await act(async () => { state.safeBusy = `sign:${OTHER}`; });
   expect(screen.getByRole('button', { name: 'Sign' }).props.accessibilityState.disabled).toBe(true);
 });
@@ -183,8 +183,8 @@ test('what a proposal did shows in its own card; busy, nothing is proposed', asy
   await set({ did: 'root:offer', result: "Proposed as the Safe's transaction 0, with your signature. It waits for the other owners, under Waiting." });
   expect(card('root', 'offer').getByTestId('safe-result')).toHaveTextContent(/^Proposed as the Safe's transaction 0/);
   expect(all('safe-result')).toHaveLength(1);
-  await set({ result: '', actionError: NO_SIGNER });
-  expect(card('root', 'offer').getByTestId('safe-error')).toHaveTextContent(NO_SIGNER, { exact: true });
+  await set({ result: '', actionError: DECLINED });
+  expect(card('root', 'offer').getByTestId('safe-error')).toHaveTextContent(DECLINED, { exact: true });
   await act(async () => { state.safeBusy = 'root:offer'; });
   expect(card('root', 'offer').getByRole('button', { name: 'Propose' }).props.accessibilityState.disabled).toBe(true);
 });

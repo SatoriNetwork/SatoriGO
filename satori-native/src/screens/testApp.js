@@ -16,6 +16,7 @@ import { evmAddress, publicKey } from '../keys/keys.js';
 import { box } from '../parts/models.js';
 import { state } from '../parts/state.js';
 import Root from '../shell/Root.js';
+import { walletProvider } from '../shell/walletProvider.js';
 import { createStart } from '../shell/start.js';
 import { fakeChannels } from '../../test/fake-channels.js';
 import { fakeSafeService } from '../../test/fake-safe-service.js';
@@ -133,7 +134,8 @@ console.error = (...x) => errors.push(x.map((e) => e?.stack ?? String(e)).join('
  * start, no database yet. `arrange(s)` sets the fake chain before anything reads it (`down`: it answers nothing);
  * `at`: fakeSatori's round, hour and ETH balances.
  * → { app, now, answer, chain: the fake's state and rpc, service, relay, safe: its Safe service,
- *     on: the accounts Satori is on for, kv, databases, platform: the phone, errors: what was logged as an error }
+ *     on: the accounts Satori is on for, kv, databases, platform: the phone, ask: what was put on the wallet's Sign
+ *     screen, errors: what was logged as an error }
  */
 export function standUp({ arrange = () => {}, down = false, at = { eth: { [me]: 10n ** 16n } } } = {}) {
   globalThis.fetch = offline;
@@ -162,8 +164,15 @@ export function standUp({ arrange = () => {}, down = false, at = { eth: { [me]: 
     restKey: async () => ({ read: (a) => keys.read(a) }),
   };
   const databases = { open: async (path) => openDb(openNodeDb(join(dir, path.replace('opfs://', '')))) };
-  NativeModules.SatoriFrame = { wallet: jest.fn(), reload: jest.fn(), touched: jest.fn() };
-  const app = createApp({ db: databases, keys, platform, defaults: DEFAULTS, store: {
+  // The wallet's Sign screen, stood in for as a person who presses Reject: `ask` is what was put to them.
+  const ask = jest.fn(async () => { throw Object.assign(new Error('Declined in the wallet app.'), { code: '4001' }); });
+  NativeModules.SatoriFrame = { wallet: jest.fn(), reload: jest.fn(), touched: jest.fn(), ask };
+  // as the phone's, but the fake chain is Base Sepolia, where the app's wallet signs for Base
+  const provider = (address) => {
+    const wallet = walletProvider(address);
+    return { request: async (args) => (args.method === 'eth_chainId' ? '0x14a34' : wallet.request(args)) };
+  };
+  const app = createApp({ db: databases, keys, platform, provider, defaults: DEFAULTS, store: {
     appGet: async (k) => kv.get(k),
     appPut: async (k, v) => void kv.set(k, v),
     readWallets: async () => list,
@@ -191,7 +200,7 @@ export function standUp({ arrange = () => {}, down = false, at = { eth: { [me]: 
   }
 
   running = { app, dir };
-  return { app, now, answer, chain, service, relay, safe, on, kv, databases, platform, errors };
+  return { app, now, answer, chain, service, relay, safe, on, kv, databases, platform, ask, errors };
 }
 
 /** The section on the screen. */

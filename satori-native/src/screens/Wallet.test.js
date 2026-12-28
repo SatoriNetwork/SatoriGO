@@ -12,11 +12,10 @@ const WALLET = '0x1111111111111111111111111111111111111111';
 const ALIAS = '0x2222222222222222222222222222222222222222';
 const REF = '0x3333333333333333333333333333333333334444';
 const actions = () => Object.fromEntries(['toggleContractQr', 'copy', 'baseRefresh', 'walletAction', 'preloadNow', 'switchWallet'].map((k) => [k, jest.fn()]));
-const UNREAD = JSON.parse(JSON.stringify(state.base)); // parts/state.js's own, before any read
 const base = (o = {}) => {
   const b = JSON.parse(JSON.stringify(state.base));
   return {
-    ...b, signer: true, config: 'bundled', round: 7, rpc: ['https://rpc.example'], explorer: 'https://scan.test', error: '',
+    ...b, config: 'bundled', round: 7, rpc: ['https://rpc.example'], explorer: 'https://scan.test', error: '',
     alias: { ...b.alias, address: ALIAS, eth: '0.001', batchesLeft: 12, preload: '0.002' },
     wallet: { ...b.wallet, address: WALLET, eth: '0.5', satori: '20', staked: 'none' },
     claimable: { rewards: '0', drop: '0', airdrop: '0', total: '0' },
@@ -119,20 +118,6 @@ test('preload gas: the alias’s address, Copy, QR and the amount; low gas said 
   expect(screen.getByText('Send a little Base ETH to this address from the wallet.')).toBeTruthy();
 });
 
-test('with no signer, an account not staked with the app is not told to preload gas', async () => {
-  const of = (signer, staked) => base({ signer, wallet: wallet({ staked }) });
-  state.base = of(false, 'none');
-  await draw();
-  expect(screen.queryByTestId('wallet-preload-card')).toBeNull();
-  expect(byId('base-preloaded')).toHaveTextContent('0.001');
-  await set({ base: of(false, 'other') });
-  expect(screen.queryByTestId('wallet-preload-card')).toBeNull();
-  await set({ base: of(false, 'alias') });
-  expect(byId('wallet-preload-card')).toBeTruthy();
-  await set({ base: of(true, 'none') });
-  expect(byId('wallet-preload-card')).toBeTruthy();
-});
-
 test('not staked: Stake with this app, and playing by hand', async () => {
   const a = await draw();
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue();
@@ -221,29 +206,4 @@ test('the balances are packed to the left, as on the website', async () => {
   const row = look(byId('base-balance'));
   expect(row).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', columnGap: 28 });
   for (const column of byId('base-balance').children) expect(look(column).flex).toBeUndefined();
-});
-
-test('with no signer, the Staking card offers no Stake and no Unstake, and says why as the Contract page does', async () => {
-  state.base = base({ signer: false });
-  await draw();
-  expect(byId('base-staking')).toHaveTextContent('Not staked', { exact: true });
-  expect(byId('base-stake-note')).toHaveTextContent("Not staked: staking can't be done in the app yet.", { exact: true });
-  expect(screen.queryByTestId('base-stake')).toBeNull();
-  expect(screen.queryByTestId('base-play')).toBeNull();
-  await set({ base: base({ signer: false, wallet: wallet({ staked: 'other' }) }) });
-  expect(byId('base-stake-note')).toHaveTextContent("Your wallet is staked with another address, and staking can't be done in the app yet.", { exact: true });
-  expect(screen.queryByTestId('base-stake')).toBeNull();
-  await set({ base: base({ signer: false, wallet: wallet({ staked: 'alias' }) }) });
-  expect(screen.queryByTestId('base-unstake')).toBeNull();
-  expect(byId('base-play')).toHaveTextContent("so it can't also play", { exact: false });
-  expect(byId('base-play')).not.toHaveTextContent('Unstake', { exact: false });
-});
-
-test('before the first read says whether there is a signer, the Staking card offers nothing', async () => {
-  state.base = UNREAD;
-  await draw();
-  expect(screen.queryByTestId('base-stake')).toBeNull();
-  expect(screen.queryByTestId('base-unstake')).toBeNull();
-  await set({ base: base() });
-  expect(byId('base-stake')).toBeTruthy();
 });

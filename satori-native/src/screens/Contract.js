@@ -1,7 +1,7 @@
 // The Satori Contract page (the site's ui/pages.js contractTab, and the cards it takes from settings.js and wallet.js):
 // everything that is on-chain scoring only.
 import { View } from 'react-native';
-import { cannotStake, cannotStakeText, contractChecks, SENDS_NONE } from '../parts/contractflow.js';
+import { contractChecks } from '../parts/contractflow.js';
 import { batchText, checkText, gasText, INVITE_EARNS, referralText } from '../parts/format.js';
 import { Actions, Button, Card, Segmented } from '../parts/kit.js';
 import { Fact, Facts, IdRow } from '../parts/parts.js';
@@ -19,7 +19,7 @@ function PredictionsCard({ a }) {
   return (
     <Card title="Satori contract predictions" testID="play-setting">
       <Segmented options={MODES} value={base.play} disabled={!base.play} onChange={(mode) => a.setPlay(mode)} />
-      <T muted small>{cannotStake(base) ? `${cannotStakeText(base)} ${SENDS_NONE}` : base.play === 'manual'
+      <T muted small>{base.play === 'manual'
         ? "By hand: you play in the Game tab, and the app doesn't send its own daily predictions. Everything else carries on."
         : 'Automatic: the app sends its predictions each day. To play the Game tab yourself, choose By hand.'}</T>
     </Card>
@@ -27,11 +27,9 @@ function PredictionsCard({ a }) {
 }
 
 function GameCard({ a }) {
-  const { base } = useAppState();
   return (
     <Card title="Game" testID="contract-game-card">
-      <P muted small>{cannotStake(base) ? "The Satori contract's games are in the Game tab."
-        : "Play the Satori contract's games yourself in the Game tab (choose By hand above first)."}</P>
+      <P muted small>Play the Satori contract's games yourself in the Game tab (choose By hand above first).</P>
       <Actions><Button testID="contract-go-game" label="Open the Game" onPress={() => a.go('game')} /></Actions>
     </Card>
   );
@@ -42,10 +40,10 @@ function BatchCard() {
   const b = s.base;
   const low = b.alias.lowEth && b.wallet.staked === 'alias';
   const check = b.checking ? workText(s.work.base) || 'Checking…'
-    : b.wallet.staked === 'none' ? `${cannotStake(b) ? 'Not staked' : 'Waits until you stake'} · ${checkText(null, b.nextCheck)}` : checkText(b.lastCheck, b.nextCheck);
+    : b.wallet.staked === 'none' ? `Waits until you stake · ${checkText(null, b.nextCheck)}` : checkText(b.lastCheck, b.nextCheck);
   return (
     <Card title="Daily batch" testID="contract-batch-card">
-      {cannotStake(b) ? null : <P muted small>Each day the app sends its predictions to the Satori contract in one batch, from its alias, which pays the gas.</P>}
+      <P muted small>Each day the app sends its predictions to the Satori contract in one batch, from its alias, which pays the gas.</P>
       <Facts>
         <Fact label="Daily batch gas" test="base-alias">
           <T testID="base-alias-words" error={low}>{`${gasText(b.alias)}${low ? ": low, send it a little Base ETH for the Satori contract's daily batch" : ''}`}</T>

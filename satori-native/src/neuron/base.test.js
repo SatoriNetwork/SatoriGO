@@ -15,7 +15,7 @@ import {
   PLAYED_BY_HAND,
   createBase, runBatch, stepFor, horizonFor, directionOf, directionFor, nextCheckAt, toPoints, stakeSync, proofState, dropClaimable,
   checkVoteAmount, FIRST_CHECK_S, CHECK_EVERY_S, MAX_FEE_GWEI, PROOF_TTL_S, ZERO_ADDRESS, STUCK_S, NEED_WALLET_GAS,
-  streamTitle, NO_SIGNER } from './base.js';
+  streamTitle } from './base.js';
 
 const signerOf = (hex) => {
   const secret = Uint8Array.from(hex.match(/../g), (b) => parseInt(b, 16));
@@ -480,12 +480,6 @@ describe('createBase', () => {
     expect((await base.status()).lastBatch).toBe(null);
   });
 
-  test('status: signer says whether there is a wallet signer', async () => {
-    expect((await base.status()).signer).toBe(false);
-    wallet = walletKey;
-    expect((await base.status()).signer).toBe(true);
-  });
-
   test('another central: its config is read at once (central2 serves one, prod 404s), not an hour later', async () => {
     central.baseConfig = async () => ({ chainId: 84532, rpcUrl: 'https://sepolia.base.org' }); // as central2: the bundle's values
     expect((await base.refresh()).config).toBe('central');
@@ -619,7 +613,7 @@ describe('createBase', () => {
     expect((await base.status()).wallet.staked).toBe('alias');
     await chainOf().undelegate({ wallet: walletKey }); // in Satori Daily, say: this app's last read still says staked
     rpc.sent.length = 0;
-    await expect(base.playHand([{ gameId: 1, direction: UP }])).rejects.toThrow(NO_SIGNER);
+    await expect(base.playHand([{ gameId: 1, direction: UP }])).rejects.toThrow(/Unlock/);
     expect(rpc.sent).toHaveLength(0); // nothing sent from the alias
   });
 
@@ -648,7 +642,7 @@ describe('createBase', () => {
     test('vote: the amount checked, Unlock, gas; the stream by id or name; the steps said as work', async () => {
       await expect(base.vote({ stream: 2, amount: '0' })).rejects.toThrow('Enter how much SATORI to burn: more than 0.');
       await expect(base.vote({ stream: 2, amount: 'lots' })).rejects.toThrow('Enter how much SATORI to burn');
-      await expect(base.vote({ stream: 2, amount: '1' })).rejects.toThrow(NO_SIGNER);
+      await expect(base.vote({ stream: 2, amount: '1' })).rejects.toThrow('Unlock the wallet first');
       wallet = walletKey;
       rpc.eth[V] = 0n;
       await expect(base.vote({ stream: 2, amount: '1' })).rejects.toThrow(NEED_WALLET_GAS);
@@ -724,9 +718,9 @@ describe('createBase', () => {
   });
 
   test('what only the wallet can sign says the app cannot do it', async () => {
-    await expect(base.delegate()).rejects.toThrow(NO_SIGNER);
+    await expect(base.delegate()).rejects.toThrow('Unlock the wallet first');
     s.rewards[V] = E18; // as deployed, only the wallet claims its rewards
-    await expect(base.claim()).rejects.toThrow(NO_SIGNER);
+    await expect(base.claim()).rejects.toThrow('Unlock the wallet first');
   });
 
   test('stake → the alias\'s batch at the next check; unstake, then stake again', async () => {
@@ -913,7 +907,7 @@ describe('createBase', () => {
       s.merkle.drop[V] = { amount: 5n * E18, proof };
       s.merkle.forAccountMissing = true;
       expect(await base.claimNeedsWallet()).toBe(true);
-      await expect(base.claim()).rejects.toThrow(NO_SIGNER);
+      await expect(base.claim()).rejects.toThrow('Unlock the wallet first');
       expect(rpc.sent).toHaveLength(0);
       wallet = walletKey;
       expect(await base.claim()).toMatchObject({ rewards: { by: 'alias' }, merkle: { amount: '5', by: 'wallet' } });

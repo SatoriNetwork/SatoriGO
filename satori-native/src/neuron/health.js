@@ -38,9 +38,6 @@ export const LEVEL = {
 };
 export const PRIORITY = Object.keys(LEVEL);
 const FRESH_LINK = ' Link this wallet: it signs a fresh link, and the Satori Service pays it.';
-// with no wallet signer (base.signer false) the wallet's own switch signs the fresh link, and the next start reads it
-const LINK_BY_SWITCH = " Turn Satori off for this account and on again, in the wallet's Settings, then Satori: that signs a fresh link, "
-  + 'and the Satori Service pays it.';
 
 /** The engine's refusals a batch's simulate names (SatoriEngine.sol predictMultipleWithPayloads), in a few words. */
 const REFUSED = {
@@ -131,7 +128,7 @@ function failedWhat(d) {
 const go = (tab, section) => (section ? { do: 'go', tab, section } : { do: 'go', tab });
 const reason = (id, channel, o) => ({ id, status: LEVEL[id], channel, ...o });
 
-function centralReasons({ now, rows, sessions, central, work, signer }) {
+function centralReasons({ now, rows, sessions, central, work }) {
   const out = [];
   const cycles = rows.filter((r) => r.kind === 'central');
   const last = cycles.at(-1);
@@ -183,9 +180,8 @@ function centralReasons({ now, rows, sessions, central, work, signer }) {
     out.push(reason('wallet-mismatch', 'network', { chip: other ? 'Wallet mismatch' : 'Wallet not linked',
       line: other ? "The Satori Service pays this wallet's rewards to another address." : 'The Satori Service has no wallet linked to this app.',
       text: `${other ? `The Satori Service pays this wallet's rewards to a different Base address, ${reg.wallet_address}, not this wallet's ${reg.wallet}.`
-        : 'The Satori Service has no wallet linked to this app, so it has no Base address to pay its rewards to.'}${refused}${
-        signer === false ? LINK_BY_SWITCH : FRESH_LINK}`,
-      ...(signer === false ? {} : { button: 'Link this wallet', act: { do: 'relink' } }) }));
+        : 'The Satori Service has no wallet linked to this app, so it has no Base address to pay its rewards to.'}${refused}${FRESH_LINK}`,
+      button: 'Link this wallet', act: { do: 'relink' } }));
   }
   if (reg && !reg.ok) {
     out.push(reason('not-registered', 'network', { line: "The Satori Service didn't register this app.", chip: 'Not registered',
@@ -251,15 +247,13 @@ function baseReasons({ rows, base }) {
   }
   if (base.error || !base.config) return out;
   // advice: the card offers it; the chip keeps the plain "Not staked" (off)
-  // no wallet signer (base.signer false): only its signature stakes, so no card asks for a stake
-  if (d === 'none' && base.signer !== false && Number(base.wallet.satori) >= 1) { // the contract takes 1 SATORI (contractflow.js): under it, next-step
+  if (d === 'none' && Number(base.wallet.satori) >= 1) { // the contract takes 1 SATORI (contractflow.js): under it, next-step
     out.push(reason('stake', 'contract', { text: 'Stake with this app to earn on the Satori contract.', button: 'Stake', act: { do: 'stake' } }));
   }
   // staked with another address (another app's alias: a new phone, a restore): Stake moves it here in one step
   if (d === 'other') {
-    const fact = "Your wallet is staked with another address, so this app doesn't send its predictions to the Satori contract.";
-    out.push(reason('staked-elsewhere', 'contract', base.signer === false ? { text: fact }
-      : { text: `${fact} Stake with this app to move the stake here.`, button: 'Stake here', act: { do: 'stake' } }));
+    out.push(reason('staked-elsewhere', 'contract', { text: "Your wallet is staked with another address, so this app doesn't send "
+      + 'its predictions to the Satori contract. Stake with this app to move the stake here.', button: 'Stake here', act: { do: 'stake' } }));
   }
   // the wallet is the alias's only staker, and its SATORI is more than the power booked: unstaking underflows until the fix
   if (d === 'alias' && base.wallet?.inSync === false) {
@@ -269,7 +263,7 @@ function baseReasons({ rows, base }) {
   if (d === 'alias' && base.alias?.lowEth) {
     const n = base.alias.batchesLeft;
     out.push(reason('gas-low', 'contract', { line: 'Gas for the daily batch is running low.', chip: `Gas: ${n} batch${n === 1 ? '' : 'es'}`,
-      text: `The app has gas for about ${n} daily batch${n === 1 ? '' : 'es'}. Send a little Base ETH to its alias, on the Wallet tab.`,
+      text: `The app has gas for about ${n} daily batch${n === 1 ? '' : 'es'}. Send a little Base ETH to its alias, on the Wallet page, under Menu.`,
       button: 'Add gas', act: go('wallet') }));
   }
   if (d === 'alias' && check?.skipped && FIXABLE_SKIPS.has(check.skip) && (check.round == null || check.round === base.round)) {
@@ -321,15 +315,12 @@ const dollars = (n, price, today = '') => {
 /**
  * Under 1 SATORI: what each reward needs, its price beside it when known (most assume
  * crypto is dear), and that the contract's is earned staked with this app (the SATORI stays in the wallet:
- * delegatePredictionPower) or by hand, the Satori Service's by holding. With no wallet signer and not staked with this app,
- * neither of the contract's two can be done: the Service's alone.
+ * delegatePredictionPower) or by hand, the Satori Service's by holding.
  */
-const satoriText = ({ price, play, signer, wallet }) => (signer === false && wallet.staked !== 'alias'
-  ? `Hold ${SERVICE_STAKE} SATORI or more${dollars(SERVICE_STAKE, price, ' today')} to earn on the Satori Service.`
-  : 'Your wallet holds under 1 SATORI, so its predictions earn no rewards yet. '
-    + `Hold 1 SATORI or more${dollars(1, price, ' today')} ${play === 'manual' ? 'and play the game to earn on the Satori contract.'
-      : 'and stake it with this app to earn on the Satori contract: staked, it stays in your wallet.'} `
-    + `Hold ${SERVICE_STAKE} or more${dollars(SERVICE_STAKE, price)} to earn on the Satori Service too.`);
+const satoriText = ({ price, play }) => 'Your wallet holds under 1 SATORI, so its predictions earn no rewards yet. '
+  + `Hold 1 SATORI or more${dollars(1, price, ' today')} ${play === 'manual' ? 'and play the game to earn on the Satori contract.'
+    : 'and stake it with this app to earn on the Satori contract: staked, it stays in your wallet.'} `
+  + `Hold ${SERVICE_STAKE} or more${dollars(SERVICE_STAKE, price)} to earn on the Satori Service too.`;
 const NEXT_STEP = {
   satori: [satoriText, 'Get SATORI', 'receive'],
   eth: ['To earn more, let this app predict for you each day. The first step: add a little Base ETH to your wallet.', 'Open Wallet', 'receive'],
@@ -581,7 +572,7 @@ export function healthOf({ now, rows = [], central, base, nostr, storage, app, b
   since = null, traffic, work = {} }) {
   const sessions = sessionsOf(rows, now);
   const days = daysOf(rows, now, since, DAYS, base?.lastPlay?.at ?? null);
-  const c = centralReasons({ now, rows, sessions, central, work, signer: base?.signer });
+  const c = centralReasons({ now, rows, sessions, central, work });
   const reasons = [...c.out, ...baseReasons({ rows, base }), ...networkReasons({ nostr, now }), ...installReason({ app, installDismissed }),
     ...nextStepReason({ base, days, dismissed: nextStepDismissed, now })];
   if (!backedUp && (backupSkipped || storage?.persisted === false)) {

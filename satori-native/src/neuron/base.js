@@ -139,8 +139,6 @@ export const NEED_GAS = 'The wallet needs a little Base ETH for gas to claim.';
 export const NEED_SAFE_GAS = 'To execute, this wallet needs a little Base ETH for gas. Add some (Wallet › Show address and QR code), or execute it from another owner\'s wallet that has some. Signing stays free.';
 /** The Dev Fee, special keys' and Admin actions with no gas (the owner, 2026-11-03: the RPC's "Missing or invalid parameters" again). */
 export const NEED_WALLET_GAS = 'This wallet needs a little Base ETH for gas. Add some (Wallet › Show address and QR code), then try again.';
-/** What an action says where only the wallet's signature would do: the app has no signer of the wallet's. */
-export const NO_SIGNER = "This can't be done in the app yet.";
 /** Stake's two alias steps and its wallet step need gas on each (said before trying, as Claim). */
 /** Said with a Preload now button beside it (the owner, 2026-10-30: say what to do, not what is wrong). */
 export const NEED_ALIAS_GAS = 'Before you can stake with this app, you must preload some gas.';
@@ -446,7 +444,7 @@ export function createBase({ db, alias, walletAddress, wallet, central, defaultR
 
   function needWallet() {
     const v = wallet();
-    if (!v) throw new Error(NO_SIGNER);
+    if (!v) throw new Error('Unlock the wallet first');
     return v;
   }
 
@@ -663,7 +661,7 @@ export function createBase({ db, alias, walletAddress, wallet, central, defaultR
       const maxFeeSetting = (await db.get('base_max_fee_gwei')) ?? null;
       return { ...(await withLast(view())), pendingReferrer: (await db.get('referrer')) ?? null,
         inviteLink: inviteLink(origin ? new URL(origin).origin : '', walletAddress), rpcSetting: (await db.get('base_rpc_url')) || '', maxFeeSetting,
-        maxFeeGwei: maxFeeSetting ?? MAX_FEE_GWEI, signer: !!wallet() }; // false: what only the wallet signs can't be done
+        maxFeeGwei: maxFeeSetting ?? MAX_FEE_GWEI, };
     },
 
     /**

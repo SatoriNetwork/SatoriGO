@@ -102,8 +102,8 @@ describe('Service Streams', () => {
     await open();
     await set({ central: central({ registration: { ok: true, peer_id: 'p', walletMismatch: 'other', wallet_address: '0xA', wallet: '0xB' } }) });
     expect(byId('mismatch')).toHaveTextContent(/Wallet mismatch/);
-    await set({ base: { ...state.base, signer: false }, central: central({ registration: { ok: true, peer_id: 'p', walletMismatch: 'none' } }) });
-    expect(byId('mismatch')).toHaveTextContent(/Turn Satori off for this account and on again/);
+    await set({ central: central({ registration: { ok: true, peer_id: 'p', walletMismatch: 'none' } }) });
+    expect(byId('mismatch')).toHaveTextContent(/Link this wallet, on Home: it signs a fresh link\./);
     await set({ central: central({ registration: { ok: false, error: 'no' } }) });
     expect(byId('network-line')).toHaveTextContent('Not registered: no');
     expect(look(byId('network-line')).color).toBe(LIGHT.bad);

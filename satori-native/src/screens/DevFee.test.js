@@ -2,7 +2,7 @@
 // test/fake-satori.js's splitters (A 60 % C, 40 % B; C and B 50/50), each control calling the action it calls there.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
-import { NO_SIGNER } from '../app.js';
+import { DECLINED } from '../chain/index.js';
 import { createChain } from '../chain/index.js';
 import { DEFAULTS } from '../chain/config.js';
 import { devFeeOf } from '../neuron/devfee.js';
@@ -115,8 +115,8 @@ test('Claim asks by the card; its refusal shows there, the logic’s own; nothin
   const a = await draw();
   await press('Claim', slot());
   expect(a.devFee).toHaveBeenLastCalledWith(`devfee-slot-${SPLIT_C}`, 'claim', payee.mine[0].node);
-  await set({ did: `devfee-slot-${SPLIT_C}`, actionError: NO_SIGNER });
-  expect(slot().getByTestId('devfee-error')).toHaveTextContent(NO_SIGNER, { exact: true });
+  await set({ did: `devfee-slot-${SPLIT_C}`, actionError: DECLINED });
+  expect(slot().getByTestId('devfee-error')).toHaveTextContent(DECLINED, { exact: true });
   expect(all('devfee-error')).toHaveLength(1);
   await set({ actionError: '', result: 'Claimed 35 SATORI.', txs: [{ hash: `0x${'12'.repeat(32)}`, label: 'Claimed' }] });
   expect(slot().getByTestId('devfee-result')).toHaveTextContent('Claimed 35 SATORI.', { exact: true });

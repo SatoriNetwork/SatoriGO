@@ -1,7 +1,6 @@
 // Small display helpers. Times are unix seconds.
 import { skipText } from '../neuron/health.js';
 import { shortHash } from '../util.js';
-import { TURN_ON_AT } from './turnOn.js';
 import { displayValueOf, directionToDisplay, orientationFor, orientationOf } from '../chain/streamOrientation.js';
 
 /** What Satori is, in one sentence: what the screen for no account on opens with. */
@@ -49,19 +48,15 @@ export function registrationText(r) {
   return `No: ${r.error}`;
 }
 
-/**
- * Why the Satori Service does not pay this wallet (register's wallet_address), or '' (it does, or it does not say).
- * `signer` false: nothing here can sign a link, so it says the way that does.
- */
-export function mismatchText(r, signer) {
+/** Why the Satori Service does not pay this wallet (register's wallet_address), or '' (it does, or it does not say). */
+export function mismatchText(r) {
   if (!r?.ok || !r.walletMismatch) return '';
   const refused = r.walletLinkError ? ` It refused the wallet's link: ${r.walletLinkError}.` : '';
   if (r.walletMismatch === 'other') {
     return `Wallet mismatch: the Satori Service pays this wallet's rewards to a different Base address, ${r.wallet_address}, not this wallet's ${r.wallet}.${refused}`;
   }
   return `Wallet not linked: the Satori Service has no wallet linked to this app, so it has no Base address to pay its rewards to.${refused}`
-    + (signer === false ? ` Turn Satori off for this account and on again, in the wallet's ${TURN_ON_AT}: that signs a fresh link.`
-      : ' Link this wallet, on Home: it signs a fresh link.');
+    + ' Link this wallet, on Home: it signs a fresh link.';
 }
 
 export function pollText(p) {
@@ -355,12 +350,11 @@ export function claimLine(name, r) {
  * Satori Daily, never both (the engine refuses a staked wallet's own predictions). [before, after] the
  * "Satori Daily" link, or null (staked elsewhere, or not read yet).
  */
-export function playNote(staked, signer) {
-  const unsigned = signer === false; // nothing here can stake or unstake, so neither is asked for
+export function playNote(staked) {
   if (staked === 'alias') {
-    return ["Your SATORI is staked with this app, so it can't also play ", ` by hand.${unsigned ? '' : ' Unstake to play manually.'}`];
+    return ["Your SATORI is staked with this app, so it can't also play ", ' by hand. Unstake to play manually.'];
   }
-  return staked === 'none' && !unsigned ? ['Stake with this app to let it predict every round, or play ', ' by hand.'] : null;
+  return staked === 'none' ? ['Stake with this app to let it predict every round, or play ', ' by hand.'] : null;
 }
 
 /** Whether the Network Streams card's counts (`{ query, … }`) are of the search now in the box: until the next read lands they are the last one's. */

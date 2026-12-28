@@ -6,8 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Dimensions, Easing, LayoutAnimation, Linking, Pressable, ScrollView, View } from 'react-native';
 import { SATORI_DAILY_URL } from '../chain/config.js';
 import { DOWN, UP } from '../chain/index.js';
-import { NO_SIGNER } from '../neuron/base.js';
-import { cannotStake, cannotStakeText, canSign, gameNeeds, SENDS_NONE } from '../parts/contractflow.js';
+import { gameNeeds } from '../parts/contractflow.js';
 import { CHART_PAD, Icon, LineChart } from '../parts/draw.js';
 import { figure } from '../parts/format.js';
 import { againText, latestText, linePoints, nothingText, opensAgain, pointAt, shownHistory, shownPlay, stepOf, submitEarly } from '../parts/gameflow.js';
@@ -38,9 +37,6 @@ function leadsTo(g, dir) {
   return restingIn(g) && t?.screen === 'submit' ? null : t;
 }
 
-/** SUBMIT is offered where the app can send the calls: from the alias when the wallet is staked with it, else the wallet's to sign. */
-const sends = (b) => b.wallet.staked === 'alias' || canSign(b);
-
 /** What the play screen shows, as plain values: the one sliding off is drawn from these. */
 function playData(s) {
   const g = s.game;
@@ -50,7 +46,6 @@ function playData(s) {
   const claimed = s.baseDid === 'claim' && !!s.baseResult && !s.baseError && [0, g.claimAmount].includes(claimable);
   return {
     need: gameNeeds(s.base),
-    sends: sends(s.base),
     claim: claimable > 0 || (claimed && g.claimAmount > 0) ? { amount: claimable, claimed, busy: s.baseBusy } : null,
     claimError: s.baseDid === 'claim' ? s.baseError : '',
     balance: figure(s.base.wallet.satori),
@@ -69,8 +64,6 @@ function submitData(s) {
     calls: g.queue.filter((x) => g.picks[x.streamId]).map((x) => ({ streamId: x.streamId, name: x.name, direction: g.picks[x.streamId] })),
     error: g.sendError,
     sending: g.sending,
-    sends: sends(s.base),
-    why: cannotStake(s.base) ? NO_SIGNER : '',
   };
 }
 
@@ -195,7 +188,7 @@ function Play({ d, on, streamShift, leaving }) {
           </View>
         ) : null}
       </View>
-      {d.early && !d.resting && d.sends ? (
+      {d.early && !d.resting ? (
         <Big testID="game-submit" name="Submit" label="SUBMIT" tone={c.gameBlue} soft={c.gameBlueSoft} onPress={on?.submitNow} style={{ height: 56, marginTop: 12, marginBottom: 8 }} />
       ) : null}
     </View>
@@ -218,10 +211,9 @@ function Submit({ d, on }) {
         {d.calls.length ? <Calls testID="game-calls" calls={d.calls} /> : <T muted center>No predictions yet. Swipe back to make some.</T>}
       </ScrollView>
       {d.error ? <T testID="game-send-error" error small accessibilityRole="alert">{d.error}</T> : null}
-      {d.calls.length && d.sends ? (
+      {d.calls.length ? (
         <Big testID="game-send" name="Submit" label={d.sending ? 'SENDING…' : 'SUBMIT'} tone={c.gameBlue} soft={c.gameBlueSoft} disabled={d.sending} onPress={on?.send} style={{ height: 56 }} />
       ) : null}
-      {d.calls.length && !d.sends && d.why ? <T testID="game-cannot" muted center>{d.why}</T> : null}
     </View>
   );
 }
@@ -248,14 +240,12 @@ function Sent({ a, s }) {
 }
 
 /** While the app plays on its own: the way to play by hand, over the greyed game. */
-function Switch({ a, base }) {
-  const none = cannotStake(base);
+function Switch({ a }) {
   return (
     <View testID="play-switch" style={{ position: 'absolute', top: '18%', left: 0, right: 0, paddingHorizontal: 16, alignItems: 'center' }}>
       <Card style={{ width: '100%', maxWidth: 420, elevation: 8 }}>
-        <Heading>{none ? "The app can't play for you yet" : 'The app plays for you'}</Heading>
-        <P muted>{none ? `${cannotStakeText(base)} ${SENDS_NONE}`
-          : 'Each day it sends predictions to the Satori contract. Would you like to turn off automatic predictions and play the game yourself?'}</P>
+        <Heading>The app plays for you</Heading>
+        <P muted>Each day it sends predictions to the Satori contract. Would you like to turn off automatic predictions and play the game yourself?</P>
         <Actions>
           <Button kind="primary" testID="play-manual" label="Play by hand" onPress={() => a.setPlay('manual')} />
           <Button testID="play-keep" label="Keep automatic" onPress={() => a.go('home')} />
@@ -433,7 +423,7 @@ export default function Game({ a }) {
         ) : null}
         {view === 'nothing' ? (
           <Message testID="game-nothing">
-            <T center>{nothingText(g.streams, s.base.signer)}</T>
+            <T center>{nothingText(g.streams)}</T>
             <Button testID="game-again" label="Check again" onPress={() => a.loadGame()} />
           </Message>
         ) : null}
@@ -447,7 +437,7 @@ export default function Game({ a }) {
         ) : null}
         {left?.whole ? <Leaving shift={m.goneShift} style={{ paddingHorizontal: GUTTER, paddingBottom: 8 }}>{gone}</Leaving> : null}
       </Animated.View>
-      {s.base.play === 'auto' ? <Switch a={a} base={s.base} /> : null}
+      {s.base.play === 'auto' ? <Switch a={a} /> : null}
     </View>
   );
 }

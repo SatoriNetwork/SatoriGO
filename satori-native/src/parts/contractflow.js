@@ -5,45 +5,35 @@ import { playerOf } from '../neuron/play.js';
 /** A prediction went to the contract this round: the app's batch, or the game played by hand. */
 export const predictedToday = (b) => b?.round != null && (b.lastBatch?.round === b.round || b.lastPlay?.round === b.round);
 
-/** What only the wallet's signature does (Stake, Unstake, Vote) is offered where the status says there is a signer. */
-export const canSign = (b) => b.signer === true;
-/** No signer and not read as staked with the app: nothing asks for a stake or for funds to make one. */
-export const asksNoStake = (b) => b.signer === false && b.wallet?.staked !== 'alias';
-/** And the stake is read, so it is said. Unread (null: offline, a slow RPC) is not "not staked". */
-export const cannotStake = (b) => asksNoStake(b) && b.wallet?.staked != null;
-/** Why, for such an account: the check's words, and what stands where a screen would say the app plays for them. */
-export const cannotStakeText = (b) => `${b.wallet?.staked === 'other' ? 'Your wallet is staked with another address, and' : 'Not staked:'} staking can't be done in the app yet.`;
-export const SENDS_NONE = 'The app sends no predictions to the Satori contract.';
-
 /**
  * The checks for the mode the app is in. Each: { id, state: 'ok' | 'bad' | 'wait', text, fix? } (fix: 'stake',
  * 'fund' with its address, 'game'). By hand, the player is the alias when the wallet is staked with it, else the wallet.
  */
 export function contractChecks(b) {
-  if (!b?.config || b.play == null || (asksNoStake(b) && !cannotStake(b))) return [];
+  // unread (offline, a slow RPC) is not "not staked": nothing is claimed till the chain has said
+  if (!b?.config || b.play == null || b.wallet?.staked == null) return [];
   const staked = b.wallet?.staked;
   const today = predictedToday(b);
   const fund = (who, address) => ({ fix: 'fund', address, who });
   // first, in both modes: SATORI to take part with
   const satori = { id: 'satori', state: Number(b.wallet?.satori ?? 0) >= 1 ? 'ok' : 'bad', text: 'Must have at least 1 SATORI in your wallet to participate' };
-  if (cannotStake(b)) return [satori, { id: 'stake', state: 'bad', text: cannotStakeText(b) }];
   if (b.play === 'manual') {
     const byAlias = playerOf(staked) === 'alias';
     const out = [satori];
-    if (staked === 'other') out.push({ id: 'free', state: 'bad', text: "Your wallet is staked with another address, so it can't play here. Unstake it on the Wallet tab." });
+    if (staked === 'other') out.push({ id: 'free', state: 'bad', text: "Your wallet is staked with another address, so it can't play here. Unstake it on the Wallet page, under Menu." });
     const noGas = byAlias ? b.alias?.noGas : b.wallet?.lowEth;
     out.push(noGas
       ? { id: 'gas', state: 'bad', text: `${byAlias ? "This app's address" : 'Your wallet'} needs a little Base ETH to send predictions.`,
         ...fund(byAlias ? 'alias' : 'wallet', byAlias ? b.alias?.address : b.wallet?.address) }
       : { id: 'gas', state: 'ok', text: 'Enough Base ETH to send predictions.' });
     if (byAlias) out.push({ id: 'stake', state: 'ok', text: 'Staked with this app: it sends your plays.' });
-    else if (staked !== 'other') out.push({ id: 'stake', state: 'wait', text: 'Not staked: each play asks for your passphrase. Stake with this app so it sends them for you.', fix: 'stake' });
+    else if (staked !== 'other') out.push({ id: 'stake', state: 'wait', text: 'Not staked: your wallet asks you to sign each time you play. Stake with this app so it sends your plays for you.', fix: 'stake' });
     out.push(today ? { id: 'today', state: 'ok', text: 'Played today.' } : { id: 'today', state: 'wait', text: "Today's game isn't played yet.", fix: 'game' });
     return out;
   }
   const out = [satori];
   if (staked === 'alias') out.push({ id: 'stake', state: 'ok', text: 'Staked with this app: it predicts with your SATORI.' });
-  else if (staked === 'other') out.push({ id: 'stake', state: 'bad', text: 'Your wallet is staked with another address. Unstake it on the Wallet tab, then stake with this app.' });
+  else if (staked === 'other') out.push({ id: 'stake', state: 'bad', text: 'Your wallet is staked with another address. Unstake it on the Wallet page, under Menu, then stake with this app.' });
   else out.push({ id: 'stake', state: 'bad', text: 'Not staked: stake with this app so it can predict for you.', fix: 'stake' });
   const days = b.alias?.batchesLeft;
   out.push(b.alias?.noGas || b.alias?.lowEth

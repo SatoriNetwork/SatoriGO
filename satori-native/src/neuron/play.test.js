@@ -34,16 +34,3 @@ test('nextStep: the first thing missing for the app to predict on the contract b
   expect(nextStep(base({ wallet: w({ satori: null }) }))).toBe(null); // the balance not read yet: nothing said
   expect(nextStep(base({ play: null }))).toBe(null);
 });
-
-test('nextStep with no wallet signer: not staked with this app, no step toward a stake; staked, the steps as before', () => {
-  const w = (o) => ({ staked: 'none', address: '0xW', lowEth: false, satori: '100', eth: '0.01', ...o });
-  const noGas = { address: '0xA', noGas: true, lowEth: true, batchesLeft: 0 };
-  const no = (o) => nextStep(base({ signer: false, ...o }));
-  expect(no({ wallet: w({ eth: '0', lowEth: true }), alias: noGas })).toBe(null); // 'eth'
-  expect(no({ wallet: w(), alias: noGas })).toBe(null); // 'gas'
-  expect(no({ wallet: w({ staked: 'other' }) })).toBe(null); // 'stake'
-  expect(no({ wallet: w({ satori: '0' }) })).toBe('satori'); // the Service pays for holding
-  expect(no({ wallet: w({ staked: 'alias' }), alias: noGas })).toBe('gas');
-  expect(no({ wallet: w({ staked: 'alias', eth: '0', lowEth: true }), alias: noGas })).toBe('eth');
-  expect(no({ play: 'manual' })).toBe('auto');
-});
