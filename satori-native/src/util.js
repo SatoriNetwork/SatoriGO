@@ -41,5 +41,22 @@ export function turn() {
   });
 }
 
+const BUSY_MS = 100;
+const curveLine = serial();
+let rested = 0;
+
+/**
+ * `fn`, one signature, check or shared secret: they run one at a time, and a turn is given first once they have had the
+ * thread BUSY_MS since the last one, so no loop of them, nor two at once, holds the screen for much more. By the clock,
+ * not by a count: a signature is ~70 ms in the phone's engine and ~4 ms in a browser's.
+ */
+export const paced = (fn) => curveLine(async () => {
+  if (performance.now() - rested >= BUSY_MS) {
+    await turn();
+    rested = performance.now();
+  }
+  return fn();
+});
+
 /** An address or a hash, short: 0x1234…abcd. */
 export const shortHash = (h) => (h ? `${h.slice(0, 6)}…${h.slice(-4)}` : '');

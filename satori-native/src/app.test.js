@@ -225,6 +225,38 @@ describe('opening the section', () => {
     expect(state.wallet).toBe(ONE);
   });
 
+  it('starts again for another account only once the streams being signed are out, as a reload drops the rest', async () => {
+    on = [TWO, ONE];
+    const { relay } = service();
+    let ms = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (ms += 1000)); // so that every signature takes a turn first
+    const out = () => relay.published.filter((e) => e.tags.some((t) => t[0] === 'd' && t[1] === 'bitcoin_pred')).map((e) => e.kind).sort();
+    let atReload;
+    platform.reload.mockImplementation(() => { atReload = out(); }); // on the phone it ends the engine
+    // the announcements' times are read as the first one is about to be signed: turns are held from there
+    let signing = false;
+    let waiting = false;
+    let release;
+    const turn = new Promise((r) => { release = r; });
+    vi.stubGlobal('scheduler', { yield: () => { waiting ||= signing; return signing ? turn : Promise.resolve(); } });
+    const open = databases.open;
+    databases.open = async (path) => {
+      const db = await open(path);
+      return { ...db, get: (key) => { signing ||= key === 'nostr_announced'; return db.get(key); } };
+    };
+    try {
+      await app.start();
+      await until(() => expect(waiting).toBe(true)); // in the middle of signing
+      const switched = app.actions.switchWallet(state.wallets.wallets.find((w) => w.address === ONE).id);
+      await new Promise((r) => setTimeout(r, 100));
+      release();
+      await switched;
+    } finally {
+      release();
+    }
+    expect(atReload).toEqual([34600, 34601]);
+  });
+
   it("opens each account's own file after the stored list is lost and built again in another order", async () => {
     const own = (a) => ({ wallet: a, alias: evmAddress(publicKey(Uint8Array.from(Buffer.from(entryOf(a).alias, 'hex')))) });
     on = [TWO, ONE]; // ONE turned on first

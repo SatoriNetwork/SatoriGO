@@ -626,6 +626,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     await store.writeWallets(list);
     dropSnapshot();
     if (pathOf(activeOf(list)) !== dbPath) await closedWallets.letGo(activeOf(list).file); // the daily run may hold it
+    await nostr?.ownSigned(); // signing takes turns, so a tap can come in the middle of it, and a reload would drop the rest
     platform.reload();
   });
 

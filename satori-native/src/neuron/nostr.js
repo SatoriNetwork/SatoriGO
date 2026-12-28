@@ -29,7 +29,7 @@ import { explainForecast as engineForecast } from '../engine/index.js';
 import { createWork } from './work.js';
 import { createOutbox } from './outbox.js';
 import { createWatch, followFilters, watchable, WATCH_SCAN_S, WATCH_SLACK_S, WATCH_CAP } from './records.js';
-import { isRelayUrl, serial, turn } from '../util.js';
+import { isRelayUrl, serial, paced } from '../util.js';
 import { EPOCH } from '../central/index.js';
 import { RELAY_WINDOW, cadenceOf } from '../window.js';
 import { HISTORY_SPAN_S } from './history.js';
@@ -46,7 +46,7 @@ const PAGE = 500; // strfry's maxFilterLimit (client.py:72-75)
 const MAX_FILTERS = 200; // strfry's maxReqFilterSize
 const MAX_PAGES = 100;
 const SCAN_REUSE_S = 600; // a catalog read is taken again by a search for this long (browse's reuse)
-const VERIFY_SLICE = 20; // catalog events checked between yields (~4 ms each): the page stays responsive
+const VERIFY_SLICE = 20; // catalog events checked between reports of how far discover() is
 
 const HEX64 = /^[0-9a-f]{64}$/;
 const isLocal = (u) => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(u).hostname);
@@ -140,7 +140,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       else if (t0 === intakeLine.idle()) return;
     }
   }
-  const sign = (template) => signEvent(template, key.secret);
+  const sign = (template) => signEvent(template, key.secret, key.pubkey);
   const t = () => Math.floor(now());
   const writes = (e) => e.from.has('user') || (e.from.has('central') && centralWrite);
   const open = () => [...relays.values()].filter((e) => !e.peer && e.relay?.state === 'open'); // a direct link is no relay to scan or write
@@ -198,6 +198,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
   // ── direct links (src/neuron/direct.js) ──
   /** The announcements among `events` that take direct links (verified, not tombstones, newest per stream): their authors noted. */
   function noteDirect(events) {
+    if (!PeerSocket) return; // no links, so no checks for them
     const newest = new Map();
     for (const e of events) {
       if (e?.kind !== KIND.ANNOUNCE || typeof e.pubkey !== 'string' || !Array.isArray(e.tags) || !Number.isFinite(e.created_at)) continue;
@@ -294,11 +295,11 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     const d = template.tags.find((x) => x[0] === 'd')?.[1];
     const body = JSON.stringify([template.content, template.tags]);
     const was = memo[d];
-    if (was?.body === body) return sign({ ...template, created_at: was.at });
+    if (was?.body === body) return paced(() => sign({ ...template, created_at: was.at }));
     const at = Math.max(template.created_at, (was?.at ?? 0) + 1); // a newer one replaces it on every relay
     memo[d] = { body, at };
     await db.set('nostr_announced', memo);
-    return sign({ ...template, created_at: at });
+    return paced(() => sign({ ...template, created_at: at }));
   }
   const announcementOf = (sub, at) => stamped(announceEvent(predMetadata({ sub, pubkey: key.pubkey, aliasPubkey,
     listing: market.listing(sub.stream_name + PRED) }), at));
@@ -531,7 +532,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       return;
     }
     if (e?.kind === KIND.SUBSCRIPTION || e?.kind === KIND.PAYMENT) { // to us, as a seller
-      if (verifyEvent(e)) background(marketLine(() => market.onEvent(e)));
+      if (await paced(() => verifyEvent(e))) background(marketLine(() => market.onEvent(e)));
       return;
     }
     const d = parseObservation(e) ? null : deliveryOf(e);
@@ -541,7 +542,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     const uuid = relayUuid(o.provider, o.stream_name);
     const watched = watch.has(uuid);
     const sub = await db.relayStream(uuid);
-    if ((!sub?.active && !watched) || !verifyEvent(e)) return;
+    if ((!sub?.active && !watched) || !(await paced(() => verifyEvent(e)))) return;
     if (watched) await watch.intake(uuid, o, e, at);
     if (sub?.active) await predict(e, o, uuid, sub, at);
   }
@@ -693,14 +694,12 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     const possible = pairs.filter((p) => p.cands.some((c) => ok(c.entry)));
     const wanted = Math.min(limit, possible.length);
     const list = [];
-    let looked = 0;
     step(0, wanted);
     for (const p of possible) {
       if (list.length >= limit) break;
       let win = null;
       for (const c of p.cands) {
-        const good = verifyEvent(c.event, checked);
-        if (++looked % VERIFY_SLICE === 0) await turn();
+        const good = await paced(() => verifyEvent(c.event, checked));
         if (good) { win = c; break; }
       }
       if (win && ok(win.entry)) {
@@ -840,20 +839,17 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
   });
 
   /**
-   * The events whose id and signature check (verifyEvent), each id once, in slices with a yield between them (a
-   * catalog of ~1,000 is seconds of schnorr): a relay can forge any provider's announcement, and agents read what
-   * discover() returns (the security review, 2026-10-19). step(done, total) as it goes.
+   * The events whose id and signature check (verifyEvent), each id once, with turns as it goes (paced: a catalog of
+   * ~1,000 is seconds of schnorr): a relay can forge any provider's announcement, and agents read what discover()
+   * returns (the security review, 2026-10-19). step(done, total) as it goes.
    */
   async function genuine(events, step) {
     const unique = [...new Map(events.filter((e) => typeof e?.id === 'string').map((e) => [`${e.id}:${e.sig}`, e])).values()];
     const out = [];
     step(0, unique.length);
     for (let i = 0; i < unique.length; i++) {
-      if (verifyEvent(unique[i], checked)) out.push(unique[i]);
-      if ((i + 1) % VERIFY_SLICE === 0 || i + 1 === unique.length) {
-        step(i + 1, unique.length);
-        await turn();
-      }
+      if (await paced(() => verifyEvent(unique[i], checked))) out.push(unique[i]);
+      if ((i + 1) % VERIFY_SLICE === 0 || i + 1 === unique.length) step(i + 1, unique.length);
     }
     return out;
   }
@@ -976,6 +972,8 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       return connected ? Promise.resolve() : null;
     },
     idle,
+    /** Resolves when the streams of ours being signed are handed to the relays: a reload before then would send none. */
+    ownSigned: () => ownLine.idle(),
 
     async status() {
       return {
@@ -1053,8 +1051,8 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       step('find');
       const events = (await Promise.all((await readable()).map((e) => e.relay.fetch(filter).catch(() => [])))).flat();
       // Only what the asked provider signed, with the asked name: a relay may send anything.
-      const mine = events.filter((e) => e?.kind === KIND.ANNOUNCE && e.pubkey === p
-        && Array.isArray(e.tags) && e.tags.some((x) => Array.isArray(x) && x[0] === 'd' && x[1] === s) && verifyEvent(e));
+      const mine = await genuine(events.filter((e) => e?.kind === KIND.ANNOUNCE && e.pubkey === p
+        && Array.isArray(e.tags) && e.tags.some((x) => Array.isArray(x) && x[0] === 'd' && x[1] === s)), () => {});
       const [found] = catalog(mine);
       if (!found) throw new Error(`${s} is not announced by ${p.slice(0, 8)}… on the connected relays.`);
       noteDirect(mine);
@@ -1096,8 +1094,8 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       const wei = deposit == null || deposit === '' ? undefined : amountOf(deposit, 'The deposit');
       const filter = [{ kinds: [KIND.ANNOUNCE], authors: [p], '#d': [s] }];
       const events = (await Promise.all((await readable()).map((e) => e.relay.fetch(filter).catch(() => [])))).flat();
-      const [found] = catalog(events.filter((e) => e?.kind === KIND.ANNOUNCE && e.pubkey === p && verifyEvent(e)
-        && e.tags.some((x) => Array.isArray(x) && x[0] === 'd' && x[1] === s)));
+      const [found] = catalog(await genuine(events.filter((e) => e?.kind === KIND.ANNOUNCE && e.pubkey === p
+        && Array.isArray(e.tags) && e.tags.some((x) => Array.isArray(x) && x[0] === 'd' && x[1] === s)), () => {}));
       if (!found) throw new Error(`${s} is not announced by ${p.slice(0, 8)}… on the connected relays.`);
       if (!listingOf(found)) throw new Error(`${s} is not for sale on the Satori contract.`);
       if (!watchable(found)) throw new Error(`${s} is not a prediction stream naming its source: this app buys only those (it keeps them in the track record).`);
@@ -1193,7 +1191,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
           created_at: o.created, cadence_seconds: x.cadence ?? null, tags: x.tags ?? [],
           metadata: { source_stream_name: x.source ?? null, alias_pubkey: aliasPubkey } };
         events.push(await stamped(announceEvent(meta, at)),
-          sign(observationEvent({ stream: x.stream, value: String(x.value), seq: o.seq, timestamp: Math.floor(x.at ?? at) })));
+          await paced(() => sign(observationEvent({ stream: x.stream, value: String(x.value), seq: o.seq, timestamp: Math.floor(x.at ?? at) }))));
       }
       await db.set('nostr_own', own);
       await db.checkpoint(); // kept before anything is sent: a reload never sends a seq again

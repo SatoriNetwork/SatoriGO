@@ -18,6 +18,7 @@ import { channelsAbi } from './abi.js';
 import { DEFAULTS } from './config.js';
 import { FeeCeilingError, HOOK_GAS, errorText, revertName, same, toAccount } from './index.js';
 import { approveFor, signPermit } from './permit.js';
+import { paced } from '../util.js';
 
 export const CLOSE_GRACE_S = 7 * 86400; // CLOSE_GRACE_PERIOD: a channel's grace period until one side changes it (setGrace)
 export const MAX_GRACE_S = 2 ** 32 - 1; // setGrace takes a uint32
@@ -120,7 +121,7 @@ export async function recoverVoucherSigner({ signature, ...v }) {
   }
 }
 /** Whether `signer` signed this voucher for this channel, amount, chain and contract, as the contract's ECDSA checks it. */
-export const verifyVoucher = async ({ signer, ...v }) => same(await recoverVoucherSigner(v), signer);
+export const verifyVoucher = ({ signer, ...v }) => paced(async () => same(await recoverVoucherSigner(v), signer));
 
 /** What `cumulative` would pay the payee now: min(cumulative, deposit) − settled, never below 0. */
 export function dueOf({ deposit, settled }, cumulative) {

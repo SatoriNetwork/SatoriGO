@@ -16,6 +16,7 @@ import { NO_SIGNER } from './base.js';
 import { signEvent, verifyEvent } from '../nostr/event.js';
 import { nip04Decrypt, nip04Encrypt } from '../nostr/nip04.js';
 import { KIND, deliveryEvent, deliveryOf, parseSubscription, paymentEvent, paymentJson, subscriptionEvent } from '../nostr/satori.js';
+import { paced } from '../util.js';
 
 export const DEPOSIT_OBS = 100; // a Buy's deposit unless one is given: 100 observations
 export const SAT = 10n ** 10n; // wei per satoshi: price_per_obs is Lite's, in satoshis (10⁻⁸ SATORI)
@@ -86,7 +87,7 @@ export function createMarket({ db, key, alias = null, walletAddress = null, wall
   let m = { prices: {}, sales: {}, buys: {} };
   let lastError = null; // the hourly pass's last failure
   const t = () => Math.floor(now());
-  const sign = (template) => signEvent(template, key.secret);
+  const sign = (template) => signEvent(template, key.secret, key.pubkey);
   const log = (err) => console.warn('[satori] market', err?.message ?? err);
   const save = async () => {
     await db.set('market', m);
@@ -158,7 +159,7 @@ export function createMarket({ db, key, alias = null, walletAddress = null, wall
   /** A buyer's 34603: its voucher kept when it is the channel's signer's, more than the last, and within the deposit. */
   async function onPayment(e) {
     let p;
-    try { p = JSON.parse(await nip04Decrypt(key.secret, e.pubkey, e.content)); } catch { return; }
+    try { p = JSON.parse(await paced(() => nip04Decrypt(key.secret, e.pubkey, e.content))); } catch { return; }
     const v = p?.voucher;
     const s = m.sales[String(v?.channel ?? '').toLowerCase()];
     if (!s || s.buyer !== e.pubkey || s.stream !== p.stream_name) return;
@@ -200,8 +201,8 @@ export function createMarket({ db, key, alias = null, walletAddress = null, wall
     async deliver(stream, { seq, timestamp, value }) {
       const out = [];
       for (const s of salesOf(stream).filter(deliverable)) {
-        const ev = sign(deliveryEvent({ stream, subscriber: s.buyer, seq, timestamp, now: t(),
-          content: await nip04Encrypt(key.secret, s.buyer, String(value)) }));
+        const ev = await paced(async () => sign(deliveryEvent({ stream, subscriber: s.buyer, seq, timestamp, now: t(),
+          content: await nip04Encrypt(key.secret, s.buyer, String(value)) })));
         s.delivered++;
         out.push([s, ev]);
       }

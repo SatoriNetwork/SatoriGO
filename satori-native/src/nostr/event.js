@@ -46,9 +46,9 @@ export function nsec(secretHex) {
 export const eventId = (e) =>
   bytesToHex(sha256(utf8ToBytes(JSON.stringify([0, e.pubkey, e.created_at, e.kind, e.tags, e.content]))));
 
-/** A signed event from a template. */
-export function signEvent({ created_at, kind, tags, content }, secretHex) {
-  const e = { pubkey: nostrPubkey(secretHex), created_at, kind, tags, content };
+/** A signed event from a template. `pubkey`: the secret's, from a caller that holds it (~8 ms to work out in the phone). */
+export function signEvent({ created_at, kind, tags, content }, secretHex, pubkey = nostrPubkey(secretHex)) {
+  const e = { pubkey, created_at, kind, tags, content };
   const id = eventId(e);
   return { id, ...e, sig: bytesToHex(schnorr.sign(id, secretHex)) };
 }
