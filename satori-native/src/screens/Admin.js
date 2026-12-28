@@ -79,13 +79,14 @@ function Games({ a, games }) {
 function Setting({ a, card, title, op, now, field, text }) {
   const s = useAppState();
   const [to, setTo] = useState('');
+  const save = () => { if (!s.adminBusy) a.admin(card, op, [to]); };
   return (
     <Card title={title} testID={card}>
       <Facts><Fact label="Now" test={`${card}-now`}>{now}</Fact></Facts>
       <T muted small>{text}</T>
       <Form>
-        <Input label={field} value={to} onChangeText={setTo} />
-        <Send testID={`${card}-save`} label="Save" disabled={!!s.adminBusy} onPress={() => a.admin(card, op, [to])} />
+        <Input label={field} value={to} onChangeText={setTo} onSubmitEditing={save} />
+        <Send testID={`${card}-save`} label="Save" disabled={!!s.adminBusy} onPress={save} />
       </Form>
       <Outcome d={s.admin} card={card} test="admin" />
     </Card>
@@ -98,14 +99,15 @@ function Adapter({ a }) {
   const [kind, setKind] = useState('stream');
   const [impl, setImpl] = useState('');
   const [name, setName] = useState('');
+  const register = () => { if (!s.adminBusy && impl && name) a.admin(card, 'registerAdapter', [kind, impl, name]); };
   return (
     <Fold kind="card" testID={card} summary="Register an official adapter">
       <Note>Adds a stream or game adapter as an official one, with no fee. Anyone else registering one needs the capability, and burns the registration fee.</Note>
       <Segmented testID="admin-adapter-kind" options={KINDS} value={kind} onChange={setKind} />
       <Form>
-        <Input label="Its contract address" placeholder="Its contract address: 0x…" value={impl} onChangeText={setImpl} />
-        <Input label="Its name" value={name} onChangeText={setName} />
-        <Send testID="admin-adapter-save" label="Register" disabled={!!s.adminBusy} needs={[impl, name]} onPress={() => a.admin(card, 'registerAdapter', [kind, impl, name])} />
+        <Input label="Its contract address" placeholder="Its contract address: 0x…" value={impl} onChangeText={setImpl} onSubmitEditing={register} />
+        <Input label="Its name" value={name} onChangeText={setName} onSubmitEditing={register} />
+        <Send testID="admin-adapter-save" label="Register" disabled={!!s.adminBusy} needs={[impl, name]} onPress={register} />
       </Form>
       <Outcome d={s.admin} card={card} test="admin" />
     </Fold>

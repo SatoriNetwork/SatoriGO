@@ -51,12 +51,13 @@ function ActionCard({ a, k, x }) {
     const pre = f?.kind.choose ? `${contract} ` : '';
     a.safe(k.id, x.id, f?.kind.choose && !typed ? contract : `${pre}${typed}`, x.twice ? `${pre}${again}` : undefined);
   };
+  const send = () => { if (!busy) propose(); };
   const fields = f ? (
     <>
       {f.kind.choose ? <Segmented style={{ marginTop: 0, marginBottom: 0 }} options={f.kind.choose.map(([value, label]) => ({ value, label }))} value={contract} onChange={setContract} /> : null}
       {f.kind.lines ? <Input label={f.label} value={typed} onChangeText={setTyped} multiline numberOfLines={4} textAlignVertical="top" />
-        : f.kind.choose && !x.twice ? null : <Input label={f.label} value={typed} onChangeText={setTyped} />}
-      {x.twice ? <Input label="The same again" value={again} onChangeText={setAgain} /> : null}
+        : f.kind.choose && !x.twice ? null : <Input label={f.label} value={typed} onChangeText={setTyped} onSubmitEditing={send} />}
+      {x.twice ? <Input label="The same again" value={again} onChangeText={setAgain} onSubmitEditing={send} /> : null}
     </>
   ) : null;
   return (

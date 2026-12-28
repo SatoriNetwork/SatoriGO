@@ -29,6 +29,7 @@ function SlotCard({ a, address }) {
   const busy = !!s.devFeeBusy;
   const total = (m.claimable ?? 0n) + (m.waiting ?? 0n);
   const [caller, setCaller] = useState('');
+  const save = () => { if (!busy) a.devFee(card, 'trigger', address, caller); };
   return (
     <Card title="Your share" testID="devfee-slot">
       <Facts>
@@ -51,8 +52,8 @@ function SlotCard({ a, address }) {
         summary={m.trigger !== zeroAddress ? `Only ${shortHash(m.trigger)} can trigger your payout` : 'Who can trigger your payout'}>
         <Note>By default anyone can, which is harmless: the SATORI always goes to you. Naming an address means only it (and you) can. You can change it any time; moving your slot clears it.</Note>
         <Form>
-          <Input label="The address allowed to trigger it (empty: anyone)" placeholder="0x… (empty: anyone)" value={caller} onChangeText={setCaller} />
-          <Send testID="devfee-trigger" label="Save" disabled={busy} onPress={() => a.devFee(card, 'trigger', address, caller)} />
+          <Input label="The address allowed to trigger it (empty: anyone)" placeholder="0x… (empty: anyone)" value={caller} onChangeText={setCaller} onSubmitEditing={save} />
+          <Send testID="devfee-trigger" label="Save" disabled={busy} onPress={save} />
         </Form>
       </Fold>
       <Fold testID="devfee-move-card" style={{ marginTop: 12 }} summary="Move your slot to another address">
@@ -70,13 +71,14 @@ function RedirectCard({ a, address }) {
   const busy = !!s.devFeeBusy;
   const p = same(s.devFee.proposal?.splitter, address) ? s.devFee.proposal : null;
   const [to, setTo] = useState('');
+  const check = () => { if (to) a.devFeeCheck(address, to); };
   return (
     <Fold kind="card" testID="devfee-redirect" summary={`Redirect ${name(address)}`}>
       <Warning lead="This moves everyone's income, not just yours.">Every future payment the top splitter makes to this one goes to the new address instead. What is already in this splitter stays claimable, at the same shares.</Warning>
       <Note>{`It needs ${pct(n.thresholdBps)} of this splitter's shares to agree${n.authority !== zeroAddress ? ', or its authority acting alone' : ''}. Then anyone can carry it out.`}</Note>
       <Form>
-        <Input label="Redirect it to" placeholder="Redirect it to: 0x…" value={to} onChangeText={setTo} />
-        <Send testID="devfee-redirect-check" label="Check" needs={[to]} onPress={() => a.devFeeCheck(address, to)} />
+        <Input label="Redirect it to" placeholder="Redirect it to: 0x…" value={to} onChangeText={setTo} onSubmitEditing={check} />
+        <Send testID="devfee-redirect-check" label="Check" needs={[to]} onPress={check} />
       </Form>
       {p ? (
         <View testID="devfee-tally">

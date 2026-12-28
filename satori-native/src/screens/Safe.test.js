@@ -59,6 +59,7 @@ const inOrder = (words) => {
 };
 const press = (name, within_ = screen) => fireEvent.press(within_.getByRole('button', { name }));
 const type = (label, value, within_ = screen) => fireEvent.changeText(within_.getByLabelText(label), value);
+const go = (label, within_ = screen) => fireEvent(within_.getByLabelText(label), 'submitEditing'); // the keyboard's Go
 const action = (key, id) => SAFE_KEYS.find((k) => k.id === key).actions.find((x) => x.id === id);
 const card = (key, id) => within(byId(`safe-card-${key}-${id}`));
 // a card's title is its fold's summary: press it to open the card
@@ -180,4 +181,23 @@ test('what a proposal did shows in its own card; busy, nothing is proposed', asy
   expect(card('root', 'offer').getByTestId('safe-error')).toHaveTextContent(NO_SIGNER, { exact: true });
   await act(async () => { state.safeBusy = 'root:offer'; });
   expect(card('root', 'offer').getByRole('button', { name: 'Propose' }).props.accessibilityState.disabled).toBe(true);
+});
+
+test('the keyboard’s Go proposes what is typed as Propose does, not while busy; in an airdrop batch it is a new line', async () => {
+  const a = await draw();
+  await open('root', 'offer');
+  const label = 'Offer it to (empty: cancel an offer)';
+  await type(label, NEW, card('root', 'offer'));
+  await type('The same again', NEW, card('root', 'offer'));
+  await act(async () => { state.safeBusy = 'root:offer'; });
+  await go('The same again', card('root', 'offer'));
+  expect(a.safe).not.toHaveBeenCalled();
+  await act(async () => { state.safeBusy = ''; });
+  await go('The same again', card('root', 'offer'));
+  expect(a.safe).toHaveBeenLastCalledWith('root', 'offer', NEW, NEW);
+  a.safe.mockClear();
+  await go(label, card('root', 'offer'));
+  expect(a.safe).toHaveBeenLastCalledWith('root', 'offer', NEW, NEW);
+  const load = await open('loader', 'load');
+  expect(load.getByLabelText('One row a line: address, SATORI').props.onSubmitEditing).toBeUndefined();
 });

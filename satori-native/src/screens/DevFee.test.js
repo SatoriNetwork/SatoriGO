@@ -67,6 +67,7 @@ const inOrder = (words) => {
 const press = (name, within_ = screen) => fireEvent.press(within_.getByRole('button', { name }));
 const off = (name, within_ = screen) => within_.getByRole('button', { name }).props.accessibilityState.disabled;
 const type = (label, value, within_ = screen) => fireEvent.changeText(within_.getByLabelText(label), value);
+const go = (label, within_ = screen) => fireEvent(within_.getByLabelText(label), 'submitEditing'); // the keyboard's Go
 const slot = () => within(byId('devfee-slot'));
 
 test('the head, then the tree not read yet; Refresh, and a read that did not come', async () => {
@@ -240,3 +241,34 @@ test('an authority offered to the wallet is accepted; one already offered on say
 });
 
 test('the splitters of the fixture, as the site’s: the top is A', () => expect(payee.top.toLowerCase()).toBe(SPLIT_A));
+
+test('the keyboard’s Go sends a form as its button does: not while busy, nor before an address is typed twice', async () => {
+  const a = await draw();
+  const branch = payee.mine[0].node;
+  await press('Who can trigger your payout');
+  await act(async () => { state.devFeeBusy = 'claim'; });
+  await go('The address allowed to trigger it (empty: anyone)');
+  expect(a.devFee).not.toHaveBeenCalled();
+  await act(async () => { state.devFeeBusy = ''; });
+  await go('The address allowed to trigger it (empty: anyone)');
+  expect(a.devFee).toHaveBeenLastCalledWith(`devfee-slot-${SPLIT_C}`, 'trigger', branch, '');
+  await press(/^Redirect Splitter 0x52b7…d2ed/);
+  await go('Redirect it to');
+  expect(a.devFeeCheck).not.toHaveBeenCalled();
+  await type('Redirect it to', NEW);
+  await go('Redirect it to');
+  expect(a.devFeeCheck).toHaveBeenLastCalledWith(branch, NEW);
+  await press('Move your slot to another address');
+  const move = within(byId('devfee-move'));
+  a.devFee.mockClear();
+  await type('New address', NEW, move);
+  await go('New address', move);
+  expect(a.devFee).not.toHaveBeenCalled();
+  await type('The same address again', NEW, move);
+  await act(async () => { state.devFeeBusy = 'claim'; });
+  await go('The same address again', move);
+  expect(a.devFee).not.toHaveBeenCalled();
+  await act(async () => { state.devFeeBusy = ''; });
+  await go('The same address again', move);
+  expect(a.devFee).toHaveBeenLastCalledWith(`devfee-slot-${SPLIT_C}`, 'moveSlot', branch, NEW, NEW);
+});

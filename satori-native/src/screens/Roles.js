@@ -22,15 +22,16 @@ function ActionCard({ a, role, x }) {
   const busy = !!s.rolesBusy;
   const frozen = !!x.frozen?.(v);
   const run = () => a.role(role.id, x.id);
+  const save = () => { if (!busy && !frozen) a.role(role.id, x.id, typed, x.twice ? again : undefined); };
   const body = (
     <>
       {x.now ? <Facts><Fact label="Now" test={`role-now-${x.id}`}>{x.now(v)}</Fact></Facts> : null}
       <T muted small>{x.text}</T>
       {x.field ? (
         <Form>
-          <Input label={x.field.label} value={typed} onChangeText={setTyped} editable={!frozen} />
-          {x.twice ? <Input label="The same again" value={again} onChangeText={setAgain} editable={!frozen} /> : null}
-          <Send label={frozen ? 'Frozen' : 'Save'} disabled={busy || frozen} onPress={() => a.role(role.id, x.id, typed, x.twice ? again : undefined)} />
+          <Input label={x.field.label} value={typed} onChangeText={setTyped} editable={!frozen} onSubmitEditing={save} />
+          {x.twice ? <Input label="The same again" value={again} onChangeText={setAgain} editable={!frozen} onSubmitEditing={save} /> : null}
+          <Send label={frozen ? 'Frozen' : 'Save'} disabled={busy || frozen} onPress={save} />
         </Form>
       ) : x.asks && s.roles.ask === card ? (
         <View>

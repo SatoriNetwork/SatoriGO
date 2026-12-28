@@ -59,6 +59,7 @@ const inOrder = (words) => {
 const card = (id) => within(byId(`role-card-${id}`));
 const press = (name, within_ = screen) => fireEvent.press(within_.getByRole('button', { name }));
 const type = (label, value, within_ = screen) => fireEvent.changeText(within_.getByLabelText(label), value);
+const go = (label, within_ = screen) => fireEvent(within_.getByLabelText(label), 'submitEditing'); // the keyboard's Go
 const open = (title) => press(title);
 const role = (id) => ROLES.find((r) => r.id === id);
 
@@ -150,4 +151,20 @@ test('a button that asks first: yes does it, Cancel stops asking', async () => {
   expect(a.roleAsk).toHaveBeenLastCalledWith('');
   await press('End it');
   expect(a.role).toHaveBeenLastCalledWith('split', 'end');
+});
+
+test('the keyboard’s Go sends a field as Save does, not while busy', async () => {
+  const a = await draw('split');
+  await type('Percent off-chain (0 to below 100)', '40', card('share'));
+  await act(async () => { state.rolesBusy = 'split:share'; });
+  await go('Percent off-chain (0 to below 100)', card('share'));
+  expect(a.role).not.toHaveBeenCalled();
+  await act(async () => { state.rolesBusy = ''; });
+  await go('Percent off-chain (0 to below 100)', card('share'));
+  expect(a.role).toHaveBeenLastCalledWith('split', 'share', '40', undefined);
+  await open(role('split').actions[1].title);
+  await type('New holder (empty: the admin)', NEW, card('hand'));
+  await type('The same again', OTHER, card('hand'));
+  await go('The same again', card('hand'));
+  expect(a.role).toHaveBeenLastCalledWith('split', 'hand', NEW, OTHER); // the logic says they do not match
 });

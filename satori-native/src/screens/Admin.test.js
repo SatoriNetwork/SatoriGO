@@ -55,6 +55,7 @@ const card = (id) => within(byId(id));
 const press = (name, within_ = screen) => fireEvent.press(within_.getByRole('button', { name }));
 const off = (name, within_ = screen) => within_.getByRole('button', { name }).props.accessibilityState.disabled;
 const type = (label, value, within_ = screen) => fireEvent.changeText(within_.getByLabelText(label), value);
+const go = (label, within_ = screen) => fireEvent(within_.getByLabelText(label), 'submitEditing'); // the keyboard's Go
 
 test('the head, then the contracts not read yet; Refresh, and a read that did not come', async () => {
   const a = await draw(null);
@@ -187,4 +188,32 @@ test('what an action did shows in its own card, the logic’s refusal as it says
   expect(card('admin-games').getByTestId('admin-result')).toHaveTextContent('"btc" is approved: it can earn now.', { exact: true });
   expect(card('admin-games').getByText(/^Approved 0x1212…1212$/)).toBeTruthy();
   expect(all('admin-result')).toHaveLength(1);
+});
+
+test('the keyboard’s Go sends a form as its button does: not while busy, nor with a needed field empty', async () => {
+  const a = await draw();
+  const fee = 'SATORI per registration';
+  await type(fee, '3', card('admin-fee'));
+  await act(async () => { state.adminBusy = 'game'; });
+  await go(fee, card('admin-fee'));
+  expect(a.admin).not.toHaveBeenCalled();
+  await act(async () => { state.adminBusy = ''; });
+  await go(fee, card('admin-fee'));
+  expect(a.admin).toHaveBeenLastCalledWith('admin-fee', 'registrationFee', ['3']);
+  a.admin.mockClear();
+  await press('Register an official adapter');
+  await type('Its contract address', NEW, card('admin-adapter'));
+  await go('Its contract address', card('admin-adapter'));
+  expect(a.admin).not.toHaveBeenCalled();
+  await type('Its name', 'Ranges', card('admin-adapter'));
+  await go('Its name', card('admin-adapter'));
+  expect(a.admin).toHaveBeenLastCalledWith('admin-adapter', 'registerAdapter', ['stream', NEW, 'Ranges']);
+  a.admin.mockClear();
+  await press('Hand the admin to another address');
+  await type('New admin', NEW, card('admin-transfer'));
+  await go('New admin', card('admin-transfer'));
+  expect(a.admin).not.toHaveBeenCalled();
+  await type('The same address again', NEW, card('admin-transfer'));
+  await go('The same address again', card('admin-transfer'));
+  expect(a.admin).toHaveBeenLastCalledWith('admin-transfer', 'transfer', [NEW], NEW);
 });
