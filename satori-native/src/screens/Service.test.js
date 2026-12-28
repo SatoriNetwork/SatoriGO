@@ -137,6 +137,18 @@ describe('Service Streams', () => {
     expect(line.getByTestId('chevron-down', { includeHiddenElements: true })).toBeTruthy();
   });
 
+  // "Stream" is wider than the least its column shrinks to: on a narrow phone it runs into the gap, uncut.
+  test('the first column’s name has room past its column, which the rows’ names still line up with', async () => {
+    state.streams = [row];
+    await draw();
+    await open();
+    const head = look(screen.getByText('Stream'));
+    const named = look(within(screen.getByTestId('stream')).getByRole('button', { name: 'BTC price' }));
+    expect(head.minWidth + head.marginRight).toBe(named.minWidth);
+    expect(head.marginRight).toBeLessThan(0);
+    expect(screen.getByText('Stream').props.numberOfLines).toBe(1);
+  });
+
   test('an open stream is boxed, with a line over each prediction', async () => {
     state.streams = [row];
     state.streamOpen = 'u1';

@@ -49,10 +49,11 @@ const CHEVRON = 20;
 
 /** The columns' names, said once above the rows. */
 function Columns() {
-  const name = (words, style) => <T label style={[{ fontSize: 11.2 }, style]}>{words}</T>;
+  const name = (words, style, rest) => <T label style={[{ fontSize: 11.2 }, style]} {...rest}>{words}</T>;
   return (
     <View style={{ flexDirection: 'row', gap: 8, paddingRight: CHEVRON, paddingBottom: 4, marginTop: 8 }}>
-      {name('Stream', { flex: 1 })}
+      {/* as narrow as the rows' names go, on a narrower phone its word runs into the gap, as the site's */}
+      {name('Stream', { flex: 1, minWidth: TAP + 8, marginRight: -8 }, { numberOfLines: 1 })}
       {name('Latest', { width: NUM.width, textAlign: 'right' })}
       {name('In 24 h', { width: NUM.width, textAlign: 'right' })}
       <View style={{ width: STATUS.width }} />
