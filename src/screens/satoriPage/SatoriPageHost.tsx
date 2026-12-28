@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { nativeSatoriKeys } from '#platform-native';
 import type { NativeSatoriSection } from '../../platform/types';
-import { answerSection, sectionAsk, type SectionAsk } from '../../services/satoriKeys/sectionAsk';
+import { answerSection, sectionAsk, stillAllowed, type SectionAsk } from '../../services/satoriKeys/sectionAsk';
 import { useSatoriAsk } from '../../services/satoriKeys/turnOn';
 import { useLiveStore } from '../../store/liveStore';
 import { hostedFrame, type DappHostSession } from '../dapp/DappApproval';
@@ -81,6 +81,11 @@ export default function SatoriPageHost({ section, session }: { section: NativeSa
       hosted
       satoriTab
       session={session}
+      stillMay={async () => {
+        const may = await stillAllowed(signing, section, nativeSatoriKeys!, () => useLiveStore.getState().wallets);
+        if (!may) done();
+        return may;
+      }}
       settle={async (outcome) => {
         await answerSection(signing, outcome, section, nativeSatoriKeys!);
         done();

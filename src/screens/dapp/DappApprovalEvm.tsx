@@ -74,8 +74,11 @@ export interface DappApprovalEvmProps {
   session?: DappHostSession;
   settle(payload: { result?: unknown; error?: unknown; approveOrigin?: string; walletId?: string }): Promise<void>;
   frame(children: ReactNode): ReactNode;
-  /** Asked by the app's own Satori section: a yes takes no press in its first second. */
+  /** Asked by the app's own Satori section: a yes takes no press in its first second, a signature asks the password
+   *  where a send does, and the words name Satori, not a site. */
   satoriTab?: boolean;
+  /** Asked at the yes, before anything is signed or sent: false, and nothing is. */
+  stillMay?(): Promise<boolean>;
 }
 
 function shortAddress(addr: string): string {
@@ -112,7 +115,7 @@ export function personalSignMessage(params: readonly unknown[]): unknown {
 
 const toWei = (v: unknown): bigint => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? BigInt(v) : 0n);
 
-export function DappApprovalEvm({ pending, hosted, session, settle, frame, satoriTab }: DappApprovalEvmProps) {
+export function DappApprovalEvm({ pending, hosted, session, settle, frame, satoriTab, stillMay }: DappApprovalEvmProps) {
   const [wallet, setWallet] = useState<EvmWalletInfo | null>(null);
   const [choices, setChoices] = useState<EvmWalletInfo[]>([]);
   const [chain, setChain] = useState<EvmChainInfo | null>(null);
@@ -263,6 +266,8 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
   /** The hosting page's unlocked service, when it shows this very account. */
   const shared = hosted && session && session.unlocked && wallet && session.activeWalletId === wallet.id ? session : null;
   const needPassword = !shared && ((wallet?.appProtected ?? false) || !(wallet?.passwordless ?? false));
+  // A signature can hand a token over (a permit): Satori's asks for it what a send asks.
+  const signAsksPassword = !!satoriTab && !!shared?.sendNeedsPassword;
   // The review is a screen of its own: Confirm stands where Review was, under a second tap.
   const yesArmed = useFirstSecond(!!satoriTab, loading ? null : review ? 'review' : 'ask');
 
@@ -308,6 +313,11 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
     setActionError('');
     setWorking(true);
     try {
+      if (signAsksPassword && !(await shared?.verifyPassword(password))) {
+        setActionError('Incorrect password.');
+        return;
+      }
+      if (stillMay && !(await stillMay())) return;
       let signed: { address: string; signature: string } | null;
       if (isPersonal) {
         const raw = personalSignMessage(params);
@@ -400,6 +410,7 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
       const provider = await evmProviderFor(chain.key);
       const evm = await loadEvmModules();
       if (!provider || !evm) throw new Error('This build of Satori GO has no EVM engine.');
+      if (stillMay && !(await stillMay())) return;
       const result = await broadcastEvmPlan({
         provider,
         plan: review.plan,
@@ -605,13 +616,13 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
         {(isPersonal || isTyped) && (
           <>
             <p className="text-dim" style={{ fontSize: 12.5, lineHeight: 1.5, margin: '0 2px 10px', flexShrink: 0 }}>
-              This site asks you to <strong>sign</strong> {isTyped ? 'structured data' : 'a message'}. No transaction is sent
+              {satoriTab ? 'Satori' : 'This site'} asks you to <strong>sign</strong> {isTyped ? 'structured data' : 'a message'}. No transaction is sent
               by signing{isTyped ? ', but a signature like this can authorise a contract to act for you' : ''}.
             </p>
             {looksLikePermit && (
               <div className="banner warning" style={{ marginBottom: 10, display: 'flex', gap: 8, flexShrink: 0 }} data-testid="dapp-permit-warning">
                 <TriangleAlert size={15} style={{ flexShrink: 0 }} />
-                <span>This looks like a <strong>token permit</strong>: it can let another address spend your tokens. Only sign on sites you trust.</span>
+                <span>This looks like a <strong>token permit</strong>: it can let another address spend your tokens.{!satoriTab && ' Only sign on sites you trust.'}</span>
               </div>
             )}
             {accountCard('Signing account')}
@@ -644,7 +655,7 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
             >
               {isTyped ? (typed ? JSON.stringify(typed.message, null, 2) : '') : signText || <span className="text-dim">(empty message)</span>}
             </div>
-            {needPassword && passwordBox}
+            {(needPassword || signAsksPassword) && passwordBox}
             {errorBox}
             <div style={{ display: 'flex', gap: 10, marginTop: 12, flexShrink: 0 }}>
               <Button block variant="secondary" data-testid="dapp-reject" data-phone-back disabled={working} onClick={reject}>Reject</Button>
@@ -685,7 +696,12 @@ export function DappApprovalEvm({ pending, hosted, session, settle, frame, sator
               <SendHorizonal size={15} style={{ flexShrink: 0 }} />
               <span>
                 A transaction on the <strong>real</strong> {chainName} network. This cannot be undone.
-                {txData.length > 0 && !call && ' It calls a contract; Satori GO cannot tell what the contract does, so only approve on sites you trust.'}
+                {txData.length > 0 &&
+                  !call &&
+                  (satoriTab
+                    ? // The app's own section, shown by the app: no word of doubting it, only what is known.
+                      ` It calls the contract at ${shortAddress(txTo)}. Satori cannot read what this call does.`
+                    : ' It calls a contract; Satori GO cannot tell what the contract does, so only approve on sites you trust.')}
               </span>
             </div>
             <div className="card solid" style={{ marginBottom: 12, flexShrink: 0 }}>
