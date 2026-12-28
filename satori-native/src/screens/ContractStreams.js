@@ -2,10 +2,11 @@
 // open for votes has Vote, its composer in place under its row. A vote is signed by the wallet: where there is none to
 // sign with, the logic refuses and says so in the composer's line.
 import { useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { figure, unitText, valueText, votesText } from '../parts/format.js';
 import { Actions, Button, Field, Fold } from '../parts/kit.js';
 import { useEase } from '../parts/motion.js';
+import { Spin } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
@@ -24,7 +25,6 @@ const wordOf = (v) => {
 
 /** The amount typed (never a default), what a vote does said before the button, then one line: the step, what it did, why not. */
 function Composer({ a, s, id }) {
-  const c = useColors();
   const [amount, setAmount] = useState('');
   const busy = s.baseBusy === 'vote';
   const line = s.voteLine || s.voteDone || s.voteError;
@@ -45,7 +45,7 @@ function Composer({ a, s, id }) {
       </Actions>
       {line ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
-          {s.voteLine ? <ActivityIndicator size="small" color={c.accent} /> : null}
+          {s.voteLine ? <Spin /> : null}
           <T testID="vote-status" small error={!s.voteLine && !s.voteDone && !!s.voteError} accessibilityLiveRegion="polite" style={{ flexShrink: 1 }}>{line}</T>
         </View>
       ) : null}
@@ -74,12 +74,11 @@ function VoteRow({ a, s, stream }) {
 
 export function ContractStreams({ a }) {
   const s = useAppState();
-  const c = useColors();
   const v = s.votes;
   return (
     <Fold kind="card" testID="contract-streams" summary={wordOf(v)} onToggle={(open) => open && a.loadVotes()}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {v.loading ? <ActivityIndicator size="small" color={c.accent} /> : null}
+        {v.loading ? <Spin /> : null}
         <T testID="votes-status" muted small style={{ flexShrink: 1 }}>{headOf(v)}</T>
       </View>
       {v.error ? (

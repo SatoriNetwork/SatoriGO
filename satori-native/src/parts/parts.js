@@ -1,12 +1,29 @@
 // Pieces the screens share: the site's ui/parts.js, as components. Left out: the passphrase prompt and its error (the
 // section has no passphrase of its own), and the word list and backup panel (it shows no key's secret).
-import { View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import { NEED_ALIAS_GAS } from '../neuron/base.js';
 import { Icon } from './draw.js';
 import { Actions, Button } from './kit.js';
 import { useAppState } from './state.js';
 import { T } from './text.js';
 import { toneOf, useColors } from './style.js';
+
+/** A muted line under what it is about. */
+export const Note = ({ children, testID }) => <T testID={testID} muted small style={{ marginTop: 8 }}>{children}</T>;
+
+/** What went wrong, under what it is about. */
+export const Alert = ({ children, testID }) => <T testID={testID} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{children}</T>;
+
+export function Spin({ testID }) {
+  const c = useColors();
+  return <ActivityIndicator testID={testID} size="small" color={c.accent} />;
+}
+
+/** Copy, "Copied" for a moment after; `what` names this copy in state.copied. */
+export function CopyButton({ a, what, value, testID }) {
+  const { copied } = useAppState();
+  return <Button small testID={testID} label={copied === what ? 'Copied' : 'Copy'} onPress={() => a.copy(what, value)} />;
+}
 
 /** What is said, taking the row, with `side` (its button) at the row's right end. */
 export const Beside = ({ side, style, children }) => (
@@ -30,13 +47,12 @@ export function Fact({ label, test, children }) {
 
 /** One of a key's identifiers, with Copy ("Copied" for a moment after). */
 export function IdRow({ kind, value, test, a }) {
-  const { copied } = useAppState();
   return (
     <View style={{ paddingVertical: 4 }}>
       <T label>{kind}</T>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <T testID={test} mono style={{ flex: 1, fontSize: 13.6, lineHeight: 20 }}>{value}</T>
-        <Button small label={copied === test ? 'Copied' : 'Copy'} onPress={() => a.copy(test, value)} />
+        <CopyButton a={a} what={test} value={value} />
       </View>
     </View>
   );

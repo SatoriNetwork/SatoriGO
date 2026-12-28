@@ -3,6 +3,7 @@
 import { Pressable, View } from 'react-native';
 import { shortHash } from '../parts/format.js';
 import { Card } from '../parts/kit.js';
+import { Alert } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
 import { TAP, useColors } from '../parts/style.js';
 import { P, T } from '../parts/text.js';
@@ -37,7 +38,7 @@ export function Accounts({ a }) {
     <Card title="Wallets" testID="wallets">
       <P muted small style={{ marginBottom: 8 }}>Each wallet keeps its own data in this app. One runs at a time.</P>
       {s.wallets.wallets.map((w) => <Row key={w.id} a={a} w={w} />)}
-      {s.walletsError ? <T testID="wallets-error" error small accessibilityRole="alert" style={{ marginTop: 8 }}>{s.walletsError}</T> : null}
+      {s.walletsError ? <Alert testID="wallets-error">{s.walletsError}</Alert> : null}
       <T muted small style={{ marginTop: 10 }}>{`To add a wallet, turn Satori on for another account in the wallet: ${TURN_ON_AT}.`}</T>
     </Card>
   );

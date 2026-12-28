@@ -7,11 +7,11 @@ import { View } from 'react-native';
 import { formatEther, zeroAddress } from 'viem';
 import { fmtNum, shortHash } from '../parts/format.js';
 import { Actions, Button, Card, Fold } from '../parts/kit.js';
-import { Fact, Facts } from '../parts/parts.js';
+import { Fact, Facts, Note } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { Heading, P, T } from '../parts/text.js';
 import { DevFeeTree } from './DevFeeTree.js';
-import { Form, Head, Input, Note, Outcome, Send, Twice, Warning } from './Forms.js';
+import { Form, Head, Input, Outcome, Send, Twice, Warning } from './Forms.js';
 
 const same = (x, y) => !!x && !!y && x.toLowerCase() === y.toLowerCase();
 const nodeAt = (address) => state.devFee.tree?.nodes.find((n) => same(n.address, address));

@@ -1,19 +1,21 @@
 // Every prediction stream on the relays with its verified track record (the site's ui/streams.js recordsCard): folded;
 // groups by source, best first; a tap on a row opens its record in place. The words are parts/record.js's.
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { ChartKey, Chevron, TwoLines } from '../parts/draw.js';
 import { Badge, Button, CardHead, Detail, Fold } from '../parts/kit.js';
 import { firstRows, recordDetail, recordGroups, SHOWN, watchText } from '../parts/record.js';
+import { Spin } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { TAP, useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
+import { markColor } from './ModelMark.js';
 
 /** Against no change, as a pill: better, the same, worse, or not scored yet (dashed). */
 function MarkPill({ mark, children }) {
   const c = useColors();
-  const [back, ink] = { better: [c.okSoft, c.ok], tie: [c.idleSoft, c.idle], worse: [c.warnSoft, c.warn] }[mark] ?? ['transparent', c.muted];
+  const { soft, ink } = markColor(c, mark);
   return (
-    <View testID="record-mark" style={{ backgroundColor: back, borderRadius: 99, borderWidth: 1, borderStyle: mark === 'none' ? 'dashed' : 'solid', borderColor: mark === 'none' ? c.line : back, paddingHorizontal: 8, paddingVertical: 1 }}>
+    <View testID="record-mark" style={{ backgroundColor: soft, borderRadius: 99, borderWidth: 1, borderStyle: mark === 'none' ? 'dashed' : 'solid', borderColor: mark === 'none' ? c.line : soft, paddingHorizontal: 8, paddingVertical: 1 }}>
       <T color={ink} bold num style={{ fontSize: 12.5, lineHeight: 18 }}>{children}</T>
     </View>
   );
@@ -88,13 +90,12 @@ function Group({ a, s, group }) {
 
 export function PredictionStreams({ a }) {
   const s = useAppState();
-  const c = useColors();
   const groups = recordGroups(s.records);
   const shown = s.recordsAll ? groups : firstRows(groups, SHOWN);
   return (
     <Fold kind="card" testID="records" summary={`Prediction Streams · ${s.records.length || 'none yet'}`}>
       <View testID="records-status" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        {s.watchLine ? <ActivityIndicator testID="records-spin" size="small" color={c.accent} /> : null}
+        {s.watchLine ? <Spin testID="records-spin" /> : null}
         <T muted small style={{ flexShrink: 1 }}>{s.watchLine || watchText(s.nostr.watching, s.records)}</T>
       </View>
       {shown.map((group) => <Group key={group.key} a={a} s={s} group={group} />)}

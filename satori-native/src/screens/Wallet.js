@@ -7,7 +7,7 @@ import { OUT_OF_SYNC } from '../neuron/base.js';
 import { Qr } from '../parts/draw.js';
 import { amountText, claimParts, delegationText, figure, gasText, playNote, referralNote, rpcText, shortHash } from '../parts/format.js';
 import { Actions, Button, Card, CardHead, CodeBlock, Fold } from '../parts/kit.js';
-import { Beside, Fact, PreloadNow } from '../parts/parts.js';
+import { Alert, Beside, CopyButton, Fact, Note, PreloadNow } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
@@ -15,10 +15,7 @@ import { Section } from '../shell/frame.js';
 import { Accounts } from './Accounts.js';
 import { TxLink } from './TxLink.js';
 
-const BUSY = { stake: 'Staking…', unstake: 'Unstaking…', claim: 'Claiming…' };
 const daysText = (n) => (!n ? '' : `about ${n >= 1000 ? '1,000+' : n} day${n === 1 ? '' : 's'}`);
-const Alert = ({ testID, children }) => <T testID={testID} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{children}</T>;
-const Note = ({ children, testID }) => <T testID={testID} muted small style={{ marginTop: 8 }}>{children}</T>;
 
 function OldContract({ test }) {
   return (
@@ -136,7 +133,7 @@ function PreloadCard({ a }) {
       <T small style={{ marginTop: 8 }}>{preload ? `Send ${preload} ETH on Base to this address from the wallet.` : 'Send a little Base ETH to this address from the wallet.'}</T>
       <CodeBlock testID="preload-address">{address}</CodeBlock>
       <Actions style={{ marginTop: 8 }}>
-        <Button small testID="preload-copy" label={s.copied === 'preload' ? 'Copied' : 'Copy'} onPress={() => a.copy('preload', address)} />
+        <CopyButton a={a} what="preload" value={address} testID="preload-copy" />
         <Button small testID="preload-qr-toggle" label={shown ? 'Hide QR code' : 'QR code'} onPress={() => a.toggleContractQr(address)} />
       </Actions>
       {shown ? <View style={{ alignSelf: 'center', marginTop: 10 }}><Qr text={address} testID="preload-qr" /></View> : null}
@@ -158,8 +155,8 @@ function StakeCard({ a }) {
     <Card testID="wallet-stake-card">
       <Fact label="Staking" test="base-staking">{notStaked ? 'Not staked: Stake with this app, below' : delegationText(b)}</Fact>
       <Beside style={{ marginTop: 6 }} side={staked
-        ? <Button testID="base-unstake" style={STAKE} disabled={busy} label={s.baseBusy === 'unstake' ? BUSY.unstake : 'Unstake'} onPress={() => a.walletAction('wallet-stake', 'baseUndelegate')} />
-        : <Button kind="primary" testID="base-stake" style={STAKE} disabled={busy} label={s.baseBusy === 'stake' ? BUSY.stake : 'Stake with this app'} onPress={() => a.walletAction('wallet-stake', 'baseDelegate')} />}>
+        ? <Button testID="base-unstake" style={STAKE} disabled={busy} label={s.baseBusy === 'unstake' ? 'Unstaking…' : 'Unstake'} onPress={() => a.walletAction('wallet-stake', 'baseUndelegate')} />
+        : <Button kind="primary" testID="base-stake" style={STAKE} disabled={busy} label={s.baseBusy === 'stake' ? 'Staking…' : 'Stake with this app'} onPress={() => a.walletAction('wallet-stake', 'baseDelegate')} />}>
         <T testID="base-stake-note" muted small>Staking lets this app predict with your wallet&apos;s SATORI every round. The SATORI stays in the wallet and earns.</T>
       </Beside>
       {play ? <PlayNote play={play} /> : null}
@@ -176,7 +173,7 @@ function ClaimCard({ a }) {
     <Card testID="wallet-claim-card">
       <T label>Claimable</T>
       <Beside side={Number(c?.total) > 0
-        ? <Button kind="primary" testID="base-claim" disabled={!!s.baseBusy} label={s.baseBusy === 'claim' ? BUSY.claim : 'Claim'} onPress={() => a.walletAction('wallet-claim', 'baseClaim')} />
+        ? <Button kind="primary" testID="base-claim" disabled={!!s.baseBusy} label={s.baseBusy === 'claim' ? 'Claiming…' : 'Claim'} onPress={() => a.walletAction('wallet-claim', 'baseClaim')} />
         : null}>
         <View testID="base-claimable">
           {claimParts(c).map(([what, x]) => <T key={what} num>{`${amountText(x, 'SATORI')} ${what}`}</T>)}

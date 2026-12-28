@@ -1,12 +1,12 @@
 // What the pages for the wallet's own powers share (Dev Fee, Admin, the special keys, the Safe): the first card with
-// Refresh, their notes and warnings, an action's outcome, a field with its button under it, and an address typed twice.
+// Refresh, their warnings, an action's outcome, a field with its button under it, and an address typed twice.
 import { useState } from 'react';
 import { View } from 'react-native';
 import { Button, Card, Field } from '../parts/kit.js';
+import { Alert, Note } from '../parts/parts.js';
 import { T } from '../parts/text.js';
 import { TxLink } from './TxLink.js';
 
-export const Note = ({ children, testID }) => <T testID={testID} muted small style={{ marginTop: 8 }}>{children}</T>;
 export const Warning = ({ lead, children }) => <T small style={{ marginTop: 8 }}><T small bold>{lead}</T>{` ${children}`}</T>;
 
 /**
@@ -17,7 +17,7 @@ export function Head({ title, test, busy, onRefresh, error, failed = 'The chain 
   return (
     <Card title={title} right={<Button small testID={`${test}-refresh`} label="Refresh" disabled={busy} onPress={onRefresh} />}>
       {children}
-      {error ? <T testID={`${test}-read-error`} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{`${failed}: ${error}`}</T> : null}
+      {error ? <Alert testID={`${test}-read-error`}>{`${failed}: ${error}`}</Alert> : null}
       {reading ? <Note>{reading}</Note> : null}
     </Card>
   );
@@ -34,7 +34,7 @@ export function Outcome({ d, card, test }) {
           {d.txs.map((t) => <TxLink key={t.hash} hash={t.hash} label={t.label} />)}
         </View>
       ) : null}
-      {d.actionError ? <T testID={`${test}-error`} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{d.actionError}</T> : null}
+      {d.actionError ? <Alert testID={`${test}-error`}>{d.actionError}</Alert> : null}
     </View>
   );
 }

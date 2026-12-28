@@ -6,10 +6,10 @@ import { View } from 'react-native';
 import { formatEther, zeroAddress } from 'viem';
 import { fmtNum, shortHash } from '../parts/format.js';
 import { Actions, Badge, Button, Card, Fold, Segmented, Toggle } from '../parts/kit.js';
-import { Fact, Facts } from '../parts/parts.js';
+import { Fact, Facts, Note } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
 import { P, T } from '../parts/text.js';
-import { Form, Head, Input, Note, Outcome, Send, Twice, Warning } from './Forms.js';
+import { Form, Head, Input, Outcome, Send, Twice, Warning } from './Forms.js';
 
 const who = (a) => (!a || a === zeroAddress ? 'None' : shortHash(a));
 const KINDS = [{ value: 'stream', label: 'Stream adapter' }, { value: 'game', label: 'Game adapter' }];

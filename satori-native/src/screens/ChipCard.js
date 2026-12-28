@@ -7,7 +7,7 @@ import { SERVICE_STAKE } from '../central/index.js';
 import { contractChecks, networkChecks, networkSent, predictedToday, relayChecks, relaysOn } from '../parts/contractflow.js';
 import { Icon, Qr } from '../parts/draw.js';
 import { Actions, Button, Card, Checks, CodeBlock, Segmented } from '../parts/kit.js';
-import { ServicePause } from '../parts/parts.js';
+import { CopyButton, ServicePause } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
@@ -51,7 +51,7 @@ function FundRow({ a, check }) {
       <T small>{`Send a little Base ETH (on Base, not Ethereum) to ${check.who === 'alias' ? "this app's address" : 'your wallet'}:`}</T>
       <CodeBlock testID="contract-fund-address">{check.address}</CodeBlock>
       <Actions style={{ marginTop: 4 }}>
-        <Button small label={s.copied === 'contract-fund' ? 'Copied' : 'Copy'} onPress={() => a.copy('contract-fund', check.address)} />
+        <CopyButton a={a} what="contract-fund" value={check.address} />
         <Button small testID="contract-qr-toggle" label={shown ? 'Hide QR code' : 'QR code'} onPress={() => a.toggleContractQr(check.address)} />
       </Actions>
       {shown ? <Qr text={check.address} testID="contract-qr" /> : null}

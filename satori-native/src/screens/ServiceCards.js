@@ -2,13 +2,12 @@
 // pool, the pool that lists this app as its worker, and the Service's address. What a form sends is the site's inputs by
 // name; a field is emptied only once its action has left no error. The keyboard's Go sends a form as its button does.
 import { useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { offered } from '../neuron/pool.js';
 import { shortHash } from '../util.js';
 import { Actions, Badge, Button, Card, Field } from '../parts/kit.js';
-import { Beside, ServicePause } from '../parts/parts.js';
+import { Alert, Beside, CopyButton, ServicePause, Spin } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
-import { useColors } from '../parts/style.js';
 import { P, T } from '../parts/text.js';
 
 export function ServicePredictionsCard({ a }) {
@@ -23,11 +22,6 @@ export function ServicePredictionsCard({ a }) {
   );
 }
 
-const Spin = ({ testID }) => {
-  const c = useColors();
-  return <ActivityIndicator testID={testID} size="small" color={c.accent} />;
-};
-
 /** "Now" and what it is, in a row that wraps, its button at the row's right end. */
 const Now = ({ label, side, testID, children }) => (
   <View style={{ marginTop: 10 }}>
@@ -37,8 +31,6 @@ const Now = ({ label, side, testID, children }) => (
     </Beside>
   </View>
 );
-
-const Alert = ({ testID, children }) => <T testID={testID} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{children}</T>;
 
 function rewardWhen(r) {
   if (r.address) return '';
@@ -60,7 +52,7 @@ export function RewardCard({ a }) {
   return (
     <Card title="Reward address" testID="service-reward">
       <P muted small>Where the Satori Service sends this app&apos;s rewards. Not set, they go to your wallet.</P>
-      <Now label="Now" testID="reward-value" side={r.address ? <Button small testID="reward-copy" label={s.copied === 'reward-address' ? 'Copied' : 'Copy'} onPress={() => a.copy('reward-address', r.address)} /> : null}>
+      <Now label="Now" testID="reward-value" side={r.address ? <CopyButton a={a} what="reward-address" value={r.address} testID="reward-copy" /> : null}>
         {r.address ? <T testID="reward-address" mono>{shortHash(r.address)}</T> : null}
         {r.whose ? <Badge testID="reward-whose" style={{ alignSelf: 'center' }}>{WHOSE[r.whose] ?? ''}</Badge> : null}
         {r.address ? null : <T testID="reward-none" style={{ flexShrink: 1 }}>{rewardWhen(r)}</T>}

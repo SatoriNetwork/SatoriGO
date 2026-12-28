@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { Linking, View } from 'react-native';
 import { BLOCKED_NOTE, relayText } from '../parts/format.js';
 import { Actions, Badge, Button, Card, Field, Fold, Toggle } from '../parts/kit.js';
-import { IdRow } from '../parts/parts.js';
+import { Alert, IdRow, Note } from '../parts/parts.js';
 import { runsText } from '../parts/settings.js';
 import { state, useAppState } from '../parts/state.js';
 import { SIZE } from '../parts/style.js';
@@ -20,9 +20,6 @@ const LEAVING = [
   ['Off this device.', "This app's Satori data goes when you uninstall the app or clear its storage, and the phone's wallet goes with it. First save the wallet's recovery phrase or private key, in the wallet's Settings. It brings back the alias and Nostr keys too. Without it, what a wallet holds is gone."],
   ['What stays.', 'Staking never moved your SATORI out of your wallet. What is on Base or on Nostr relays is public, and this app cannot take it back. The Satori Service keeps your addresses, your Nostr public key, your predictions and rewards, and server logs with your IP address. Nothing in Satori erases them on request.'],
 ];
-
-const Note = ({ children, testID }) => <T testID={testID} muted small style={{ marginTop: 8 }}>{children}</T>;
-const Alert = ({ testID, children }) => <T testID={testID} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{children}</T>;
 
 function Device({ a }) {
   const s = useAppState();

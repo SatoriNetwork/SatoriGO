@@ -7,10 +7,10 @@ import { View } from 'react-native';
 import { SAFE_KEYS } from '../neuron/safe.js';
 import { shortHash } from '../parts/format.js';
 import { Actions, Button, Card, Fold, Segmented } from '../parts/kit.js';
-import { Fact, Facts } from '../parts/parts.js';
+import { Fact, Facts, Note } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
 import { P, T } from '../parts/text.js';
-import { Form, Head, Input, Note, Outcome, Send } from './Forms.js';
+import { Form, Head, Input, Outcome, Send } from './Forms.js';
 
 function Waiting({ a }) {
   const s = useAppState();

@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { boughtText, buyerText, graceText, saleText, shortKey } from '../parts/format.js';
 import { Badge, Button, Card, Field, Fold } from '../parts/kit.js';
 import { DEFAULT_PRICE } from '../parts/market.js';
+import { Alert, Note } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
 import { P, T } from '../parts/text.js';
@@ -45,7 +46,7 @@ function ChannelDetails({ a, channel, grace, payout }) {
         <Input label={`Grace period ${graceText(grace)}`} accessibilityLabel="Grace period, in days" keyboardType="decimal-pad" value={days} onChangeText={setDays} onSubmitEditing={() => { if (!busy && days) setGrace(); }} />
         <Button small disabled={busy} needs={[days]} label={s.marketBusy === `grace:${channel}` ? '…' : 'Set days'} onPress={setGrace} />
       </Line>
-      <T muted small style={{ marginTop: 8 }}>How long a stopped buyer waits before taking back what is left. Longer by the buyer, or shorter by the seller, applies at once; otherwise the other side is asked.</T>
+      <Note>How long a stopped buyer waits before taking back what is left. Longer by the buyer, or shorter by the seller, applies at once; otherwise the other side is asked.</Note>
     </Fold>
   );
 }
@@ -154,7 +155,7 @@ export default function Market({ a }) {
           <Total n={m.selling.length} what="selling" />
           {m.bought.length ? <Total n={m.bought.filter((b) => b.status === 'open').length} what="buying" /> : null}
         </View>
-        {error ? <T testID="market-error" error small accessibilityRole="alert" style={{ marginTop: 8 }}>{error}</T> : null}
+        {error ? <Alert testID="market-error">{error}</Alert> : null}
       </Card>
       <Card title="Selling" testID="market-sales">
         {predicted.length ? null : <P muted small>Predict a stream on the Streams tab, then sell its predictions here.</P>}
