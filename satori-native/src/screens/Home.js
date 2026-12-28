@@ -275,11 +275,13 @@ function Chip({ a, s, id, name, live, reduced }) {
         <View testID={`chip-mark-${id}`} style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: look.tone, alignItems: 'center', justifyContent: 'center' }}>
           {look.icon ? <Icon name={look.icon} size={11} color={look.on} /> : null}
         </View>
-        <T bold numberOfLines={1} style={{ flexShrink: 1, fontSize: 13.6 }}>{name}</T>
+        {/* never cut to the column: on a narrow phone it runs into the chip's side room, as the site's */}
+        <T bold numberOfLines={1} style={{ fontSize: 13.6 }}>{name}</T>
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
         <T testID={`chip-text-${id}`} muted num style={{ flexShrink: 1, fontSize: 12.2, lineHeight: 17 }}>{channel.text}</T>
-        <Chevron open={open} />
+        {/* the words keep 14 for the arrow, as the site's */}
+        <View testID={`chip-arrow-${id}`} style={{ marginLeft: -1, marginRight: -5 }}><Chevron open={open} /></View>
       </View>
     </Pressable>
   );

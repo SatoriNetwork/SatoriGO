@@ -253,6 +253,18 @@ describe('the three connections', () => {
     expect(screen.getByTestId('contract-arrow')).toBeTruthy(); // its card, under the chips
   });
 
+  // On a narrow phone a column is narrower than its name: the site's runs on into the chip's side room, uncut, and its
+  // words under it keep 14 for the arrow (style.css, .chan).
+  test('a chip’s name is never cut to fit its column, and its words leave the arrow the room the site’s do', async () => {
+    await draw();
+    for (const name of ['Service', 'Contract', 'Network']) expect(StyleSheet.flatten(screen.getByText(name).props.style).flexShrink ?? 0).toBe(0);
+    for (const id of ['network', 'contract', 'relays']) {
+      const room = StyleSheet.flatten(screen.getByTestId(`chip-arrow-${id}`, { includeHiddenElements: true }).props.style);
+      const arrow = StyleSheet.flatten(screen.getAllByTestId('chevron-down', { includeHiddenElements: true })[0].props.style);
+      expect(arrow.width + 2 * arrow.marginHorizontal + room.marginLeft + room.marginRight).toBe(14);
+    }
+  });
+
   test('a chip’s card eases open and shut, and not with less motion asked for', async () => {
     const eases = jest.spyOn(LayoutAnimation, 'configureNext');
     const { unmount } = await render(<Home a={actions()} />);
