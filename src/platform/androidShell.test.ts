@@ -320,6 +320,13 @@ describe('The native Satori section on Android', () => {
     expect(source('SatoriNativeView')).toMatch(/fun configured\(\) = host\.onConfigurationChanged\(activity\)/);
   });
 
+  // A job comes due with the app in front too. React Native throws there for a task not said to be allowed, and the
+  // whole app closes, the wallet with it.
+  it('lets each job’s task run while the app is in front', () => {
+    expect(source('SatoriDailyEngine')).toMatch(/HeadlessJsTaskConfig\("SatoriDaily", [^\n]*, true\)\)/);
+    expect(source('SatoriNativeJob')).toMatch(/HeadlessJsTaskConfig\("SatoriProof", [^\n]*, true\)\)/);
+  });
+
   // Its context is there before the rest of it: a task started in between is noted and never run.
   it('starts the day’s task only on a React Native that is all there', () => {
     expect(source('SatoriDailyEngine')).toMatch(

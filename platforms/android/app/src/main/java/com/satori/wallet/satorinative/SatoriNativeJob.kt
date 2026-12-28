@@ -51,7 +51,8 @@ class SatoriNativeJob : JobService() {
                 jobFinished(params, false)
             }
         })
-        mine = tasks.startTask(HeadlessJsTaskConfig("SatoriProof", Arguments.createMap(), TIMEOUT_MS))
+        // Allowed in front: the job may come due with the app open, and React Native throws there otherwise.
+        mine = tasks.startTask(HeadlessJsTaskConfig("SatoriProof", Arguments.createMap(), TIMEOUT_MS, true))
     }
 
     override fun onStopJob(params: JobParameters) = false
