@@ -70,7 +70,7 @@ function submitData(s) {
     error: g.sendError,
     sending: g.sending,
     sends: sends(s.base),
-    why: s.base.signer === false ? NO_SIGNER : '',
+    why: cannotStake(s.base) ? NO_SIGNER : '',
   };
 }
 

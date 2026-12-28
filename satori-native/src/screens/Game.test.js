@@ -353,6 +353,9 @@ describe('submit', () => {
     await set({ base: of(undefined, 'none') });
     none('game-send');
     none('game-cannot');
+    await set({ base: of(false, null) }); // the stake not read is not "not staked": it may be with the app
+    none('game-send');
+    none('game-cannot');
     await set({ base: of(true, 'none') });
     expect(get('game-send')).toBeTruthy();
     await set({ base: of(false, 'alias') });
