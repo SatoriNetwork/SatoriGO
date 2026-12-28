@@ -77,11 +77,16 @@ test('with no signer and not staked with the app, nothing says it predicts or se
     expect(screen.getByText(why)).toBeTruthy();
     expect(said().join(' ')).not.toMatch(/choose By hand|you play in the Game tab|yourself/);
     expect(screen.getByText("The Satori contract's games are in the Game tab.")).toBeTruthy();
+    expect(screen.queryByText(/Each day the app sends its predictions/)).toBeNull(); // the Daily batch card's too
+    expect(byId('base-check')).toHaveTextContent(/^Not staked · /); // its facts stay
   }
   await press('Open the Game');
   expect(a.go).toHaveBeenCalledWith('game');
   await set({ base: base({ signer: false }) }); // staked with the app: it predicts, signer or not
   expect(screen.getByText('Automatic: the app sends its predictions each day. To play the Game tab yourself, choose By hand.')).toBeTruthy();
+  expect(screen.getByText(/^Each day the app sends its predictions/)).toBeTruthy();
+  await set({ base: base({ signer: false, wallet: { staked: null } }) }); // unread is not "not staked"
+  expect(screen.getByText(/^Each day the app sends its predictions/)).toBeTruthy();
   await set({ base: base({ signer: undefined }) });
 });
 

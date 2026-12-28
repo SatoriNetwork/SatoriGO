@@ -45,7 +45,7 @@ function BatchCard() {
     : b.wallet.staked === 'none' ? `${cannotStake(b) ? 'Not staked' : 'Waits until you stake'} · ${checkText(null, b.nextCheck)}` : checkText(b.lastCheck, b.nextCheck);
   return (
     <Card title="Daily batch" testID="contract-batch-card">
-      <P muted small>Each day the app sends its predictions to the Satori contract in one batch, from its alias, which pays the gas.</P>
+      {cannotStake(b) ? null : <P muted small>Each day the app sends its predictions to the Satori contract in one batch, from its alias, which pays the gas.</P>}
       <Facts>
         <Fact label="Daily batch gas" test="base-alias">
           <T testID="base-alias-words" error={low}>{`${gasText(b.alias)}${low ? ": low, send it a little Base ETH for the Satori contract's daily batch" : ''}`}</T>
