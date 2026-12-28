@@ -977,6 +977,7 @@ function PayForm({ banner, typed, go }: { banner: ReactNode; typed?: Typed; go(v
         value={to}
         onChange={(e) => fillRecipient(e.target.value)}
         testId="live-safe-to"
+        wrap
         error={toError || undefined}
         onScan={fillRecipient}
         onError={setToError}

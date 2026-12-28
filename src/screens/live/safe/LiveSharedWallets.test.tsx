@@ -581,6 +581,16 @@ describe('the list while it looks, its names, and what can be tapped', () => {
 });
 
 describe('adding one by its address', () => {
+  it('shows its address whole in the box, wrapped in two rows', async () => {
+    await open();
+    tap('live-safes-add');
+    const box = byId('live-safes-address') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box.rows).toBe(2);
+    expect(box).toHaveClass('mono');
+    expect(box).toHaveStyle({ wordBreak: 'break-all' });
+  });
+
   it.each([
     ['what is not an address', '0x12', /not an address/],
     ['an address with a typo in its capitals', SAFE.replace('e', 'E'), /typo: its capital letters do not add up/],

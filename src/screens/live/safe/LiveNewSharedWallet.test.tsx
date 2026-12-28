@@ -138,6 +138,15 @@ function confirm(password = 'right') {
 }
 
 describe('who owns it and how many must sign', () => {
+  it("shows another owner's address whole in its box, wrapped in two rows", () => {
+    open();
+    const box = byId('live-newsafe-owner-address') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box.rows).toBe(2);
+    expect(box).toHaveClass('mono');
+    expect(box).toHaveStyle({ wordBreak: 'break-all' });
+  });
+
   it('starts with the open account as its one owner', () => {
     open();
     expect(all('live-newsafe-owner')).toHaveLength(1);

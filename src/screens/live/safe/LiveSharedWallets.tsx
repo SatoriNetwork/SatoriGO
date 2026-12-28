@@ -466,6 +466,7 @@ function Add({ onBack, onOpen }: { onBack(): void; onOpen(address: string): void
         value={text}
         onChange={(e) => typed(e.target.value)}
         testId="live-safes-address"
+        wrap
         autoComplete="off"
         error={error || undefined}
         onScan={(scanned) => {

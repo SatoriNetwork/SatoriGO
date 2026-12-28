@@ -192,6 +192,7 @@ export function LiveNewSharedWallet({ onBack, onMade }: Props) {
           setTypedError('');
         }}
         testId="live-newsafe-owner-address"
+        wrap
         autoComplete="off"
         error={typedError || undefined}
         onScan={(scanned) => {

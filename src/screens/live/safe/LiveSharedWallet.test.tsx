@@ -690,6 +690,15 @@ describe('paying out of it', () => {
     tap('live-safe-new');
   }
 
+  it("shows the recipient's address whole in its box, wrapped in two rows", async () => {
+    await form();
+    const box = byId('live-safe-to') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box.rows).toBe(2);
+    expect(box).toHaveClass('mono');
+    expect(box).toHaveStyle({ wordBreak: 'break-all' });
+  });
+
   it('refuses the zero address and the shared wallet itself', async () => {
     await form();
     type('live-safe-amount', '0.1');
