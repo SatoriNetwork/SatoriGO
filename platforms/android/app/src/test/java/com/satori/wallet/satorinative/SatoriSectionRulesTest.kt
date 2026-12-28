@@ -6,11 +6,14 @@ import com.satori.wallet.satorinative.SatoriSectionRules.Back
 import com.satori.wallet.satorinative.SatoriSectionRules.Cover
 import com.satori.wallet.satorinative.SatoriSectionRules.Event
 import com.satori.wallet.satorinative.SatoriSectionRules.Load
+import com.satori.wallet.satorinative.SatoriSectionRules.One
 import com.satori.wallet.satorinative.SatoriSectionRules.Sight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class SatoriSectionRulesTest {
     private val up = Sight(tab = true, load = Load.SHOWN)
@@ -214,5 +217,41 @@ class SatoriSectionRulesTest {
         assertTrue(told)
         cover.ask(false, seen = false) {}
         assertFalse(cover.on)
+    }
+
+    @Test
+    fun `one request waits for the wallet at a time, and is answered once by its own number`() {
+        val one = One<String>()
+        assertEquals(1, one.hold("first"))
+        assertNull(one.hold("second"))
+        assertNull(one.take(2))
+        assertEquals("first", one.take(1))
+        assertNull(one.take(1))
+        assertEquals(2, one.hold("third"))
+    }
+
+    @Test
+    fun `a request let go is not answered after, and its number is not used again`() {
+        val one = One<String>()
+        assertNull(one.drop())
+        one.hold("first")
+        assertEquals(1 to "first", one.drop())
+        assertNull(one.drop())
+        assertNull(one.take(1))
+        assertEquals(2, one.hold("second"))
+        assertNull(one.take(1))
+        assertEquals("second", one.take(2))
+    }
+
+    // The view and the plugin are Android's, which these tests cannot make: what they call is read from their source.
+    @Test
+    fun `what ends the section, its view or the wallet's page lets the waiting request go`() {
+        fun body(file: String, head: String) =
+            File("src/main/java/com/satori/wallet/satorinative/$file").readText().substringAfter(head, "").substringBefore("\n    }")
+        for (head in listOf("fun reload() {", "fun destroy() {")) {
+            assertTrue(head, "drop()" in body("SatoriNativeView.kt", head))
+        }
+        // Capacitor calls it as the wallet's page is loaded anew, when whoever would have answered is gone.
+        assertTrue("removeAllListeners", "drop()" in body("SatoriSectionPlugin.kt", "override fun removeAllListeners() {"))
     }
 }

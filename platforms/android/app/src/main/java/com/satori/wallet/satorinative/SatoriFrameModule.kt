@@ -21,6 +21,18 @@ class SatoriFrameModule(context: ReactApplicationContext) : ReactContextBaseJava
     @ReactMethod
     fun wallet() = onScreen { it.walletAsked() }
 
+    /**
+     * The wallet is asked to sign (src/shell/walletProvider.js): answered once the person has on its own Sign screen,
+     * or refused. With no view there is nothing to show it over: the day's run asks nothing.
+     */
+    @ReactMethod
+    fun ask(account: String, method: String, params: String, promise: Promise) {
+        UiThreadUtil.runOnUiThread {
+            val view = SatoriNativeView.up
+            if (view == null) promise.reject("4900", "Open Satori to sign.") else view.ask(account, method, params, promise)
+        }
+    }
+
     @ReactMethod
     fun touched() = onScreen { it.touched() }
 

@@ -64,6 +64,19 @@ class SatoriSectionPlugin : Plugin(), SatoriNativeView.Events {
         view?.reload()
     }
 
+    /** `{id, result}`, or `{id, code, message}` for a no: the wallet's answer to the event `request`. */
+    @PluginMethod
+    fun answer(call: PluginCall) = onScreen(call) {
+        val id = call.getInt("id") ?: return@onScreen
+        SatoriNativeView.answer(id, call.getString("result"), call.getInt("code") ?: -32603, call.getString("message").orEmpty())
+    }
+
+    // Capacitor's, as the wallet's page is loaded anew: the one that would have answered is gone.
+    override fun removeAllListeners() {
+        super.removeAllListeners()
+        view?.drop()
+    }
+
     override fun handleOnPause() {
         view?.front(false)
         DailyPhone.native(context).front(false)
@@ -94,6 +107,12 @@ class SatoriSectionPlugin : Plugin(), SatoriNativeView.Events {
 
     // Not kept: a press is for the tab it was made on.
     override fun walletAsked() = notifyListeners("wallet", JSObject())
+
+    override fun asks(id: Int, account: String, method: String, params: String) = notifyListeners(
+        "request", JSObject().put("id", id).put("account", account).put("method", method).put("params", params),
+    )
+
+    override fun dropped(id: Int) = notifyListeners("requestDropped", JSObject().put("id", id))
 
     // The app's own idle lock counts a touch of its page; this one is such a touch.
     override fun touched() {

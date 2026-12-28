@@ -109,6 +109,28 @@ object SatoriSectionRules {
     }
 
     /**
+     * The one request of the section's that waits for the wallet's answer (src/shell/walletProvider.js asks it): one at
+     * a time, each under a number never used again, so that an answer to one let go goes nowhere.
+     */
+    class One<T : Any> {
+        private var number = 0
+        private var held: T? = null
+
+        /** [asker] held: its number, or null where one waits already. */
+        fun hold(asker: T): Int? {
+            if (held != null) return null
+            held = asker
+            return ++number
+        }
+
+        /** The asker under [number], once; null for any other number. */
+        fun take(number: Int): T? = if (number == this.number) held.also { held = null } else null
+
+        /** Whoever waits, let go: its number and itself. */
+        fun drop(): Pair<Int, T>? = held?.let { number to it }.also { held = null }
+    }
+
+    /**
      * What is asked over the tab, as the app's page last asked of `cover`. That page asks only as this
      * changes, so it is kept here, apart from any view, and a view made anew starts so.
      */

@@ -155,7 +155,7 @@ It carries native libraries for `arm64-v8a` (phones) and `x86_64` (emulators), t
 - `babel.config.js` writes the version the section shows, `android-<package version>+<commit>`
 - `platforms/android/app/react.gradle` and `react.settings.gradle` put React Native into the Gradle build
 - `satorinative/SatoriReact.kt` starts React Native, once a process, when the tab is first shown or the day's task is due; a Kotlin module of our own is one line there. A crash of the section's takes its view down and leaves the app running
-- on the tab, `satorinative/SatoriNativeView.kt` shows the section over the whole window, its own bar alone; `satorinative/SatoriFrameModule.kt` is what it asks of the app (copy, back to the wallet, a touch of the keyboard's, start again)
+- on the tab, `satorinative/SatoriNativeView.kt` shows the section over the whole window, its own bar alone; `satorinative/SatoriFrameModule.kt` is what it asks of the app (copy, back to the wallet, a touch of the keyboard's, start again, a signature of the wallet's: `ask`, which `src/shell/walletProvider.js` makes an EIP-1193 provider; one waits at a time, `SatoriSectionPlugin`'s event `request` hands it to the wallet's page and its `answer` brings the answer back. The wallet's page does not listen yet and nothing asks)
 - the day's run: `daily/Daily.kt` starts the task `SatoriDaily` (`daily/DailyNative.kt`, `satorinative/SatoriDaily*.kt`; `src/dailytask.js` says what passes)
 - `patches/` mends React Native's Gradle plugin, which does not compile on this Gradle as published
 
