@@ -75,8 +75,9 @@ describe('LiveNav', () => {
 
     const strip = screen.getByTestId('live-history-warning');
     expect(strip.textContent).toMatch(/too much history/i);
-    // The server's own words stay available without cluttering the strip.
-    expect(strip.getAttribute('title')).toBe('history too large (code 1)');
+    // A screen reader hears what the strip shows: the server's own words are nowhere in it,
+    // an attribute it would read out (title, aria-label) included.
+    expect(strip.outerHTML).not.toContain('history too large (code 1)');
     // The tab bar is still rendered beside it (the strip is added, not swapped).
     expect(screen.getByTestId('live-tab-activity')).toBeTruthy();
   });

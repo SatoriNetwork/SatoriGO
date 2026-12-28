@@ -2049,7 +2049,7 @@ export interface HistoryIssue {
   address: string;
   /** Short, non-technical line for the UI. */
   message: string;
-  /** The server's own words, for the tooltip / diagnostics. */
+  /** The server's own words, for diagnostics. */
   serverMessage: string;
 }
 

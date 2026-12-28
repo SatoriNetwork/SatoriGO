@@ -86,7 +86,7 @@ const STAKING_ENRICH_BATCH = 10;
 export interface EvmHistoryIssue {
   /** Short line for the UI (rendered where a refused UTXO history is). */
   message: string;
-  /** The indexer's own words, or why there is none, for the tooltip. */
+  /** The indexer's own words, or why there is none, for diagnostics. */
   detail: string;
 }
 

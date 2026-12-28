@@ -67,7 +67,6 @@ export function LiveNav({ onSettings }: { onSettings?(): void }) {
         <div
           data-testid="live-history-warning"
           role="status"
-          title={historyIssue.serverMessage}
           style={{
             display: 'flex',
             alignItems: 'flex-start',
