@@ -17,12 +17,14 @@ export function adbBytes(args, { mayFail = false, command = [adbName, ...adbArgs
 export const adb = (...args) => String(adbBytes(args));
 /** A line for the phone's shell. Its exit code is not read: what it prints is. */
 export const sh = (line) => String(adbBytes(['shell', line], { mayFail: true })).replace(/\r/g, '');
+/** The same as root, by the `su` an emulator's image has: adb is not restarted. `line` holds no single quote. */
+export const root = (line) => sh(`su 0 sh -c '${line}'`);
 
 const ENTITIES = { '&apos;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&#10;': ' ', '&amp;': '&' };
 const plain = (text = '') => text.replace(/&(apos|quot|lt|gt|amp|#10);/g, (e) => ENTITIES[e]);
 
 /**
- * uiautomator's XML as a list of nodes: { text, id, cls, x, y, h, top, bottom, web, under }. `web`: inside a WebView
+ * uiautomator's XML as a list of nodes: { text, app (its package), id, cls, x, y, h, top, bottom, web, under }. `web`: inside a WebView
  * (the wallet, which stays drawn behind the section); `under`: the ids of the nodes it is inside.
  */
 export function parseDump(xml) {
@@ -38,6 +40,7 @@ export function parseDump(xml) {
     const parent = stack.at(-1);
     const node = {
       text: plain(at.text || at['content-desc']),
+      app: at.package,
       id: (at['resource-id'] ?? '').split('/').at(-1),
       cls: at.class ?? '',
       x: (x1 + x2) >> 1, y: (y1 + y2) >> 1, h: y2 - y1, top: y1, bottom: y2,
@@ -50,10 +53,13 @@ export function parseDump(xml) {
   return nodes;
 }
 
-/** The screen's nodes. A screen that never rests (a turning ring) is asked for again. */
+/**
+ * The screen's nodes. A screen that never rests (a turning ring) is asked for again. The wake before each look also keeps
+ * the screen from sleeping through a long wait, with no setting of the phone changed.
+ */
 export async function screen() {
   for (let i = 0; i < 6; i++) {
-    const xml = sh('uiautomator dump /sdcard/main-paths.xml >/dev/null 2>&1; cat /sdcard/main-paths.xml 2>/dev/null; rm -f /sdcard/main-paths.xml');
+    const xml = sh('input keyevent 224; uiautomator dump /sdcard/main-paths.xml >/dev/null 2>&1; cat /sdcard/main-paths.xml 2>/dev/null; rm -f /sdcard/main-paths.xml');
     if (xml.includes('<node')) return parseDump(xml);
     await sleep(1);
   }

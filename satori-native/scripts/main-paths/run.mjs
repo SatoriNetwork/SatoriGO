@@ -4,10 +4,12 @@
 //
 // ADB= and INSTALL= say how adb and the install are run where `adb` and `adb install -r` are not it. It removes the app
 // of that package first. One line a row, PASS or FAIL with what it read, and a picture each; exit 1 when a row failed.
+// It changes no setting of the phone, unless MAIN_PATHS_DUE=1 asks for the last row.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { adb, adbBytes, key, picture, screen, scroll, sh, sleep, tap } from './phone.mjs';
+import { adbBytes, key, picture, root, screen, scroll, sh, sleep, tap } from './phone.mjs';
 import { needles, walletOf } from './secrets.mjs';
+import { UNREAD } from '../../src/keys/said.js';
 
 const [apk, PKG, folder = 'main-paths-out'] = process.argv.slice(2);
 const words = (process.env.MAIN_PATHS_WORDS ?? (process.env.MAIN_PATHS_WORDS_FILE
@@ -21,6 +23,8 @@ mkdirSync(OUT, { recursive: true });
 const JOB = 7303; // daily/DailyPhone.kt's
 // The day's run that predicts needs a run day that began after the last prediction: the first is made in one time zone
 // and the run asked for in another, 23 h 45 min ahead of it, so the run day began 15 minutes after the first one did.
+// That changes the whole phone's time zone, so it is done only where asked, on a phone that is this script's own.
+const DUE = process.env.MAIN_PATHS_DUE === '1';
 const [ZONE_FIRST, ZONE_DUE] = ['Pacific/Honolulu', 'Pacific/Chatham'];
 const BAD = /unreachable|couldn't reach|can't reach|not registered|disconnected|no relay connected/i;
 const FAILED_IDS = ['try-again', 'failed-why'];
@@ -56,9 +60,9 @@ async function row(name, title, body, { needed = false } = {}) {
     if (needed) blocked = `row ${title.split(' ')[0]}`;
   }
   try {
-    const ns = await screen();
-    // with the recovery phrase on the screen, no picture
-    if (!keep(name, ns, { shot: !ns.some((n) => n.cls.includes('EditText') && n.text.split(' ').length > 6) })) line += ' (no picture: the screen refuses it)';
+    const ns = await look();
+    // with the recovery phrase on the screen, no picture; nor of another app
+    if (!keep(name, ns, { shot: ns.length > 0 && !ns.some((n) => n.cls.includes('EditText') && n.text.split(' ').length > 6) })) line += ' (no picture: the screen refuses it)';
   } catch (err) {
     line += ` (no picture: ${err.message})`;
   }
@@ -67,6 +71,15 @@ async function row(name, title, body, { needed = false } = {}) {
 }
 
 // ── reading the screen ──
+/**
+ * The nodes of the app and of the phone's own dialogs, and no other app's: nothing of another one is read, tapped or
+ * swiped, even where the app under test dies and leaves one in front.
+ */
+const look = async () => (await screen()).filter((n) => n.app === PKG || n.app === 'android' || /permissioncontroller/.test(n.app));
+async function swipe(way, times) {
+  if (!(await look()).some((n) => n.app === PKG)) throw new Error('the app is not in front');
+  scroll(way, times);
+}
 const own = (ns) => ns.filter((n) => !n.web && n.h > 5); // the section's, not the wallet drawn behind it
 const byId = (ns, id) => own(ns).find((n) => n.id === id);
 const byText = (ns, text) => ns.filter((n) => n.h > 5 && n.text === text).sort((a, b) => b.y - a.y)[0]; // the lowest
@@ -82,7 +95,7 @@ async function until(what, find, seconds = 90) {
   const end = Date.now() + seconds * 1000;
   let ns;
   do {
-    ns = await screen();
+    ns = await look();
     const hit = find(ns);
     if (hit) return hit === true ? ns : hit;
     if (holds(ns, "isn't responding")) {
@@ -91,7 +104,7 @@ async function until(what, find, seconds = 90) {
     }
     await sleep(1);
   } while (Date.now() < end);
-  throw new Error(`not on screen after ${seconds} s: ${what}; it reads: ${ns.map((n) => n.text).filter(Boolean).slice(0, 12).join(' | ')}`);
+  throw new Error(`not on screen after ${seconds} s: ${what}; it reads: ${ns.map((n) => n.text).filter(Boolean).slice(0, 12).join(' | ') || '(the app is not in front)'}`);
 }
 async function press(what, find, seconds) {
   const node = await until(what, find, seconds);
@@ -102,19 +115,19 @@ async function press(what, find, seconds) {
 async function scrollTo(what, find, tries = 12) {
   let last = '';
   for (let i = 0; i < tries; i++) {
-    const ns = await screen();
+    const ns = await look();
     const hit = find(ns);
     if (hit) return hit;
     const now = JSON.stringify(ns.map((n) => [n.y, n.text]));
     if (now === last) break;
     last = now;
-    scroll(1);
+    await swipe(1);
     await sleep(1);
   }
   throw new Error(`not found by scrolling: ${what}`);
 }
 async function toTop() {
-  scroll(-1, 6);
+  await swipe(-1, 6);
   await sleep(1);
 }
 function notFailed(ns) {
@@ -124,10 +137,13 @@ function notFailed(ns) {
 
 // ── the phone's own facts ──
 const now = () => Number(sh('date +%s').trim());
-const uid = () => sh(`cmd package list packages -U ${PKG}`).match(new RegExp(`package:${PKG.replaceAll('.', '\\.')} uid:(\\d+)`))?.[1];
+let appUid;
+const uid = () => appUid ??= sh(`cmd package list packages -U ${PKG}`).match(new RegExp(`package:${PKG.replaceAll('.', '\\.')} uid:(\\d+)`))?.[1];
 const pid = () => sh(`pidof ${PKG}`).trim();
-const log = (...args) => sh(`logcat -d ${args.join(' ')}`);
-const dailyLines = () => log('-v threadtime -s Daily:I').split('\n').filter((l) => / Daily\s*:/.test(l));
+let began; // the phone's second this run began: the log is read from there, and never cleared
+/** The app's own log lines since `from`: another app's build of the same code logs under the same tags. */
+const log = (args, from = began) => sh(`logcat -d -t ${from}.000 --uid=${uid()} ${args}`);
+const dailyLines = (from) => log('-v threadtime -s Daily:I', from).split('\n').filter((l) => / Daily\s*:/.test(l));
 const say = (lines) => lines.map((l) => l.replace(/^\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+ .*?: /, '$1 ')).join('; ');
 
 /** Job 7303 as dumpsys has it: its lines of when and on what, or null. */
@@ -140,16 +156,22 @@ function job() {
 export const span = (text) => [...text.matchAll(/(\d+)(ms|d|h|m|s)/g)]
   .reduce((sum, [, n, unit]) => sum + Number(n) * { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000, ms: 1 }[unit], 0);
 
+const openApp = () => {
+  const main = sh(`cmd package resolve-activity --brief ${PKG}`).trim().split('\n').at(-1);
+  sh(`input keyevent 224; wm dismiss-keyguard; am start -n ${main}`);
+};
+function needRoot() {
+  if (!root('id').includes('uid=0')) throw new Error('this phone gives no root (su): not tried');
+}
+
 // ── the rows ──
 async function setUp() {
-  sh(`settings put global auto_time_zone 0; cmd alarm set-timezone ${ZONE_FIRST}; settings put system screen_off_timeout 1800000`);
+  if (DUE) sh(`settings put global auto_time_zone 0; cmd alarm set-timezone ${ZONE_FIRST}`);
   adbBytes(['uninstall', PKG], { mayFail: true });
   const install = process.env.INSTALL?.split(' ');
   adbBytes(install ? [apk] : ['install', '-r', apk], install ? { command: install } : {});
-  adb('logcat', '-G', '8M');
-  adbBytes(['logcat', '-c'], { mayFail: true });
-  const main = sh(`cmd package resolve-activity --brief ${PKG}`).trim().split('\n').at(-1);
-  sh(`input keyevent 224; wm dismiss-keyguard; am start -n ${main}`);
+  began = now();
+  openApp();
 
   await press('Import recovery phrase', (ns) => byText(ns, 'Import recovery phrase') ?? holds(ns, 'Import recovery phrase'), 180);
   const network = await until('the network button', (ns) => byText(ns, 'EVR Evrmore'));
@@ -165,7 +187,7 @@ async function setUp() {
   await until('Base chosen', (ns) => !!byText(ns, 'Base Base') && !byText(ns, 'EVR Evrmore'), 20);
   const hideKeyboard = async () => {
     if (!sh('dumpsys input_method | grep mInputShown').includes('mInputShown=true')) return;
-    const title = (await screen()).find((n) => n.text === 'Import wallet' && !n.cls.includes('Button') && n.h > 5);
+    const title = (await look()).find((n) => n.text === 'Import wallet' && !n.cls.includes('Button') && n.h > 5);
     if (title) tap(title);
     await sleep(1);
   };
@@ -191,7 +213,7 @@ async function setUp() {
     return false;
   }, 180);
   const short = wallet.address.slice(0, 6);
-  const shown = holds(await screen(), short);
+  const shown = holds(await look(), short);
   return `installed, imported on Base, the wallet is up${shown ? ` (${shown.text})` : ''}`;
 }
 
@@ -206,7 +228,7 @@ async function turnOn() {
   const up = await until('the section', sectionUp);
   turnedOn = { pressed, from: pressed - 2, to: now() + 2 };
   await until('its Home', (n) => !!byId(n, 'page-home'), 60);
-  const at = await screen();
+  const at = await look();
   notFailed(at);
   const bar = ['tab-game', 'tab-home', 'tab-menu', 'tab-app-wallet'].filter((id) => byId(at, id));
   if (bar.length !== 4) throw new Error(`the section's bar reads ${bar.join(' ')}`);
@@ -216,7 +238,7 @@ async function turnOn() {
 let firstSent; // the device's second at which the first predictions went out
 /** The section's own log lines that begin with `what`, each as { at (unix s), block } with the object printed after it. */
 function said(what) {
-  const lines = log(`--uid=${uid()} -v epoch -s ReactNativeJS`).split('\n');
+  const lines = log('-v epoch -s ReactNativeJS').split('\n');
   return lines.flatMap((line, i) => {
     if (!line.includes(what)) return [];
     const at = Number(line.trim().split(/\s+/)[0]);
@@ -251,10 +273,10 @@ async function connected() {
     await toTop();
     await press(chip, (ns) => byId(ns, chip)); // shut again
   }
-  note(await screen());
+  note(await look());
   await card('chip-relays', /relay/i, [['relays connected', /^Connected to \d+ of \d+ relays?\.$/, 120]]);
   await card('chip-network', /Regist/, [['registered', /^Registered with the Satori Service\.$/, 120], ['predictions sent', /^Sent \d+ predictions /, 180]]);
-  const home = await screen();
+  const home = await look();
   note(home);
   const chips = own(home).filter((n) => n.id.startsWith('chip-text-')).map((n) => `${n.id.slice(10)} '${n.text}'`);
   const registered = said("'[satori] central register'").find((l) => /ok: true/.test(l.block));
@@ -262,7 +284,7 @@ async function connected() {
   if (sent) firstSent = sent.at;
   const timed = `by its log: registered ${registered ? `${Math.round(registered.at - turnedOn.pressed)} s` : 'never'}, first predictions sent ${sent ? `${Math.round(sent.at - turnedOn.pressed)} s` : 'never'} after Turn on`;
   const all = `${timed}; ${read.join('; ')}; chips ${chips.join(', ')}`;
-  writeFileSync(join(OUT, '3-logcat.txt'), log(`--uid=${uid()} -v threadtime -s ReactNativeJS`));
+  writeFileSync(join(OUT, '3-logcat.txt'), log('-v threadtime -s ReactNativeJS'));
   if (missing.length || badSeen.size) {
     throw new Error(`${missing.length ? `not read: ${missing.join(', ')}; ` : ''}${badSeen.size ? `reads: ${[...badSeen].join(' | ')}; ` : ''}${all}`);
   }
@@ -277,7 +299,7 @@ async function firstPredictions() {
 
 /** The section on the screen: by the tab where an earlier row left the wallet there. */
 async function inSection() {
-  const ns = await screen();
+  const ns = await look();
   if (!sectionUp(ns)) await press('the Satori tab', (n) => byText(n, 'Satori Network'), 30);
   await until('the section', sectionUp, 30);
 }
@@ -317,7 +339,7 @@ async function pages() {
   let listed = [];
   await step('Back closes the Menu', async () => {
     listed = (await openMenu()).filter((n) => !n.web && n.under.includes('tab-menu-list') && /^tab-[a-z]+$/.test(n.id)).map((n) => n.id.slice(4));
-    keep('4-menu', await screen());
+    keep('4-menu', await look());
     key(4);
     await until('the Menu gone, the section there', (ns) => !byId(ns, 'tab-menu-list') && sectionUp(ns), 10);
     return `Menu (${listed.join(' ')}) closed by Back`;
@@ -331,7 +353,7 @@ async function pages() {
     }
     await until(`page-${id}`, (ns) => !!byId(ns, `page-${id}`), 30);
     await sleep(2);
-    const ns = await screen();
+    const ns = await look();
     keep(`4-page-${id}`, ns);
     notFailed(ns);
     const [heading] = inside(ns, byId(ns, `page-${id}`) ?? { top: 0, bottom: 0 });
@@ -360,7 +382,7 @@ async function pages() {
 
   await step('the Wallet button', () => outAndBack('the Wallet button', () => press('Wallet', (ns) => byId(ns, 'tab-app-wallet'))));
   await step("the log", async () => {
-    const lines = log(`--uid=${uid()} -v time`).split('\n');
+    const lines = log('-v time').split('\n');
     writeFileSync(join(OUT, '4-logcat.txt'), lines.join('\n'));
     const bad = lines.filter((l) => /FATAL EXCEPTION|Fatal signal|^\S+ \S+ E\/ReactNativeJS/.test(l));
     if (bad.length) throw new Error(`${bad.length} lines: ${bad.slice(0, 5).map((l) => l.slice(0, 220)).join(' // ')}`);
@@ -413,49 +435,88 @@ async function close() {
 async function jobRun(name) {
   const closed = await close();
   sh(`am set-standby-bucket ${PKG} active`);
-  adbBytes(['logcat', '-c'], { mayFail: true });
+  const from = now();
   const forced = sh(`cmd jobscheduler run -f ${PKG} ${JOB}`).trim();
+  if (!forced.startsWith('Running job')) throw new Error(`${closed}; the job could not be forced: ${forced || 'no answer'}`);
+  // Daily cuts a run off itself at 8 minutes: that line, like an answer, is followed at once by the job's end
   const end = Date.now() + 540_000;
-  let lines = [];
-  while (Date.now() < end) {
-    lines = dailyLines();
-    if (lines.some((l) => l.includes(`job ${JOB} ended`)) && lines.some((l) => /next run in|no next run/.test(l))) break;
-    await sleep(3);
-  }
-  const rn = log(`--uid=${uid()} -v time`);
+  const over = (l) => l.includes(`job ${JOB} ended`) || l.includes(`job ${JOB} stopped by Android`);
+  while (Date.now() < end && !dailyLines(from).some(over)) await sleep(3);
+  await sleep(3); // the next run's line comes after the job's end
+  const lines = dailyLines(from);
+  const rn = log('-v time', from);
   writeFileSync(join(OUT, `${name}-logcat.txt`), rn);
   const has = (p) => lines.some((l) => p.test(l));
-  const missing = [['job started', /job 7303 started/], ['task started', /task started, run=true/], ['an answer', /answered: /],
-    ['job ended', /job 7303 ended$/], ['a next run that is a time', /next run in \d+ min/]].filter(([, p]) => !has(p)).map(([w]) => w);
+  const missing = [['job started', /job 7303 started/], ['task started', /task started, run=true/], ['answer', /answered: /],
+    ['job ended', /job 7303 ended/], ['next run time', /next run in \d+ min/]].filter(([, p]) => !has(p)).map(([w]) => w);
   const cut = has(/cut off|to be run again|stopped by Android|could not be had|run failed/);
   const said = `${closed}; ${forced}; new pid ${pid() || 'gone again'}; ${say(lines)}`;
   if (missing.length || cut || /FATAL EXCEPTION|Fatal signal/.test(rn)) {
-    throw new Error(`${missing.length ? `no ${missing.join(', ')}; ` : ''}${cut ? 'cut; ' : ''}${said}`);
+    throw new Error(`${missing.length ? `not logged: ${missing.join(', ')}; ` : ''}${cut ? 'cut; ' : ''}${said}`);
   }
   return { said, lines, rn };
 }
 
 async function secrets() {
   if (!turnedOn) throw new Error('Satori was never turned on');
+  needRoot();
   const list = await needles(wallet, turnedOn);
-  adb('root');
-  adb('wait-for-device');
+  const names = root(`find /data/data/${PKG}/files -type f`).trim().split('\n');
+  const databases = names.filter((n) => n.endsWith('.db')).map((n) => n.split('/').at(-1));
+  if (!databases.some((n) => n.startsWith(`satori-0x`)) || !databases.includes('satori-device.db')) {
+    throw new Error(`the section's databases are not there: ${databases.join(' ') || 'none'}`);
+  }
+  const whole = adbBytes(['exec-out', `su 0 tar -c -C /data/data/${PKG}/files . 2>/dev/null`]);
+  // the address is in the database: a search that finds it reads the files' own bytes
+  const control = whole.includes(Buffer.from(wallet.address)) || whole.includes(Buffer.from(wallet.aliasAddress));
+  const found = [...new Set(list.filter(([, bytes]) => whole.includes(bytes)).map(([name]) => name))];
+  if (!control) throw new Error('neither address of the account is in the files: nothing shows the search can see them');
+  if (found.length) throw new Error(`FOUND: ${found.join(', ')}`);
+  return `${names.length} files, ${whole.length} bytes (${databases.join(' ')}): none of ${list.length} forms of the two secrets, the link's signature (signed ${turnedOn.from} to ${turnedOn.to}) or the wallet's key; an address of the account is found`;
+}
+
+/** The account's sealed Satori keys spoiled as root: what the section says, and that the copy put back is enough. */
+async function spoiledKeys() {
+  if (!turnedOn) throw new Error('Satori was never turned on');
+  needRoot();
+  const data = `/data/data/${PKG}`;
+  // an entry's file is named by the account's address, as hex (BlobFiles.kt)
+  const entry = `${data}/files/satori-keys/${Buffer.from(wallet.address.toLowerCase()).toString('hex')}`;
+  const kept = `${data}/main-paths.kept`;
+  const same = () => root(`cmp -s ${entry} ${kept} && echo same`).includes('same');
+  // written into the file that is there, so its owner and label stay
+  const putBack = () => root(`cat ${kept} > ${entry}`);
+  const saysUnread = (what) => until(`${what}: ${UNREAD.slice(0, 50)}`, (ns) => own(ns).some((n) => n.text === UNREAD) && ns, 60);
+  // a process that has opened the section has read the entry, and a day's run may be going: force-stop ends both
+  sh(`am force-stop ${PKG}`);
+  root(`cp ${entry} ${kept}`);
+  if (!same()) throw new Error(`no sealed entry to copy aside: ${entry}`);
   try {
-    const names = sh(`find /data/data/${PKG}/files -type f`).trim().split('\n');
-    const databases = names.filter((n) => n.endsWith('.db')).map((n) => n.split('/').at(-1));
-    if (!databases.some((n) => n.startsWith(`satori-0x`)) || !databases.includes('satori-device.db')) {
-      throw new Error(`the section's databases are not there: ${databases.join(' ') || 'none'}`);
-    }
-    const whole = adbBytes(['exec-out', `tar -c -C /data/data/${PKG}/files . 2>/dev/null`]);
-    // the address is in the database: a search that finds it reads the files' own bytes
-    const control = whole.includes(Buffer.from(wallet.address)) || whole.includes(Buffer.from(wallet.aliasAddress));
-    const found = [...new Set(list.filter(([, bytes]) => whole.includes(bytes)).map(([name]) => name))];
-    if (!control) throw new Error('neither address of the account is in the files: nothing shows the search can see them');
-    if (found.length) throw new Error(`FOUND: ${found.join(', ')}`);
-    return `${names.length} files, ${whole.length} bytes (${databases.join(' ')}): none of ${list.length} forms of the two secrets, the link's signature (signed ${turnedOn.from} to ${turnedOn.to}) or the wallet's key; an address of the account is found`;
+    root(`head -c $(stat -c %s ${entry}) /dev/urandom > ${entry}`);
+    if (same()) throw new Error('the entry could not be spoiled');
+    openApp();
+    await press('the Satori tab', (ns) => {
+      const offer = byText(ns, 'Not now');
+      if (offer) tap(offer);
+      return byText(ns, 'Satori Network');
+    }, 120);
+    const failed = await saysUnread('the section');
+    keep('8-unread', failed);
+    const title = textsOf(failed).find((t) => t !== UNREAD && /could not|can't/i.test(t));
+    await press('Wallet', (ns) => byId(ns, 'tab-app-wallet'));
+    await until('the wallet after the Wallet button', walletUp, 30);
+    await press('the Satori tab', (ns) => byText(ns, 'Satori Network'));
+    await saysUnread('the section again');
+    putBack();
+    if (!same()) throw new Error('the copy was not put back');
+    await press('Try again', (ns) => byId(ns, 'try-again'));
+    await until('its Home after Try again', (ns) => !!byId(ns, 'page-home'), 60);
+    notFailed(await look());
+    return `the entry spoiled: '${title}' with the UNREAD words; Wallet went to the wallet, the tab said them again; the copy put back, Try again: Home`;
   } finally {
-    adbBytes(['unroot'], { mayFail: true });
-    adb('wait-for-device');
+    putBack();
+    if (same()) root(`rm ${kept}`);
+    else console.log(`     (the entry was NOT put back: its copy stays at ${kept})`);
   }
 }
 
@@ -469,7 +530,7 @@ async function due() {
   console.log(`     (waiting ${Math.round(wait / 60)} min for new observations and a new run day in ${ZONE_DUE})`);
   await sleep(wait);
   sh(`cmd alarm set-timezone ${ZONE_DUE}`);
-  const { said, lines, rn } = await jobRun('8');
+  const { said, lines, rn } = await jobRun('9');
   const sent = [...rn.matchAll(/successful: (\d+)/g)].map((m) => Number(m[1]));
   if (!lines.some((l) => /answered: ran=true .*left=0/.test(l)) || !sent.some((n) => n > 0)) {
     throw new Error(`sent ${sent.join(', ') || 'nothing'}; ${said}`);
@@ -477,9 +538,8 @@ async function due() {
   return `sent ${sent.join(', ')} by the run; ${said}`;
 }
 
-const zone = sh('getprop persist.sys.timezone').trim();
-const auto = sh('settings get global auto_time_zone').trim();
-const off = sh('settings get system screen_off_timeout').trim();
+const zone = DUE && sh('getprop persist.sys.timezone').trim();
+const auto = DUE && sh('settings get global auto_time_zone').trim();
 writeFileSync(join(OUT, 'rows.txt'), `${PKG} ${apk.split('/').at(-1)} account ${wallet.address} started ${new Date(started).toISOString()}\n`);
 console.log(`account ${wallet.address}, out ${OUT}`);
 try {
@@ -491,9 +551,10 @@ try {
   await row('5-home', '5 left by Home, the job', leftByHome);
   await row('6-job', "6 the day's run, app closed", async () => (await jobRun('6')).said);
   await row('7-secrets', '7 no secret in the files', secrets);
-  if (process.env.MAIN_PATHS_DUE !== '0') await row('8-due', "8 a run that is due predicts", due);
+  await row('8-spoiled', "8 the account's keys spoiled, then put back", spoiledKeys);
+  if (DUE) await row('9-due', '9 a run that is due predicts', due);
 } finally {
-  sh(`cmd alarm set-timezone ${zone}; settings put global auto_time_zone ${auto === 'null' ? 1 : auto}; settings put system screen_off_timeout ${off}`);
+  if (DUE) sh(`cmd alarm set-timezone ${zone}; settings put global auto_time_zone ${auto === 'null' ? 1 : auto}`);
 }
 console.log(`${failures ? `${failures} rows FAILED` : 'every row passed'} in ${stamp()}`);
 process.exit(failures ? 1 : 0);
