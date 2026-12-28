@@ -21,7 +21,6 @@ import { fakeChannels } from '../../test/fake-channels.js';
 import { fakeSafeService } from '../../test/fake-safe-service.js';
 import { fakeSatori } from '../../test/fake-satori.js';
 
-jest.setTimeout(60_000);
 jest.mock('../platform/globals', () => require('../platform/store.js')); // its URL polyfill is Node's own URL here
 jest.mock('../platform/env.js', () => ({ env: {} })); // the fake chain is Base Sepolia
 jest.mock('../platform/phone', () => ({ phone: () => { throw new Error('the test stands up its own'); } }));

@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PAGES } from './pages.js';
 
-jest.setTimeout(60_000);
-
 // `am start` says which page and theme; `logcat -d` then answers for it, unless the page is one told to fail.
 const ADB = `#!/usr/bin/env node
 const fs = require('node:fs');

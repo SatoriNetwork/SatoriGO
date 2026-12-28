@@ -17,8 +17,6 @@ jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_, handler) => {
   return { remove: () => {} };
 });
 
-jest.setTimeout(60_000); // the first drawing compiles React Native's parts: over 5 s on a cold cache, 22 s on a busy machine
-
 const fresh = JSON.stringify(state);
 let app;
 beforeEach(() => {

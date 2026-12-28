@@ -7,8 +7,6 @@ import { Picture } from './picture.js';
 import { state } from '../parts/state.js';
 import { DARK, LIGHT } from '../parts/style.js';
 
-jest.setTimeout(60_000);
-
 const fresh = JSON.stringify(state);
 const screens = PAGES.map((p) => p.screen);
 let said;
