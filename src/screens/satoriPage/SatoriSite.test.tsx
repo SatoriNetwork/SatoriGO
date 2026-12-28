@@ -11,11 +11,18 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import { LiveNav, NavProvider, type HomeTab } from '../live/LiveNav';
+import { useSettingsStore } from '../../store/settingsStore';
 import { SatoriSite, satoriSiteTab } from './SatoriSite';
 
 // A shell with the site's view, as the Android app is: the tests' own platform has none.
 const shellView = vi.hoisted(() => ({}));
-vi.mock('#platform-native', async (original) => ({ ...(await original<object>()), nativeSatoriPage: shellView }));
+// Whether this shell's section is React Native's (the satoriNative switch); off unless a test says.
+const section = vi.hoisted(() => ({ on: vi.fn(async () => false) }));
+vi.mock('#platform-native', async (original) => ({
+  ...(await original<object>()),
+  nativeSatoriPage: shellView,
+  nativeSatoriKeys: section,
+}));
 
 let tell: (load: SatoriPageLoad) => void;
 let asksWallet: () => void;
@@ -72,6 +79,7 @@ const back = () => {
 beforeEach(() => vi.clearAllMocks());
 afterEach(() => {
   cleanup();
+  useSettingsStore.setState((s) => ({ settings: { ...s.settings, theme: 'dark' } }));
   document.body.innerHTML = '';
   vi.unstubAllGlobals();
 });
@@ -90,6 +98,49 @@ describe('the Satori tab as the site', () => {
     page.show.mockClear();
     act(() => void window.dispatchEvent(new Event('resize')));
     expect(page.show).toHaveBeenCalledTimes(1);
+  });
+
+  // The phone in the dark, with the wallet following it; `goLight` is Android changing it in place, which neither
+  // resizes the window nor changes a setting.
+  const phoneInTheDark = () => {
+    let dark = true;
+    const heard = new Set<() => void>();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() {
+        return dark;
+      },
+      addEventListener: (_: string, fn: () => void) => heard.add(fn),
+      removeEventListener: (_: string, fn: () => void) => heard.delete(fn),
+    }));
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, theme: 'system' } }));
+    return {
+      goLight: () => {
+        dark = false;
+        act(() => [...heard].forEach((fn) => fn()));
+      },
+    };
+  };
+
+  it('tells the native section when the phone goes light under the system theme, while it stands', async () => {
+    const phone = phoneInTheDark();
+    section.on.mockResolvedValueOnce(true);
+    const view = draw();
+    await act(async () => undefined);
+    phone.goLight();
+    expect(page.show).toHaveBeenLastCalledWith({ top: 0, bottom: 70, edge: 0, dark: false });
+    view.unmount();
+    page.show.mockClear();
+    phone.goLight();
+    expect(page.show).not.toHaveBeenCalled(); // or it would come back over another screen
+  });
+
+  it('leaves the website\u2019s view as it was when the phone goes light', async () => {
+    const phone = phoneInTheDark();
+    draw();
+    await act(async () => undefined);
+    page.show.mockClear();
+    phone.goLight();
+    expect(page.show).not.toHaveBeenCalled();
   });
 
   it('ends where the bar comes to rest, though the screen is still sliding in as it is put', () => {

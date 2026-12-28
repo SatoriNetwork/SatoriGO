@@ -6,7 +6,7 @@
 // else; its requests of the wallet are SatoriPageHost's.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { nativeSatoriPage } from '#platform-native';
+import { nativeSatoriKeys, nativeSatoriPage } from '#platform-native';
 import { Button } from '../../components/Button';
 import type { NativeSatoriPage, SatoriPageLoad } from '../../platform/types';
 import { useSettingsStore } from '../../store/settingsStore';
@@ -85,6 +85,22 @@ export function SatoriSite({ page }: { page: NativeSatoriPage }) {
       page.hide();
     };
   }, [page, put]);
+
+  // The section, where it is React Native's, has the app's dark from `put` alone: under the system theme,
+  // the phone going light or dark is a change of it too. The website's view is left as it was.
+  useEffect(() => {
+    if (theme !== 'system') return;
+    const system = window.matchMedia('(prefers-color-scheme: dark)');
+    let current = true;
+    void nativeSatoriKeys?.on().then(
+      (on) => void (current && on && system.addEventListener('change', put)),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+      system.removeEventListener('change', put);
+    };
+  }, [theme, put]);
 
   // The page is asked for anew, then put: one that stopped has no view until it is.
   const again = () => {
