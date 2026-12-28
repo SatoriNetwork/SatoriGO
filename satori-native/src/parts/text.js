@@ -1,12 +1,17 @@
 // All words on screen: the site's body text and its classes (muted, small, error, accent, label, mono, big).
-import { createContext, useContext } from 'react';
+import { createContext, createElement, useContext } from 'react';
 import { Text } from 'react-native';
 import { MONO, SIZE, useColors } from './style.js';
 import { HEADING_FONT } from '../shell/frame.js';
 
 const Inside = createContext(false); // words within words keep the outer ones' colour and size
 
-export function T({ muted, small, big, label, mono, error, accent, bold, center, num, color, style, children, ...rest }) {
+// As a browser draws the site's words: line breaks and runs of spaces are one space (a no-break space stays). Stream and
+// pool names are strangers', and with line breaks of their own they could lay out lines that look like the app's.
+const fold = (x) => (typeof x === 'string' ? x.replace(/[ \t\n\r\f\v\u2028\u2029]+/g, ' ') : x);
+
+/** `pre`: words of the app's own that mean their line breaks (the site's white-space: pre-line). */
+export function T({ muted, small, big, label, mono, error, accent, bold, center, num, color, pre, style, children, ...rest }) {
   const c = useColors();
   const inside = useContext(Inside);
   const look = [
@@ -25,9 +30,10 @@ export function T({ muted, small, big, label, mono, error, accent, bold, center,
     rest.accessibilityRole === 'link' && { textDecorationLine: 'underline' }, // as a browser draws the site's links
     style,
   ];
+  const words = pre ? [children] : (Array.isArray(children) ? children : [children]).map(fold);
   return (
     <Inside.Provider value>
-      <Text style={look} {...rest}>{children}</Text>
+      {createElement(Text, { style: look, ...rest }, ...words)}
     </Inside.Provider>
   );
 }

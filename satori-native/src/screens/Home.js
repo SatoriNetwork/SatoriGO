@@ -111,7 +111,7 @@ function Hero({ a, s }) {
         ))}
       </View>
       {checkIn ? (
-        <Button small testID="health-check-in" label={'Check in\nnow'} disabled={!!s.central.polling} onPress={() => a.pollNow()} />
+        <Button small testID="health-check-in" label={'Check in\nnow'} pre disabled={!!s.central.polling} onPress={() => a.pollNow()} />
       ) : null}
     </Animated.View>
   );
@@ -181,7 +181,7 @@ function DayBody({ day }) {
         <T label>Satori Service</T>
         <T testID="day-network" style={{ fontSize: 14.4, lineHeight: 21, marginBottom: 6 }}>{networkDay(day.network)}</T>
         <T label>Satori contract</T>
-        <T testID="day-contract" style={{ fontSize: 14.4, lineHeight: 21 }}>{contractDay(day.contract).join('\n')}</T>
+        <T testID="day-contract" pre style={{ fontSize: 14.4, lineHeight: 21 }}>{contractDay(day.contract).join('\n')}</T>
       </View>
       {!day.open && !day.network.sent ? <T muted small style={{ marginTop: 6 }}>The app wasn’t open this day.</T> : null}
     </View>

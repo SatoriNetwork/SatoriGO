@@ -56,6 +56,7 @@ describe('the health', () => {
   test('Check in now, when the health asks: the poll, off while one runs', async () => {
     state.health = health({ title: 'Was asleep', checkIn: true });
     const a = await draw();
+    expect(screen.getByText('Check in\nnow', { normalizer: (x) => x })).toBeTruthy(); // two lines, as the site's
     await press('health-check-in');
     expect(a.pollNow).toHaveBeenCalledTimes(1);
     await set({ central: { polling: true } });

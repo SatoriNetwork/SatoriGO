@@ -9,10 +9,10 @@ import { RADIUS, SIZE, TAP, useColors } from './style.js';
 /**
  * A button. `kind`: '' (outline) | 'primary' | 'soft' | 'link'; `small`; `pressed` for one that stays chosen;
  * `icon` before the words; `children` in place of `label` when words need more than a string; `role` 'link' for one
- * that leaves the app; `needs` the values of the fields the site marks required: off while one of them is empty, where
+ * that leaves the app; `pre` for a label of two lines; `needs` the values of the fields the site marks required: off while one of them is empty, where
  * a browser would refuse to send the form.
  */
-export function Button({ label, onPress, kind = '', small, disabled, needs, pressed, expanded, icon, children, style, testID, role = 'button' }) {
+export function Button({ label, onPress, kind = '', small, disabled, needs, pressed, expanded, icon, children, style, testID, pre, role = 'button' }) {
   const c = useColors();
   const off = !!disabled || !!needs?.some((value) => !value);
   const on = pressed === true;
@@ -30,7 +30,7 @@ export function Button({ label, onPress, kind = '', small, disabled, needs, pres
         flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: off ? 0.6 : held ? 0.8 : 1,
       }, box, style]}>
       {icon}
-      {children ?? <T small={small || kind === 'link'} center style={words}>{label}</T>}
+      {children ?? <T small={small || kind === 'link'} center pre={pre} style={words}>{label}</T>}
     </Pressable>
   );
 }
