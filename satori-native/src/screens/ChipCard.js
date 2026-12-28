@@ -54,7 +54,7 @@ function FundRow({ a, check }) {
         <Button small label={s.copied === 'contract-fund' ? 'Copied' : 'Copy'} onPress={() => a.copy('contract-fund', check.address)} />
         <Button small testID="contract-qr-toggle" label={shown ? 'Hide QR code' : 'QR code'} onPress={() => a.toggleContractQr(check.address)} />
       </Actions>
-      {shown ? <Qr text={check.address} size={180} testID="contract-qr" /> : null}
+      {shown ? <Qr text={check.address} testID="contract-qr" /> : null}
     </View>
   );
 }

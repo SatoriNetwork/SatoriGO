@@ -49,17 +49,17 @@ export function Card({ title, right, children, style, testID }) {
   );
 }
 
-/** A heading (or words) with what sits across from it. */
+/** A heading with what sits across from it. */
 export function CardHead({ title, level = 2, children }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
-      {typeof title === 'string' ? <Heading level={level} style={{ marginBottom: 0, flexShrink: 1 }}>{title}</Heading> : title}
+      <Heading level={level} style={{ marginBottom: 0, flexShrink: 1 }}>{title}</Heading>
       {children}
     </View>
   );
 }
 
-/** Home's tile: a bold title, and `aside` (muted words, or a node) on the right of it. */
+/** Home's tile: a bold title, and `aside` (muted words) on the right of it. */
 export function Tile({ title, aside, children, style, testID }) {
   const c = useColors();
   return (
@@ -67,7 +67,7 @@ export function Tile({ title, aside, children, style, testID }) {
       {title ? (
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
           <T bold accessibilityRole="header" style={{ fontSize: 15.2 }}>{title}</T>
-          {typeof aside === 'string' ? <T muted num style={{ fontSize: 13.1 }}>{aside}</T> : aside}
+          <T muted num style={{ fontSize: 13.1 }}>{aside}</T>
         </View>
       ) : null}
       {children}
@@ -75,27 +75,14 @@ export function Tile({ title, aside, children, style, testID }) {
   );
 }
 
-/** The segmented control: `options` [{ value, label, n?, testID? }], the one that equals `value` pressed. */
+/** The segmented control: `options` [{ value, label, testID? }], the one that equals `value` pressed. */
 export function Segmented({ options, value, onChange, disabled, testID, style }) {
   return (
     <View testID={testID} style={[{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 8 }, style]}>
       {options.map((o) => (
-        <Button key={o.value} testID={o.testID} pressed={o.value === value} disabled={disabled} onPress={() => onChange(o.value)}
-          label={o.label}>
-          {o.n === undefined ? undefined : <SegmentWords on={o.value === value} label={o.label} n={o.n} />}
-        </Button>
+        <Button key={o.value} testID={o.testID} pressed={o.value === value} disabled={disabled} onPress={() => onChange(o.value)} label={o.label} />
       ))}
     </View>
-  );
-}
-
-function SegmentWords({ on, label, n }) {
-  const c = useColors();
-  return (
-    <T center bold={on} color={on ? c.accent : c.text}>
-      {label}
-      <T muted num style={{ fontWeight: '500' }}>{` ${n}`}</T>
-    </T>
   );
 }
 
@@ -105,8 +92,8 @@ function SegmentWords({ on, label, n }) {
  * given; `onToggle(open)` hears every tap. Once opened, what is in it stays while shut, so what was typed is kept; a
  * shut one's content is off the page: not the one shown (Back, a section asked for).
  */
-export function Fold({ summary, muted, kind = '', open, defaultOpen = false, onToggle, children, style, testID }) {
-  const [own, setOwn] = useState(defaultOpen);
+export function Fold({ summary, muted, kind = '', open, onToggle, children, style, testID }) {
+  const [own, setOwn] = useState(false);
   const shown = open ?? own;
   const [opened, setOpened] = useState(shown);
   if (shown && !opened) setOpened(true);
@@ -119,12 +106,10 @@ export function Fold({ summary, muted, kind = '', open, defaultOpen = false, onT
     <>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: shown }} onPress={toggle}
         style={{ minHeight: TAP, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, ...(kind === 'tile' && { marginVertical: -10 }) }}>
-        {typeof summary === 'string' || muted ? (
-          <T bold={!!kind} muted={!kind} style={[{ flexShrink: 1 }, kind === 'tile' && { fontSize: 15.2 }]}>
-            {summary}
-            {muted ? <T muted style={{ fontWeight: '400' }}>{` ${muted}`}</T> : null}
-          </T>
-        ) : summary}
+        <T bold={!!kind} muted={!kind} style={[{ flexShrink: 1 }, kind === 'tile' && { fontSize: 15.2 }]}>
+          {summary}
+          {muted ? <T muted style={{ fontWeight: '400' }}>{` ${muted}`}</T> : null}
+        </T>
         <Chevron open={shown} />
       </Pressable>
       {opened ? (
@@ -145,16 +130,13 @@ export function Detail({ children, testID }) {
   return <View testID={testID} style={{ padding: 12, marginBottom: 10, borderRadius: 12, backgroundColor: c.bg }}>{children}</View>;
 }
 
-/** A line that tells something over the page, `action` { label, onPress } at its end. */
-export function Notice({ children, action, style, testID }) {
+/** A line that tells something over the page. */
+export function Notice({ children, testID }) {
   const c = useColors();
   return (
-    <View testID={testID} accessibilityLiveRegion="polite" style={[{
-      flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10,
-      backgroundColor: c.accentSoft, borderColor: c.line, borderWidth: 1, borderRadius: RADIUS, paddingVertical: 8, paddingHorizontal: 12, marginBottom: 14,
-    }, style]}>
-      {typeof children === 'string' ? <T style={{ flexShrink: 1 }}>{children}</T> : children}
-      {action ? <Button small label={action.label} onPress={action.onPress} /> : null}
+    <View testID={testID} accessibilityLiveRegion="polite" style={{ backgroundColor: c.accentSoft, borderColor: c.line, borderWidth: 1, borderRadius: RADIUS,
+      paddingVertical: 8, paddingHorizontal: 12, marginBottom: 14 }}>
+      <T>{children}</T>
     </View>
   );
 }

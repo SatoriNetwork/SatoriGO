@@ -56,14 +56,14 @@ const ICONS = {
 };
 
 /** One of the site's icons by name, `size` across, in `color`. */
-export function Icon({ name, size = 20, color, testID }) {
+export function Icon({ name, size = 20, color }) {
   const c = useColors();
   const ink = color ?? c.text;
   const [shapes, width = size >= 40 ? 1.6 : 2] = ICONS[name] ?? [];
   const paint = name === 'star' ? { ...stroked('#c99a06', width), fill: '#f5c518' }
     : name === 'unstar' ? { ...stroked(ink, width), fill: c.card } : stroked(ink, width);
   return (
-    <View testID={testID ?? `icon-${name}`} style={{ width: size, height: size }}>
+    <View testID={`icon-${name}`} style={{ width: size, height: size }}>
       <Svg width={size} height={size} viewBox="0 0 24 24">
         {name === 'dots' ? <G fill={ink}>{dot(5, 12, 2.3)}{dot(12, 12, 2.3)}{dot(19, 12, 2.3)}</G> : <G {...paint}>{shapes}</G>}
       </Svg>
@@ -90,10 +90,10 @@ export function CheckMark({ state }) {
 }
 
 /** The site's mark, beside its name. */
-export function BrandMark({ size = 26, color }) {
+export function BrandMark({ color }) {
   return (
-    <View testID="brand-mark" importantForAccessibility="no-hide-descendants" style={{ width: size, height: size }}>
-      <Svg width={size} height={size} viewBox="0 0 128 128"><Path d={SATORI_MARK} fill={color} /></Svg>
+    <View testID="brand-mark" importantForAccessibility="no-hide-descendants" style={{ width: 26, height: 26 }}>
+      <Svg width={26} height={26} viewBox="0 0 128 128"><Path d={SATORI_MARK} fill={color} /></Svg>
     </View>
   );
 }
@@ -110,10 +110,10 @@ export function Chevron({ open }) {
 }
 
 /** A trend line of `values` (nothing under two of them), stretched to its box as the site's. `width` a number or '100%'. */
-export function Spark({ values = [], width = 70, height = 20, testID = 'spark' }) {
+export function Spark({ values = [], width = 70, height = 20 }) {
   const c = useColors();
   return (
-    <View testID={testID} style={{ width, height }}>
+    <View testID="spark" style={{ width, height }}>
       {values.length < 2 ? null : (
         <Svg width="100%" height="100%" viewBox="0 0 70 20" preserveAspectRatio="none">
           <Path d={sparkPath(values)} fill="none" stroke={c.accent} strokeWidth={1.5} />
@@ -228,13 +228,13 @@ export function ForecastChart({ chart, hot, label, testID, ...touch }) {
 
 const QUIET = 2; // the white cells around the code, as the site's
 
-/** A QR code of `text`, about `size` across, black on white in either theme (a camera reads it). */
-export function Qr({ text, size = 180, label = `QR code of ${text}`, testID = 'qr' }) {
+/** A QR code of `text`, about 180 across, black on white in either theme (a camera reads it). */
+export function Qr({ text, testID = 'qr' }) {
   const qr = qrcode(0, 'M');
   qr.addData(text);
   qr.make();
   const n = qr.getModuleCount();
-  const cell = PixelRatio.roundToNearestPixel(size / (n + 2 * QUIET)); // whole pixels: no seams between rows
+  const cell = PixelRatio.roundToNearestPixel(180 / (n + 2 * QUIET)); // whole pixels: no seams between rows
   let dark = '';
   for (let row = 0; row < n; row++) {
     for (let col = 0; col < n; col++) {
@@ -247,7 +247,7 @@ export function Qr({ text, size = 180, label = `QR code of ${text}`, testID = 'q
   }
   const side = cell * (n + 2 * QUIET);
   return (
-    <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={label}
+    <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={`QR code of ${text}`}
       style={{ width: side, height: side, backgroundColor: '#ffffff', borderRadius: 8 }}>
       <Svg width={side} height={side}><Path d={dark} fill="#000000" /></Svg>
     </View>

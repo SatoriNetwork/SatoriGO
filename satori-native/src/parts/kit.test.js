@@ -67,11 +67,6 @@ test('the segmented control marks the chosen one and says which was tapped', asy
   expect(change).toHaveBeenCalledWith('light');
 });
 
-test('a choice may carry its count', async () => {
-  await render(<Segmented value="all" onChange={() => {}} options={[{ value: 'all', label: 'All', n: 12 }]} />);
-  expect(screen.getByRole('button', { name: /All\s+12/ })).toBeTruthy();
-});
-
 test('a fold opens and shuts, and tells', async () => {
   const toggle = jest.fn();
   await render(<Fold kind="card" summary="Service Streams" muted="· 3" onToggle={toggle}><Text>inside</Text></Fold>);
@@ -121,12 +116,9 @@ test('a section in a shut fold is scrolled to once the fold is open, not before'
   expect(scroll).toHaveBeenCalledTimes(1);
 });
 
-test('a notice says its line and does its action', async () => {
-  const press = jest.fn();
-  await render(<Notice action={{ label: 'Dismiss', onPress: press }}>Recovered the database</Notice>);
+test('a notice says its line', async () => {
+  await render(<Notice>Recovered the database</Notice>);
   expect(screen.getByText('Recovered the database')).toBeTruthy();
-  await fireEvent.press(screen.getByRole('button', { name: 'Dismiss' }));
-  expect(press).toHaveBeenCalled();
 });
 
 test('a badge says its word in its colour', async () => {

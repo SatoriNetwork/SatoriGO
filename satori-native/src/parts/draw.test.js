@@ -100,7 +100,7 @@ test('two lines on one scale, the second dashed', async () => {
 
 test('a QR code is the true code of its text, black on white', async () => {
   const address = '0x52908400098527886E0F7030069857D2E4169EE7';
-  await render(<Qr text={address} size={180} />);
+  await render(<Qr text={address} />);
   const want = qrcode(0, 'M');
   want.addData(address);
   want.make();
