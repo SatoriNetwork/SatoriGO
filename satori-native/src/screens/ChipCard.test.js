@@ -20,7 +20,7 @@ const show = async (values) => {
 };
 const press = (name) => fireEvent.press(screen.getByRole('button', { name }));
 const arrowOn = (key) => StyleSheet.flatten(screen.getByTestId(`${key}-arrow-line`).props.style).backgroundColor === LIGHT.sky;
-const ids = () => screen.getByTestId('chip-checks').children.map((c) => c.props.testID);
+const ids = () => screen.queryByTestId('chip-checks')?.children.map((c) => c.props.testID) ?? []; // no checks: no list
 
 const nowS = () => Date.now() / 1000;
 const central = (more) => ({ registration: { ok: true }, lastSubmit: { at: nowS() - 120, successful: 3 }, paused: false, polling: false, ...more });
