@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Added to the smoke's build only (../smoke.gradle). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- DUMP: adb's shell may send to it, no other app. -->
+        <receiver
+            android:name="com.satori.wallet.satorinative.SmokeReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

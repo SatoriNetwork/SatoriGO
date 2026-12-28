@@ -24,3 +24,7 @@ From Hermes's and React Native's source and docs at those versions.
 Present, so nothing to do: `TextEncoder`, `TextDecoder` with `fatal`, `BigInt`, `at`, `findLast`, `toReversed`, `replaceAll`, `atob`, `btoa`, `fetch`, `WebSocket`, `AbortController`, `AbortSignal.timeout`, `performance.now`, `queueMicrotask`.
 
 Node and Hermes are different engines: a global not in these lists is checked before it is used.
+
+The tests run in Node. `scripts/hermes-smoke/run.sh` (from `satori-native/`, with a phone or emulator on adb) is what tries
+the copied logic in Hermes itself: it loads every module there and runs one recorded day of one wallet, with no network,
+and answers PASS or FAIL in one line with the day's milliseconds. Run it after a change that brings a new global or package.
