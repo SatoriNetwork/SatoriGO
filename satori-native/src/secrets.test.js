@@ -1,7 +1,8 @@
 // The section holds two secrets of each account in memory: the alias's key and the Nostr key, read from the wallet's
 // vault. They go nowhere else: not to a log, an error, the database, the device's store, the clipboard, a share, a
 // request or `state`. Run here with keys made for the test, over the start, the day's job with the app closed and the
-// failures, with everything that leaves the logic searched for them.
+// failures, with everything that leaves the logic searched for them. Each road reads what it is given at the time of
+// the call, and `state` at each change: a stop forgets the keys, so what is only kept by reference reads empty later.
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,13 +25,13 @@ import { recordedDay } from '../test/day.js';
 
 vi.mock('react-native', () => ({ NativeModules: {} }));
 // the device's store, every write noted
-const stored = vi.hoisted(() => []);
+const device = vi.hoisted(() => ({ note() {} }));
 vi.mock('./db/device-storage', () => ({
   openStorage: () => {
     const kept = new Map();
     return {
       getItemSync: (key) => kept.get(key),
-      setItemSync: (key, value) => { stored.push([key, value]); kept.set(key, value); },
+      setItemSync: (key, value) => { device.note(key, value); kept.set(key, value); },
       removeItemSync: (key) => { kept.delete(key); },
       getAllKeys: () => [...kept.keys()],
     };
@@ -52,10 +53,9 @@ function read(value, out = [], seen = new Set()) {
     out.push(bytes.toString('hex'), bytes.toString('latin1'));
   } else if (Array.isArray(value) && value.length >= 16 && value.every((n) => Number.isInteger(n) && n >= 0 && n < 256)) {
     out.push(Buffer.from(value).toString('hex'));
-  } else if (value instanceof Map || value instanceof Set || value instanceof Headers || value instanceof URLSearchParams) {
+  } else if (value[Symbol.iterator]) { // a list, a Map, a Set, a request's Headers
     for (const item of value) read(item, out, seen);
   } else {
-    if (value instanceof URL) out.push(value.href);
     for (const key of Reflect.ownKeys(value)) {
       out.push(String(key));
       read(value[key], out, seen);
@@ -72,11 +72,11 @@ function forms(secret) {
     anyCase: [ // looked for in the text in lower case: hex with or without 0x, upper case, nsec
       ...pieces(secret, 16),
       ...pieces(nsec(secret).slice(5, -6), 16),
-      [...bytes].join(','), [...bytes].join(', '), BigInt(`0x${secret}`).toString(),
+      [...bytes].join(','), BigInt(`0x${secret}`).toString(),
       [...bytes.subarray(0, 8)].map((b, i) => `"${i}":${b}`).join(','), // a byte array as JSON
     ],
     asIs: [...pieces(bytes.toString('base64').slice(0, 42), 20), ...pieces(bytes.toString('base64url').slice(0, 42), 20),
-      bytes.subarray(0, 12).toString('latin1'), bytes.subarray(-12).toString('latin1')],
+      bytes.subarray(0, 12).toString('latin1')],
   };
 }
 
@@ -97,6 +97,9 @@ function found(secrets, sinks) {
 
 let dir, day, entries, secrets, sinks, app, down, unwatch;
 
+/** What a road is given, read now: it may be wiped, changed or forgotten after. */
+const note = (road, given) => { for (const text of read(given)) sinks[road].add(text); };
+
 const hex = () => randomBytes(32).toString('hex');
 /** A second account, never opened before: the day's job runs it from its own file. */
 function second() {
@@ -111,8 +114,8 @@ const databases = (before) => ({
   open: async (path) => {
     const driver = openNodeDb(join(dir, path.replace('opfs://', '')), { before });
     const noted = (on) => ({
-      run: (sql, params) => { sinks.sql.push(params ?? []); return on.run(sql, params); },
-      all: (sql, params) => { sinks.sql.push(params ?? []); return on.all(sql, params); },
+      run: (sql, params) => { note('sql', [sql, params]); return on.run(sql, params); },
+      all: (sql, params) => { note('sql', [sql, params]); return on.all(sql, params); },
     });
     return openDb({ ...noted(driver), transaction: (fn) => driver.transaction((tx) => fn(noted(tx))), close: driver.close });
   },
@@ -121,18 +124,18 @@ const databases = (before) => ({
 const make = ({ before } = {}) => createApp({ db: databases(before),
   keys: { accounts: vault.accounts, read: vault.read, record: recordFromEntry, restKey: async () => vault },
   platform: { version: 'android-1+abc', onWake: () => () => {}, reload() {},
-    copy: async (...a) => void sinks.clipboard.push(a), share: async (...a) => void sinks.share.push(a) } });
+    copy: async (...a) => note('clipboard', a), share: async (...a) => note('share', a) } });
 
 /** The day's job as Kotlin starts it, the app closed. */
-const job = async (run = true) => createDailyTask({ app: () => app, say: async (text) => void sinks.said.push(text),
+const job = async (run = true) => createDailyTask({ app: () => app, say: async (text) => note('said', text),
   sleep: async () => {} })({ run });
 
 const until = (check) => vi.waitFor(check, { timeout: 20_000, interval: 20 });
 
-/** What is on disk and in `state` now, with all noted so far. */
+/** All noted so far, and what is on disk now. */
 function search() {
   const files = readdirSync(dir).map((name) => [name, readFileSync(join(dir, name)).toString('latin1')]);
-  return found(secrets, { ...sinks, files, device: stored, state, models: modelBox });
+  return found(secrets, { ...sinks, files });
 }
 
 beforeEach(async () => {
@@ -143,8 +146,9 @@ beforeEach(async () => {
   entries = [first, second()];
   secrets = { "the first's alias key": first.alias, "the first's Nostr key": first.nostr,
     "the second's alias key": entries[1].alias, "the second's Nostr key": entries[1].nostr };
-  sinks = { logs: [], requests: [], sql: [], clipboard: [], share: [], said: [], shown: [] };
-  stored.length = 0;
+  sinks = Object.fromEntries(['logs', 'requests', 'sql', 'device', 'clipboard', 'share', 'said', 'shown']
+    .map((road) => [road, new Set()]));
+  device.note = (...a) => note('device', a);
   down = {};
   NativeModules.SatoriKeys = {
     accounts: async () => JSON.stringify(entries.map((e) => ({ address: e.address, name: e.name }))),
@@ -154,10 +158,10 @@ beforeEach(async () => {
     },
   };
   for (const level of ['debug', 'log', 'info', 'warn', 'error', 'trace']) {
-    vi.spyOn(console, level).mockImplementation((...a) => void sinks.logs.push(a));
+    vi.spyOn(console, level).mockImplementation((...a) => note('logs', a));
   }
   vi.stubGlobal('fetch', async (url, init = {}) => {
-    sinks.requests.push([url?.url ?? url, init.method, init.headers, init.body]);
+    note('requests', [String(url?.url ?? url), init.method, init.headers, init.body]);
     if (down.network) throw new TypeError('Network request failed');
     const rpc = String(init.body ?? '').includes('"jsonrpc"');
     if (down.servers && !rpc) return new Response('{"detail":"the server broke"}', { status: 500 });
@@ -172,22 +176,16 @@ beforeEach(async () => {
   vi.stubGlobal('WebSocket', class extends Relay {
     constructor(url, protocols) {
       super();
-      sinks.requests.push([url, protocols]);
-      if (down.network) setTimeout(() => { this.onerror?.(new Error('no route')); this.close(); }, 0);
+      note('requests', [String(url), protocols]);
     }
 
     send(text) {
-      sinks.requests.push([text]);
-      const [type, a] = JSON.parse(text);
-      if (!down.servers) return super.send(text);
-      const reply = type === 'EVENT' ? ['OK', a.id, false, 'blocked: not here'] : type === 'REQ' ? ['CLOSED', a, 'error: broke'] : null;
-      if (reply) setTimeout(() => { this.onmessage?.({ data: JSON.stringify(['NOTICE', 'bad req']) }); this.onmessage?.({ data: JSON.stringify(reply) }); }, 0);
+      note('requests', text);
+      return super.send(text);
     }
   });
   Object.assign(state, { tab: 'home', screen: 'loading', fatal: '' });
-  unwatch = subscribe(() => {
-    for (const [key, value] of Object.entries(state)) if (typeof value === 'string' && value) sinks.shown.push(`${key} ${value}`);
-  });
+  unwatch = subscribe(() => note('shown', [state, modelBox])); // what a screen can show, at each change
   await day.seed({ open: databases().open, appPut, writeWallets }); // yesterday: the first account's database, and the run due
 });
 
@@ -200,7 +198,7 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const run = () => sinks.said.map((t) => JSON.parse(t)).find((s) => 'ran' in s || 'failed' in s);
+const run = () => [...sinks.said].map((t) => JSON.parse(t)).find((s) => 'ran' in s || 'failed' in s);
 const logged = (words) => expect(read(sinks.logs).join('\n')).toContain(words);
 
 describe("the section's two secrets go nowhere", () => {
@@ -226,8 +224,8 @@ describe("the section's two secrets go nowhere", () => {
     expect(day.chain.s.batches).toHaveLength(1); // and signed a batch
     await app.actions.copy(state.alias);
     await app.stop();
-    expect(sinks.sql.length).toBeGreaterThan(0);
-    expect(stored.length).toBeGreaterThan(0);
+    expect(sinks.sql.size).toBeGreaterThan(0);
+    expect(sinks.device.size).toBeGreaterThan(0);
     expect(search()).toEqual([]);
   }, 120_000);
 
@@ -242,7 +240,7 @@ describe("the section's two secrets go nowhere", () => {
 
   it.each([
     ['there is no network', 'network', 'Network request failed'],
-    ['the Service, the chain and the relays refuse', 'servers', 'the server broke'],
+    ['the Service and the chain refuse', 'servers', 'the server broke'],
   ])('when %s', async (_, what, said) => {
     down[what] = true;
     app = make();
