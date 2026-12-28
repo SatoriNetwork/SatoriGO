@@ -1,7 +1,7 @@
-// The Models tab's views (docs/design/models.md): what a list row, the engine's status and a model's drill-in show,
-// from models() and model(id) data (src/neuron/models.js). Pure, so they are tested without a page; models.js (the
-// templates) only places them. A model's outputs are a list: the drill-in draws each one with its own chart and
-// destinations, and In shows the inputs of the output chosen (the only one, today).
+// The Models page's views: what a list row, the engine's status and a model's drill-in show, from models() and
+// model(id) data (neuron/models.js). Pure, so they are tested without a screen; screens/Models.js and ModelDetail.js
+// only place them. A model's outputs are a list: the drill-in draws each one with its own chart and destinations, and
+// In shows the inputs of the output chosen (the only one, today).
 import { fmtNum, fmtWhen, shortHash } from './format.js';
 import { recordChart } from './record.js';
 import { fmtAgo } from '../neuron/health.js';
@@ -11,7 +11,7 @@ import { classify } from '../neuron/quality.js';
 export { spanText, DESTS };
 
 const ARROW = { up: '↑', down: '↓', flat: '→' };
-// by the words people see (docs/intent/ui.md): the Satori Service (free), the Satori contract (uses gas), the Satori Network
+// by the words people see: the Satori Service (free), the Satori contract (uses gas), the Satori Network
 const LABEL = { network: 'Service', contract: 'Contract', relays: 'Network' };
 const SOURCE = { central: 'Satori Service stream', base: 'Satori contract stream', nostr: 'Stream on the Satori Network' };
 const KINDS = ['bvar', 'bar1', 'bar1d', 'naive', 'echo'];
@@ -147,7 +147,7 @@ export function outputView(o, { explorer = null } = {}) {
 
 /**
  * How it did: what it forecast for each of the last outcomes (dashed) and what came (solid), the Prediction Streams
- * card's chart (src/ui/record.js); below two outcomes, only when it will show; null when not read (Base's).
+ * card's chart (record.js); below two outcomes, only when it will show; null when not read (Base's).
  */
 export function outcomesView(o) {
   if (!o.outcomes) return null; // not read (Base's)
@@ -200,7 +200,7 @@ function lastRetrain(r) {
   return `${fmtWhen(r.at)} · ${what} · ${r.tried} tried in ${(r.ms / 1000).toFixed(1)} s`;
 }
 
-/** The last retrain's result in plain words (docs/design/models.md#retrain). → { line, tone, note } */
+/** The last retrain's result in plain words. → { line, tone, note } */
 function resultWords(r) {
   if (r.note === 'same-data') return { line: 'Already retrained on this data. Try again after its next observation.', tone: '', note: '' };
   if (r.outcome === 'error') return { line: `Retrain failed: ${r.error}`, tone: 'bad', note: '' };
@@ -213,13 +213,13 @@ function resultWords(r) {
       tone: '', note: '' };
   }
   if (classify(r.was) === 'better') return { line: 'Couldn\'t find a better model. Kept the current one.', tone: '', note: '' };
-  // a model worse than no change kept: its fade already pulls what it sends toward no change (engine.md)
+  // a model worse than no change kept: its fade already pulls what it sends toward no change
   return { line: 'Couldn\'t find a model that beats no change. Kept the current one.', tone: '',
     note: r.was > 1 ? 'Its fade already pulls the forecast toward no change.' : '' };
 }
 
 /**
- * Retrain in the drill-in's header (docs/design/models.md#retrain): the button (Retrain, the accent one when the model
+ * Retrain in the drill-in's header: the button (Retrain, the accent one when the model
  * is worse than no change or the same; Stop while it runs), a line that changes while it runs, then the result until
  * the model next predicts, and a muted note (the fade; or why there is no button). `s`: the runner's status for it.
  * → { button: { label, primary, action } | null, line, tone: 'working' | 'ok' | 'bad' | '', note }

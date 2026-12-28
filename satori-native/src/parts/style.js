@@ -24,7 +24,7 @@ export const DARK = {
 export const useColors = () => (useDark() ? DARK : LIGHT);
 
 /**
- * A health state's colours and icon (style.css [data-s], [data-tone]): `s` ok|idle|warn|bad, `tone`
+ * A health state's colours and icon (the site's [data-s], [data-tone]): `s` ok|idle|warn|bad, `tone`
  * idle|working|critical|warn|bad|off; the tone wins. → { tone, soft, ink, on, icon } (icon '' shows a plain disc)
  */
 export function toneOf(c, { s, tone } = {}) {

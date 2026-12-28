@@ -1,5 +1,5 @@
-// Per-device UI choices (src/ui/prefs.js): the Models tab's sort, kept as the theme is (localStorage, never required),
-// and the sort menu's keys (a WAI-ARIA menu button: arrows move, Home/End, Escape closes and returns focus, Tab leaves).
+// Per-device UI choices (prefs.js): the Models tab's sort and the last visit's Home, kept in localStorage, never
+// required.
 import { readPref, writePref, SORT_KEY, snapshotOf, readSnapshot, writeSnapshot, SNAPSHOT_KEY } from './prefs.js';
 
 const memory = () => {
@@ -26,7 +26,7 @@ describe('readPref / writePref: this device\'s choice, or the default', () => {
   });
 });
 
-describe('the last visit\'s Home (docs/design/health.md#the-last-visit): painted at once on a revisit until live data arrives', () => {
+describe('the last visit\'s Home: painted at once on a revisit until live data arrives', () => {
   const health = {
     status: 'ok', tone: 'idle', title: 'Predicting', line: 'Sent 82 predictions 2 h ago · next in 9 h',
     action: { id: 'backup', text: 'Back up', button: 'Back up', do: 'backup' }, reasons: [{ id: 'backup', status: 'advice' }], work: null,

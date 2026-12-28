@@ -1,4 +1,4 @@
-// The drawings are the site's own shapes (src/ui and style.css), and a long series costs one path, not a view a point.
+// The drawings are the site's own shapes (its SVGs and style.css), and a long series costs one path, not a view a point.
 import { fireEvent, render, screen, act } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import qrcode from 'qrcode-generator';

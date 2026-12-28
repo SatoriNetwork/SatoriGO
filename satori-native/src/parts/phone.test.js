@@ -3,8 +3,8 @@ import { state } from './state.js';
 import { runsText } from './settings.js';
 
 // The job predicts with the app closed: "works while it's open" is not the whole truth. Switched off, it is; unread
-// yet (Setup), it is on, as from the start.
-test("Settings' and Setup's how Satori runs, with the daily job", () => {
+// yet, it is on, as from the start.
+test('how Satori runs, as Settings and the first screen say it, with the daily job', () => {
   const RUNS = "Satori predicts on its own while it's open, and once a day with the app closed.";
   state.daily = null;
   expect(runsText()).toBe(RUNS);

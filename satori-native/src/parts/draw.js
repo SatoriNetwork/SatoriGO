@@ -1,4 +1,4 @@
-// What the site draws as shapes (its src/ui SVGs and style.css): icons, the trend line, the Game's and a model's charts,
+// What the site draws as shapes (its SVGs and style.css): icons, the trend line, the Game's and a model's charts,
 // a QR code and How Satori Works' pictures, with react-native-svg. A series is one path however long it is.
 import qrcode from 'qrcode-generator';
 import { useState } from 'react';

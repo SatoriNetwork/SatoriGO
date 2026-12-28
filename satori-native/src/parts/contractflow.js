@@ -1,5 +1,5 @@
-// Home's Satori contract card (docs/design/health.md#the-contract-card), pure: what the contract is for, whether a
-// prediction went to it this round, and what has to be in place for it to keep happening, each a check with its fix.
+// What Home's three chip cards check, pure: whether predictions are reaching the Satori contract, the Satori Service and
+// the Satori Network, and what has to be in place for that to keep happening, each a check with its fix.
 import { playerOf } from '../neuron/play.js';
 
 /** A prediction went to the contract this round: the app's batch, or the game played by hand. */
@@ -14,7 +14,7 @@ export function contractChecks(b) {
   const staked = b.wallet?.staked;
   const today = predictedToday(b);
   const fund = (who, address) => ({ fix: 'fund', address, who });
-  // first, in both modes: SATORI to take part with (the owner's words)
+  // first, in both modes: SATORI to take part with
   const satori = { id: 'satori', state: Number(b.wallet?.satori ?? 0) >= 1 ? 'ok' : 'bad', text: 'Must have at least 1 SATORI in your wallet to participate' };
   if (b.play === 'manual') {
     const byAlias = playerOf(staked) === 'alias';

@@ -1,4 +1,4 @@
-// The Models tab's views (src/ui/drill.js): what each row, the status and the drill-in show, from models() and
+// The Models tab's views (drill.js): what each row, the status and the drill-in show, from models() and
 // model(id) data. A fabricated model with two outputs proves the drill-in draws every output and its destinations.
 import { drillView, rowView, outcomesView, statusView, chartOf, qualityText, destinationView, numText, retrainView, ratioWords } from './drill.js';
 import { summaryOf, qualityOf, baseModels } from '../neuron/models.js';
@@ -202,7 +202,7 @@ describe('the list and the status', () => {
 
 });
 
-describe('Retrain in the drill-in\'s header (docs/design/models.md#retrain)', () => {
+describe('Retrain in the drill-in\'s header', () => {
   const model = (mark, o = {}) => ({ source: 'central', quality: { mark }, outputs: [{ forecast: { at: AT } }],
     retrain: { available: true, why: null, last: null }, ...o });
   const idle = { running: false, waiting: null, after: null, tried: 0, best: null, result: null };

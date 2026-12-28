@@ -3,7 +3,7 @@ import { skipText } from '../neuron/health.js';
 import { shortHash } from '../util.js';
 import { displayValueOf, directionToDisplay, orientationFor, orientationOf } from '../chain/streamOrientation.js';
 
-/** What Satori is, in one sentence: Setup's card opens on it, and index.html's descriptions (page.test.js holds them to it). */
+/** What Satori is, in one sentence: what the screen for no account on opens with. */
 export const WHAT_IS = 'Satori is an open network that pays people, and the machines they run, for predicting the future well.';
 
 export function fmtNum(n) {
@@ -94,7 +94,7 @@ const specOf = (r) => {
 };
 const nameOf = (names, u) => names?.get(u) ?? u;
 
-/** The Model column: the model, and its spec's companions by name (docs/design/engine.md). */
+/** The Model column: the model, and its spec's companions by name. */
 export function modelText(r, names) {
   if (!r.model) return '–';
   const spec = specOf(r);
@@ -103,7 +103,7 @@ export function modelText(r, names) {
   return r.model === 'bvar' ? `bvar · ${plus}` : `${r.model} · spec ${plus}`;
 }
 
-/** The engine model of a prediction in a few words (docs/design/engine.md), with its stream's spec. */
+/** The engine model of a prediction in a few words, with its stream's spec. */
 export function modelTitle(p, names) {
   const spec = specOf(p);
   const with_ = spec?.companions?.map((u) => nameOf(names, u)).join(', ');
@@ -141,7 +141,7 @@ export function fmtCadence(s) {
   return `${s} s`;
 }
 
-/** One of our streams for sale (nostr().market.selling's entry), or Free (docs/design/market.md). */
+/** One of our streams for sale (nostr().market.selling's entry), or Free. */
 export function saleText(sale) {
   if (!sale) return 'Free';
   const n = sale.buyers.filter((b) => !b.closing).length;
@@ -176,7 +176,7 @@ export function catalogTitle(s) {
 /** A Nostr pubkey, shortened: the first 8 and last 4 hex. */
 export const shortKey = (k) => (k ? `${k.slice(0, 8)}…${k.slice(-4)}` : '');
 
-/** A relay's state (nostr status) in a few words; a blocked one (ws:// on an https page, or in a build) is said once, BLOCKED_NOTE. */
+/** A relay's state (nostr status) in a few words; a blocked one (a ws:// address, which the app does not open) is said once, BLOCKED_NOTE. */
 export function relayText(r) {
   const ro = r.write ? '' : ' · read only';
   if (r.state === 'open') return `Connected${ro}`;
@@ -185,10 +185,10 @@ export function relayText(r) {
   return `Disconnected${r.error ? ` (${r.error})` : ''}; retrying${ro}`;
 }
 
-/** Under the relays, once, when one is blocked (docs/design/nostr.md#relays-and-the-read-only-flag). */
+/** Under the relays, once, when one is blocked. */
 export const BLOCKED_NOTE = "A ws:// relay can't be reached from this page (only wss:// can), so it is left out: it doesn't count as down.";
 
-/** A relay observation's value as sent (a dict as JSON): the hover title of obsText. */
+/** A relay observation's value as sent (a dict as JSON): for obsText, when it is no number. */
 export const rawText = (o) => (!o ? '' : typeof o.raw === 'string' ? o.raw : JSON.stringify(o.raw));
 
 /** A relay observation's value: as a number when it has one, the same as our `_pred` (predText); else as sent. */
@@ -203,7 +203,7 @@ export function predText(v) {
 
 export { catalogMatch } from '../nostr/satori.js';
 
-// ── Base (docs/design/base.md) ──
+// ── Base ──
 
 /** The Base RPC in plain words: the local test chain, or the hosts in failover order. */
 export function rpcText(b) {
@@ -316,7 +316,7 @@ export const unitText = (display) => orientationOf(display).unitLabel || (displa
 export const shareText = (share) => `${(share * 100).toLocaleString('en-US', { maximumSignificantDigits: 2 })}%`;
 
 /**
- * A Satori contract stream's votes (Streams › Contract Streams; docs/design/base.md#vote), base.voteStreams()'s row: the
+ * A Satori contract stream's votes (Streams › Contract Streams), base.voteStreams()'s row: the
  * default game's own share; a game not open for votes; else what was voted for it, and its share once any votes exist.
  */
 export function votesText(s) {
@@ -346,7 +346,7 @@ export function claimLine(name, r) {
 }
 
 /**
- * The Base card's note on who plays (docs/design/base.md): the neuron automatically, or the wallet by hand in
+ * The Base card's note on who plays: the neuron automatically, or the wallet by hand in
  * Satori Daily, never both (the engine refuses a staked wallet's own predictions). [before, after] the
  * "Satori Daily" link, or null (staked elsewhere, or not read yet).
  */

@@ -9,49 +9,49 @@ import { reactive, useChanges } from './reactive.js';
 import { readPref, readTime, SORT_KEY, NEXT_STEP_KEY } from './prefs.js';
 
 export const state = reactive({
-  screen: 'loading', // loading | elsewhere | fatal | damaged (the database file won't open) | setup | finish (an earlier version's wallet: Unlock once) | home
+  screen: 'loading', // loading | fatal | damaged (the database file won't open) | setup (no account has Satori on) | home
   engine: null, // the database's start: { step: 'open' } (src/db/opfs.js) then { step: 'ready' }; null before it begins
-  cached: null, // while loading on a revisit: the last visit's Home (src/ui/prefs.js snapshotOf), painted until live
-  lastCard: undefined, // a revisit's: the last visit's card (null: none), held on Home till Base answers (src/ui/home.js card)
-  tab: 'home', // game | home | models | streams | wallet | settings (the URL's #game … #settings; #models/<id> opens a model)
+  cached: null, // while loading on a revisit: the last visit's Home (prefs.js snapshotOf), painted until live
+  lastCard: undefined, // a revisit's: the last visit's card (null: none), held on Home till Base answers (screens/Home.js)
+  tab: 'home', // the page open, one of shell/pages.js's ids
   menuOpen: false, // the phone bar's menu (Streams, Wallet, Settings)
   now: Date.now() / 1000, // ticks every 30 s: relative times and the health's thresholds
   fatal: '',
-  busy: '', // what is running: '' | 'setup' | 'unlock'
+  busy: '', // what is running: '' | 'wallets' (another account opens) | 'setAside'
   // the keys
   alias: '', // the alias's Base address
-  serviceAlias: '', // the alias the Satori Service knows this app by (docs/design/wallets.md#an-alias-for-each-job)
+  serviceAlias: '', // the alias the Satori Service knows this app by
   contractAlias: '', // the alias on the Satori contract: stake with, the daily batch
   aliasError_offchain: '',
   aliasError_onchain: '',
-  retiredKeys: 0, // the earlier aliases and Nostr keys the record keeps (keepRetired): Backup's "Earlier keys"
-  keysFrom: '', // where the alias and the Nostr key came from: 'wallet' (derived) | 'random' (docs/design/wallets.md#derived-keys)
-  wallet: '', // the wallet's Base address (shown while locked)
-  wallets: { active: 1, wallets: [] }, // this app's wallets (src/wallets.js walletsView): the Wallets card, Setup's switch back
+  retiredKeys: 0, // the earlier aliases and Nostr keys the record keeps (keepRetired)
+  keysFrom: '', // where the alias and the Nostr key came from: 'wallet' (derived) | 'random'
+  wallet: '', // the Base address of the account in use
+  wallets: { active: 1, wallets: [] }, // the accounts with Satori on (src/wallets.js walletsView)
   copied: '',
-  shareSaid: false, // Share copied the invite link: the line saying what it earns (view.js)
-  // health (docs/design/health.md): the activity log's revision, and Home's answer
+  shareSaid: false, // Share copied the invite link: the line saying what it earns
+  // health: the activity log's revision, and Home's answer
   activityRev: 0,
   health: null,
-  // what the neuron is doing (src/neuron/work.js: { [task]: { task, step, done, total, since } }), and, at a pace a person
-  // can read (src/ui/hold.js), the hero's view ({ key, working, status, title, line }) and the action lines
+  // what the neuron is doing (neuron/work.js: { [task]: { task, step, done, total, since } }), and, at a pace a person
+  // can read (hold.js), the hero's view ({ key, working, status, title, line }) and the action lines
   work: {},
   hero: null,
   actionLine: '', // the wallet's action in progress: its card's line
   networkLine: '', // discover or subscribe, once it lasts a second
-  // Models (docs/design/models.md): the list and the open model live in src/ui/models.js's box; these say they changed
+  // Models: the list and the open model live in models.js's box; these say they changed
   modelsRev: 0,
-  modelSort: readPref(SORT_KEY, ['quality', 'name'], 'quality'), // quality | name: this device's choice (src/ui/prefs.js)
+  modelSort: readPref(SORT_KEY, ['quality', 'name'], 'quality'), // quality | name: this device's choice (prefs.js)
   sortOpen: false, // the Sort menu is open
-  modelTo: ['network', 'contract', 'relays'], // the filters on (where predictions go); not kept: each visit to the tab starts with all
-  modelOpen: '', // the drill-in's model id (#models/<id>), or ''
+  modelTo: ['network', 'contract', 'relays'], // the filters on (where predictions go); not kept: each visit to the page starts with all
+  modelOpen: '', // the open model's id, or ''
   modelRev: 0,
   modelOutput: 0, // whose inputs In shows (a model with several outputs)
   modelError: '',
   modelWidth: 320, // the Out block's width: the charts are drawn at it
-  modelHover: null, // { out, i }: the chart point under the pointer
+  modelHover: null, // { out, i }: the chart point under the finger
   engineWork: null, // the poll's or the Base batch's step, paced as Home's hero: { line, critical }
-  retrainRev: 0, // Retrain's statuses changed (they live in src/ui/models.js's box.retrains, out of the reactive state)
+  retrainRev: 0, // Retrain's statuses changed (they live in models.js's box.retrains, out of the reactive state)
   retrainError: '', // why the open model's Retrain could not start
   // central
   central: { url: '', registration: null, lastPoll: null, nextPoll: null, polling: false, lastSubmit: null, pending: 0, paused: false },
@@ -63,12 +63,12 @@ export const state = reactive({
   chipOpen: '', // Home's chip card open under the chips: '' | 'network' | 'contract' | 'relays'
   contractQr: '', // the address whose QR code it shows
   dayOpen: '', // the strip day opened on Home ('2026-10-24'), '' for none
-  day: null, // that day (src/neuron/day.js dayOf), its contract calls with their results; kept while it fades out
-  // the Game tab (src/ui/game.js, src/ui/gameflow.js): the streams to play in order, where the player is, their calls
-  gameScrub: null, // the Game chart under a finger: { streamId, i, x, y } (src/ui/game.js)
+  day: null, // that day (neuron/day.js dayOf), its contract calls with their results; kept while it fades out
+  // the Game (screens/Game.js, gameflow.js): the streams to play in order, where the player is, their calls
+  gameScrub: null, // the Game chart under a finger: { streamId, i, x, y }
   game: { loading: false, loaded: 0, error: '', rest: false, claimAmount: 0, by: null, round: null, streams: [], queue: [], split: 0, favorites: [], favs: 0, index: 0, picks: {},
     screen: 'play', move: '', sending: false, sendError: '', sent: null },
-  // the Streams tab's Contract Streams (src/ui/streams.js; docs/design/base.md#vote): base.voteStreams()'s (loaded: when, ms),
+  // the Streams page's Contract Streams (screens/ContractStreams.js): base.voteStreams()'s (loaded: when, ms),
   // the stream whose Vote composer is open (0: none), the vote's step at a readable pace, what it did, or why it could not
   votes: { loading: false, loaded: 0, error: '', balance: null, burned: null, streams: [] },
   voteOpen: 0,
@@ -76,10 +76,10 @@ export const state = reactive({
   voteDone: '',
   voteError: '',
   settingsError: '',
-  // the reward address (src/neuron/reward.js; Settings): { address, at, error, reading } as last read, what runs ('' | 'save' |
+  // the reward address (neuron/reward.js; the Satori Service page): { address, at, error, reading } as last read, what runs ('' | 'save' |
   // 'clear'), its step at Home's pace, the last result's words and error
   reward: { address: null, at: null, error: null, reading: false },
-  // the pool this wallet stakes with (src/neuron/pool.js; Service › Pool): as last read, what runs ('' | 'stake' |
+  // the pool this wallet stakes with (neuron/pool.js; the Satori Service page): as last read, what runs ('' | 'stake' |
   // 'unstake'), the last result's words and error
   pool: { address: null, name: null, commission: null, isPool: false, open: [], worker: null, workerError: null, at: null, error: null, reading: false },
   poolBusy: '',
@@ -90,31 +90,31 @@ export const state = reactive({
   rewardLine: '',
   rewardDone: '',
   rewardError: '',
-  walletsError: '', // the Wallets card's Add, Switch or Remove failed
-  // Nostr (docs/design/nostr.md): the flow's status, the last catalog
+  walletsError: '', // switching to another account failed
+  // Nostr: the flow's status, the last catalog
   nostr: { pubkey: '', npub: '', maxStreams: 0, centralWrite: false, userRelays: [], relays: [], subscriptions: [],
     watching: { streams: 0, sources: 0, found: 0, left: 0, at: null, error: null }, market: { selling: [], bought: [], error: null } },
-  marketBusy: '', // a paid-stream action in flight: 'sell:<stream>' | 'buy:<pubkey>:<stream>' | 'stop:<pubkey>:<stream>' (docs/design/market.md)
+  marketBusy: '', // a paid-stream action in flight: 'sell:<stream>' | 'buy:<pubkey>:<stream>' | 'stop:<pubkey>:<stream>'
   marketError: '',
-  // the Dev Fee tab (docs/design/devfee.md): shown only to a wallet in the dev fee's splitters; tree: devFeeOf's; did: the
+  // the Dev Fee page: shown only to a wallet in the dev fee's splitters; tree: devFeeOf's; did: the
   // card an action was asked from (its outcome shows there: result, txs, actionError); proposal: Redirect's tally
   devFee: { shown: false, tree: null, error: '', did: '', result: '', txs: [], actionError: '', proposal: null },
   devFeeBusy: '', // a Dev Fee action in flight: '<op>:<splitter>'
   devFeeGiveUp: '', // the splitter whose "Give up the authority" asks first
-  // the Admin tab (docs/design/admin.md): shown only to the Satori contract's admin; levers: adminState's; did: the card
+  // the Admin page: shown only to the Satori contract's admin; levers: adminState's; did: the card
   // whose action ran (its outcome shows there)
   admin: { shown: false, address: '', levers: null, error: '', did: '', result: '', txs: [], actionError: '' },
   adminBusy: '', // an Admin action in flight: its op
-  // the other special keys' tabs (docs/design/roles.md): of: rolesOf's ({ [id]: { holder, pending, isHolder, isPending,
+  // the other special keys' pages: of: rolesOf's ({ [id]: { holder, pending, isHolder, isPending,
   // held, values } }); did: the card ('<role>:<action>') whose action ran; ask: the card asking before it acts
   roles: { of: null, error: '', did: '', result: '', txs: [], actionError: '', ask: '' },
   rolesBusy: '', // a special key's action in flight: '<role>:<action>'
-  // the Safe tab (docs/design/safe.md): safes: base.safes()'s (null: not read); did: the card whose action ran; ask: the
+  // the Safe page: safes: base.safes()'s (null: not read); did: the card whose action ran; ask: the
   // card asking before it proposes
   safe: { safes: null, error: '', did: '', result: '', txs: [], actionError: '', ask: '' },
   safeBusy: '', // a Safe action in flight
   catalog: [],
-  // the track record (docs/design/track-record.md): records() as last read (while Streams shows), the scan's step at a
+  // the track record: records() as last read (while Streams shows), the scan's step at a
   // readable pace, the open stream's key and its record() (with its pairs), the whole list asked for
   records: [],
   watchLine: '',
@@ -130,7 +130,7 @@ export const state = reactive({
   subscribing: '', // `${pubkey}:${stream}` in flight
   networkError: '',
   relaysError: '',
-  // Base (docs/design/base.md): the status (window.satori.base()'s shape), what runs, the last action's result
+  // Base: the status (neuron/base.js status()'s shape), what runs, the last action's result
   base: {
     rpc: [], rpcSetting: '', maxFeeSetting: null, maxFeeGwei: null, localFork: false, explorer: null, config: null, error: '', round: null,
     alias: { address: '', eth: null, power: null, predictionPower: null, own: null, batchesLeft: null, lowEth: false, noGas: false, preload: null },
@@ -146,17 +146,16 @@ export const state = reactive({
   sendReview: null, // Send's review step: base.quoteSend()'s { asset, to, amount, fee: { gas, about, max } }, or null
   sendQuoting: false, // the review is being read (the fee's estimate)
   baseRpcError: '',
-  // the installed app (docs/design/pwa.md): status().app, status().storage
+  // what Home's health is told of installing the app (neuron/health.js): installed, as this one is
   app: { installed: false, canInstall: false, update: false, addTo: null },
   nextStepDismissed: readTime(NEXT_STEP_KEY), // Home's next-step card put away (Not now), s
-  phone: false, // a phone (a coarse pointer, or a small screen): Home's hero says "Keep Satori open · " while it works
-  storage: null, // { persisted, usage, quota }
-  daily: null, // the phone app's daily run (src/neuron/daily.js status()), read where that app runs it: Settings' row
-  version: '', // browser-<package version>+<git short sha> (main.js; Settings › This device)
-  // the database (docs/design/storage.md#recovery): the name a WAL DuckDB could not replay was set aside under
-  setAside: null, // the name a database file that would not open was set aside under ("Set aside and start again"), this page load
+  phone: false, // true here, once started: Home's hero says "Keep Satori open · " while it works
+  storage: null, // { persisted, usage, quota }: kept, with no size
+  daily: null, // the daily run (neuron/daily.js status()): Settings' row
+  version: '', // android-<package version>+<commit> (Settings › This device)
+  setAside: null, // the database file that would not open, left under this name by "Set aside and start again"
   setAsideError: '',
-  keyGone: null, // this browser's own key gone, its keys sealed with it ("Import the wallet again"): { wallet, connected, unlock, from }, this page load
+  keyGone: null, // why this account's keys can't be read, for shell/Before.js; nothing sets it
 });
 
 /** The state, for a screen: it is drawn again on every change. A part held by memo() or a list's rows needs its own. */

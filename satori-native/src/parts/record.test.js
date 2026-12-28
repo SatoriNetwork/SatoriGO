@@ -1,4 +1,4 @@
-// The Streams tab's Prediction streams card (docs/design/track-record.md#ui-streams): its status line, a row, a stream's
+// The Streams tab's Prediction streams card: its status line, a row, a stream's
 // detail and its chart, from records() / record() data.
 import { watchText, recordRow, recordDetail, recordChart, recordGroups, firstRows, SHOWN } from './record.js';
 import { sparkPath } from './format.js';

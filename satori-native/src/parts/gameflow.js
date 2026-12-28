@@ -1,5 +1,5 @@
-// The Game tab's flow (docs/design/base.md#the-game), pure: which streams it shows and in what order, when Submit
-// shows early, the chart's line and the latest value's words. src/ui/game.js draws it; main.js keeps its state.
+// The Game tab's flow, pure: which streams it shows and in what order, when Submit
+// shows early, the chart's line and the latest value's words. screens/Game.js draws it; app.js keeps its state.
 import { valueText } from './format.js';
 import { displayValueOf, directionToChain, directionToDisplay, orientationOf } from '../chain/streamOrientation.js';
 
@@ -7,7 +7,7 @@ const WAIT = { DuplicatePrediction: 'already predicted this round', AlreadyPredi
 
 /**
  * Already predicted this round (the app's own batch, say): played as if nothing were wrong,
- * and on Submit not sent, just done (owner, 2026-10-25: it doesn't matter, and must not confuse).
+ * and on Submit not sent, just done (it doesn't matter, and must not confuse).
  */
 export const played = (s) => s.blocked in WAIT;
 
@@ -53,7 +53,7 @@ export const favoritesIn = (queue, favorites = []) => queue.filter((s) => favori
 export const submitEarly = ({ index, favorites, picks, split = 0 }) => picks > 0 && ((favorites > 1 && index >= favorites) || (split > 0 && index >= split));
 
 /**
- * The latest value as the game shows it, above the chart: the number, Sentiment streams too (the owner, 2026-10-26), in
+ * The latest value as the game shows it, above the chart: the number, Sentiment streams too, in
  * the stream's own units: the chain keeps an integer with the adapter's `decimals` after the point (`display`; a
  * Sentiment stream's 18: 999999228392505300 is 0.999999); a price stream's tick as its price (valueText).
  */
@@ -110,7 +110,7 @@ export function linePoints(history, w = 100, h = 100) {
   return v.map((x, i) => `${+(i * w / (v.length - 1)).toFixed(2)},${+(span ? pad + (h - 2 * pad) * (1 - (x - lo) / span) : h / 2).toFixed(2)}`).join(' ');
 }
 
-/** Nothing to play: why, calmly, with what to do (CLAUDE.md, waits aren't problems). */
+/** Nothing to play: why, calmly, with what to do (a wait is not a problem). */
 export function nothingText(streams) {
   if (!streams.length) return 'No games on the Satori contract yet.';
   const why = streams.map((s) => s.blocked);
@@ -120,7 +120,7 @@ export function nothingText(streams) {
 
 /**
  * When the player can predict again after a play (unix seconds): the next round, at 00:00 UTC. Every daily game,
- * Sentiment ones included, takes one prediction a round (SatoriEngine.sol:762-769: M22 reverted, live since D8).
+ * Sentiment ones included, takes one prediction a round (SatoriEngine.sol).
  */
 export const opensAgain = (sent) => (sent.round + 1) * 86_400;
 

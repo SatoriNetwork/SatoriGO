@@ -1,4 +1,4 @@
-// The Dev Fee picture's layout (src/ui/devfeetree.js) for test/fake-satori.js's tree: A 60 % C, 40 % B; C and B 50/50.
+// The Dev Fee picture's layout (devfeetree.js) for test/fake-satori.js's tree: A 60 % C, 40 % B; C and B 50/50.
 import { publicKey, evmAddress } from '../keys/keys.js';
 import { DEFAULTS } from '../chain/config.js';
 import { createChain } from '../chain/index.js';

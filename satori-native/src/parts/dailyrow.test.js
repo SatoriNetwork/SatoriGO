@@ -1,4 +1,4 @@
-// What Settings' row of the daily run says (src/ui/dailyrow.js), from the run's status (src/neuron/daily.js status())
+// What Settings' row of the daily run says (dailyrow.js), from the run's status (neuron/daily.js status())
 // and the app's wallets: where the phone app runs the job.
 import { dailySentence, dailyWhen, dailyRows } from './dailyrow.js';
 import { fmtWhen } from './format.js';

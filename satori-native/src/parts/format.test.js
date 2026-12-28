@@ -68,7 +68,7 @@ test('networkLine: the Satori Service card in one line; its facts are under Deta
     .toBe('Sent 2 predictions Oct 15, 14:03, none accepted; kept for the next poll');
 });
 
-test('modelTitle: the engine model in a few words (the Streams table hover)', () => {
+test('modelTitle: the engine model in a few words (on an open stream)', () => {
   expect(modelTitle({ model: 'bar1', phi: -0.12345, weight: 0.8 })).toBe('Bayesian AR(1) on 12 h returns · φ −0.123 · weight 0.8');
   expect(modelTitle({ model: 'bar1', phi: 0, weight: 1 })).toBe('Bayesian AR(1) on 12 h returns · φ 0 · weight 1');
   expect(modelTitle({ model: 'naive' }))
@@ -184,7 +184,7 @@ test('BLOCKED_NOTE: said once under the relays when one cannot be reached', () =
   expect(BLOCKED_NOTE).toBe("A ws:// relay can't be reached from this page (only wss:// can), so it is left out: it doesn't count as down.");
 });
 
-test('rpcText, stepText: plain words on the card, the detail in the hover', () => {
+test('rpcText, stepText: plain words on the card', () => {
   const fork = { rpc: ['/rpc'], rpcSetting: '', localFork: true };
   expect(rpcText(fork)).toBe('Local test chain (a fork of Base Sepolia)');
   const build = { rpc: ['https://sepolia.base.org', 'https://base-sepolia-rpc.publicnode.com'], rpcSetting: '', localFork: false };
@@ -197,7 +197,7 @@ test('rpcText, stepText: plain words on the card, the detail in the hover', () =
   expect(stepText('somethingNew()')).toBe('somethingNew()');
 });
 
-test('playNote: the neuron plays on-chain automatically, Satori Daily by hand, never both with one wallet (docs/design/base.md)', () => {
+test('playNote: the neuron plays on-chain automatically, Satori Daily by hand, never both with one wallet', () => {
   const text = (d) => playNote(d)?.join('Satori Daily');
   expect(text('alias')).toBe("Your SATORI is staked with this app, so it can't also play Satori Daily by hand. "
     + 'Unstake to play manually.');
@@ -245,7 +245,7 @@ test('openingText: a revisit\'s wait, step by step', () => {
   expect(openingText({ step: 'ready' })).toBe('Opening… starting the app…'); // the database is open; the neuron starts
 });
 
-test('paid streams (docs/design/market.md): a sale and a buy in words', () => {
+test('paid streams: a sale and a buy in words', () => {
   expect(saleText(undefined)).toBe('Free');
   expect(saleText({ price: '0.001', buyers: [] })).toBe('0.001 SATORI each');
   expect(saleText({ price: '0.001', buyers: [{ closing: false }, { closing: true }, { closing: false }] })).toBe('0.001 SATORI each · 2 buying');
@@ -269,7 +269,7 @@ test('Referral: registered, held until Stake, or none; the note says what Stake 
   expect(stepText('setReferral(referrer)')).toBe('Wallet: registers who invited you');
 });
 
-test("a stream's value in its own units, a share of the round, a Contract Stream's votes (docs/design/base.md#vote)", () => {
+test("a stream's value in its own units, a share of the round, a Contract Stream's votes", () => {
   expect(valueText('999999228392505300', { decimals: 18 })).toBe('0.999999');
   expect(valueText('1234', null)).toBe('1,234.00');
   expect([0.42371, 0.01, 0.00012, 1].map(shareText)).toEqual(['42%', '1%', '0.012%', '100%']);

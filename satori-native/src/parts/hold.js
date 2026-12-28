@@ -1,5 +1,5 @@
 /* global requestAnimationFrame */
-// The pace of what Home says the neuron is doing (docs/design/health.md#work): slow enough to read, never far behind.
+// The pace of what Home says the neuron is doing: slow enough to read, never far behind.
 // A view is { key, working, … }: key is the step ('central:history') or 'idle'. A step stays at least HOLD_MS on screen
 // before another replaces it: its time begins once it is painted (the frame that draws it, then a task after that
 // paint), not when it was set, since a busy page (Home's first frame) paints late. At most two views wait: the next in

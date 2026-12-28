@@ -1,5 +1,5 @@
 // Home's "How Satori Works" card (the site's ui/how.js): folded like Activity; open, "What is Satori?" first, then five
-// pictures, each with the owner's sentence, and the way to the whole picture.
+// pictures, each with its sentence, and the way to the whole picture.
 import { Linking, View } from 'react-native';
 import { Picture } from '../parts/draw.js';
 import { Button, Fold } from '../parts/kit.js';

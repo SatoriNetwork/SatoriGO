@@ -1,8 +1,7 @@
 /* global requestAnimationFrame */
-// Home's chips glow while their channel has real traffic (src/traffic.js; docs/design/health.md#traffic). A burst
-// is one style update in the next frame; the glow then holds until GLOW_MS after the last message (one timer that
-// re-arms itself, none per message) and fades out in CSS. With prefers-reduced-motion it is a still tint for STILL_MS,
-// with no fades (style.css).
+// Home's chips glow while their channel has real traffic (src/traffic.js). A burst is one update in the next frame; the
+// glow then holds until GLOW_MS after the last message (one timer that re-arms itself, none per message) and fades out.
+// With less motion asked for it is a still tint for STILL_MS, with no fades.
 
 export const GLOW_MS = 1500;
 export const STILL_MS = 3000;
@@ -10,7 +9,7 @@ export const STILL_MS = 3000;
 /**
  * @param {object} o
  * @param {(channel: string, on: boolean) => void} o.apply sets the card's live state
- * @param {() => boolean} [o.reduced] prefers-reduced-motion
+ * @param {() => boolean} [o.reduced] whether the phone asks for less motion
  * @returns {(channel: string) => void} hit: traffic on that channel
  */
 export function createGlow({ apply, reduced = () => false, now = () => Date.now(),

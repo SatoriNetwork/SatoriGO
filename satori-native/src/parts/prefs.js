@@ -1,5 +1,5 @@
-// Per-device UI choices, kept as the theme is (src/ui/theme.js): localStorage, read and written in try/catch, since
-// storage may be blocked (then the default, for this page only). The Models tab's sort is one (docs/design/models.md),
+// Per-device UI choices, kept in localStorage (on the phone, platform/store.js), read and written in try/catch: where
+// there is none, the default holds. The Models tab's sort is one,
 // the last visit's Home is another (a snapshot painted at once on the next visit).
 
 export const SORT_KEY = 'satori-models-sort';
@@ -21,7 +21,7 @@ const local = () => {
   try {
     return globalThis.localStorage ?? null;
   } catch {
-    return null; // storage blocked
+    return null; // no storage
   }
 };
 
@@ -56,7 +56,7 @@ export function writePref(key, value, storage = local()) {
   }
 }
 
-// ── the last visit's Home (docs/design/health.md#the-last-visit) ──
+// ── the last visit's Home ──
 
 export const SNAPSHOT_KEY = 'satori-home';
 const chipOf = ({ state, tone, text }) => ({ state, tone, text });
@@ -75,7 +75,7 @@ export function snapshotOf({ health, base, at }) {
     alias: { batchesLeft: base.alias.batchesLeft } } : null };
 }
 
-/** The last visit's Home, or null (none, storage blocked, or not one this version wrote). */
+/** The last visit's Home, or null (none, no storage, or not one this version wrote). */
 export function readSnapshot(storage = local()) {
   try {
     const s = JSON.parse(storage?.getItem(SNAPSHOT_KEY) ?? 'null');
@@ -89,7 +89,7 @@ export function readSnapshot(storage = local()) {
 /** → whether it was kept */
 export const writeSnapshot = (snap, storage = local()) => writePref(SNAPSHOT_KEY, JSON.stringify(snap), storage);
 
-/** The last visit's Home dropped: another wallet opens next (docs/design/wallets.md#several-wallets). */
+/** The last visit's Home dropped: another wallet opens next. */
 export function dropSnapshot(storage = local()) {
-  try { storage?.removeItem(SNAPSHOT_KEY); } catch { /* storage blocked */ }
+  try { storage?.removeItem(SNAPSHOT_KEY); } catch { /* no storage */ }
 }

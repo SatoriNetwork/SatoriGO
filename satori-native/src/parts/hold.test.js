@@ -1,4 +1,4 @@
-// The hero's pace (docs/design/health.md#work): each step stays long enough to read, counts tick at once, the end waits
+// The hero's pace: each step stays long enough to read, counts tick at once, the end waits
 // a moment, and nothing piles up. Fake timers.
 import { createHold, HOLD_MS, GRACE_MS } from './hold.js';
 
@@ -44,7 +44,7 @@ describe('createHold', () => {
     expect(out).toEqual(['register']);
     jest.advanceTimersByTime(1);
     expect(out).toEqual(['register', 'observations']);
-    // no frame (a hidden tab): a second from when it was set; a frame that comes after the step gave way changes nothing
+    // no frame (the app in the background): a second from when it was set; a frame that comes after the step gave way changes nothing
     late(step('history'));
     jest.advanceTimersByTime(HOLD_MS);
     expect(out.at(-1)).toBe('history');

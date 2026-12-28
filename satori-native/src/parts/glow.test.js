@@ -1,5 +1,5 @@
-// Home's traffic glow (src/ui/glow.js): a burst is one style update in one frame, the glow holds while traffic
-// goes on and ends GLOW_MS after the last of it, cards are apart, and prefers-reduced-motion holds a still tint.
+// Home's traffic glow (glow.js): a burst is one style update in one frame, the glow holds while traffic
+// goes on and ends GLOW_MS after the last of it, cards are apart, and with less motion asked for it is a still tint.
 import { createGlow, GLOW_MS, STILL_MS } from './glow.js';
 
 function harness({ reduced = false } = {}) {
@@ -67,7 +67,7 @@ describe('glow', () => {
     expect(g.applied.at(-1)).toEqual(['base', false]);
   });
 
-  test('prefers-reduced-motion: a still tint while traffic was within STILL_MS (the CSS drops the fades)', () => {
+  test('less motion asked for: a still tint while traffic was within STILL_MS', () => {
     expect(STILL_MS).toBe(3000);
     const g = harness({ reduced: true });
     g.hit('central');

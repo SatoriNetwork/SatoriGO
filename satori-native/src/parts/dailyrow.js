@@ -1,5 +1,5 @@
-// What Settings' row of the daily run says (src/ui/settings.js), where the phone app runs the job: `d` is the run's
-// status (src/neuron/daily.js status()), null until read.
+// What Settings' row of the daily run says (screens/DailyRow.js), where the phone app runs the job: `d` is the run's
+// status (neuron/daily.js status()), null until read.
 import { fmtWhen } from './format.js';
 import { shortHash } from '../util.js';
 
