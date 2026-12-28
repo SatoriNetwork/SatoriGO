@@ -1171,7 +1171,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     },
 
     /**
-     * Our other streams, to the relays (owner, 2026-10-25: every stream this app produces is published unless private;
+     * Our other streams, to the relays (every stream this app produces is published unless private;
      * docs/design/nostr.md#our-other-streams): each `{ stream, name, description, value, at, cadence, source, tags }`
      * announced (34600) and observed (34601, its own seq) where we write. `source`: what it predicts (its
      * source_stream_name). A name one of our predicted relay streams has is that stream's: skipped. One run at a time.

@@ -123,7 +123,7 @@ export function createClosedWallets({ has, open, restKey, version, defaults, ws 
   let held = null; // the database open now: { file, close }
   const barred = new Set(); // files being switched to or removed
 
-  /** The run's own streams to the relays (CLAUDE.md: every stream we produce), once one is open; never fails the run. */
+  /** The run's own streams to the relays (every stream we produce), once one is open; never fails the run. */
   async function publish({ db, session, central, list }) {
     let nostr;
     try {
