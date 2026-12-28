@@ -1,8 +1,8 @@
 // The app's wiring: the website's src/main.js, the page taken out. It fills `state` and makes the calls; the frame and the
 // screens draw it. The wallet turns Satori on for an account and gives the section that account's alias and Nostr key
 // (keys); here each such account has its database, the one in use runs the neuron, and the day's run does the others'.
-// The wallet signs here only a fresh link (relinkWallet), on its own Sign screen; what else needs it refuses by the
-// logic's own path (NO_SIGNER).
+// What only the wallet signs, the logic asks of the open account's wallet (keys/connect.js over `provider`), and the person
+// answers on the wallet's own Sign screen. The day's job with the app closed has no signer.
 //
 //   app()                          // the phone's, one a JavaScript runtime: { actions, start(), runDaily() }
 //   const section = createApp({ db, keys, platform, store? })   // on whatever is given (the tests')
@@ -17,7 +17,7 @@
 //               when it was turned on) or null; record(entry) → the keys record of it (session.js); restKey() → what
 //               seals and opens it }
 //   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, version }
-//   provider: (address) → the app's wallet for that account, EIP-1193 (shell/walletProvider.js); none: it cannot sign
+//   provider: (address) → the app's wallet for that account, EIP-1193 (shell/walletProvider.js)
 //   store:    { appGet, appPut, readWallets, writeWallets } (wallets.js's)
 import './platform/globals'; // first: the day's job loads this file with no frame to install them
 import { formatEther, getAddress, isAddress, zeroAddress } from 'viem';
@@ -44,7 +44,7 @@ import { backfillHistory } from './neuron/history.js';
 import { createNostr, networkStreams, contractCalls } from './neuron/nostr.js';
 import { createDirect } from './neuron/direct.js';
 import { callResult, dayOf, dayRange, networkMark } from './neuron/day.js';
-import { createBase, NO_SIGNER } from './neuron/base.js';
+import { createBase } from './neuron/base.js';
 import { sendsToday } from './neuron/play.js';
 import { ROLE_IDS, doneText } from './neuron/roles.js';
 import { createReward } from './neuron/reward.js';
@@ -61,9 +61,6 @@ import { errorWords, isHttps, serial } from './util.js';
 import { defaultsFrom, BUILD_DEFAULTS } from './config.js';
 import { phone } from './platform/phone';
 
-export { NO_SIGNER }; // the screens' tests'
-/** The section holds no wallet signer. */
-const wallet = () => null;
 
 const WALLET_TASKS = ['stake', 'unstake', 'claim'];
 /** The website: what an invite link opens. */
@@ -98,6 +95,7 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
   let nostr = null; // the Nostr flow
   let central = null;
   let registration = null; // this start's register result
+  let wallet = () => null; // the wallet's signer for the account the neuron is up on (walletOf), asked at each act
   let linking = false; // a fresh link is being signed: the entry's link changes under the heartbeat
   let poller = null;
   let base = null; // the Base flow
@@ -168,6 +166,13 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
     const view = walletsView(list);
     return { ...view, wallets: view.wallets.filter(isOn(accounts.map((a) => a.address))).map((w) => ({ ...w, name: accounts.find((a) => same(a.address, w.address)).name || null })) };
   };
+  /**
+   * The wallet's signer of `address`, the account a neuron is up on. None with no screen (the day's job with the app
+   * closed signs nothing), and none once the section is on another account, so that what was asked under one is never
+   * signed by another.
+   */
+  const walletOf = (address) => () => (provider && screened && same(session.walletPublic.evmAddress, address)
+    ? connectedWallet({ address, name: 'Your wallet', provider: provider(address) }) : null);
   async function showWallets(list) {
     wallets = list;
     state.wallets = shown(list, await keys.accounts());
@@ -428,6 +433,7 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
     state.contractAlias = session.contractAlias.evmAddress;
     state.wallet = walletPublic.evmAddress;
     state.keysFrom = session.from;
+    wallet = walletOf(walletPublic.evmAddress);
     await showWallets(wallets);
     state.centralDefault = DEFAULT_CENTRAL;
     activity = createActivity({ db, onChange: () => { state.activityRev++; } });
@@ -787,16 +793,17 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
     if (tab === 'models') showModel(id.join('/'));
   }
 
-  /** What needs the wallet goes on, and the logic refuses it where it asks for the signer. */
+  /** What needs the wallet goes on: the wallet asks the person on its own Sign screen, and unlocks there. */
   const withWallet = (_slot, fn) => fn();
   /**
    * A fresh link to the alias, issued now: only the wallet signs one. It keeps it in the account's entry, where the
    * session reads it from, so it is registered at once with no start anew.
    */
   async function relinkWallet() {
-    if (!provider) throw new Error(NO_SIGNER);
-    const address = session.walletPublic.evmAddress;
-    const signer = toAccount(connectedWallet({ address, name: 'Your wallet', provider: provider(address) }));
+    const v = wallet();
+    if (!v) throw new Error('Unlock the wallet first.');
+    const address = v.evmAddress;
+    const signer = toAccount(v);
     const message = linkMessage({ alias: session.alias.evmAddress, wallet: address, issued: Math.floor(nowS()) });
     linking = true;
     try {
@@ -816,7 +823,7 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
     ADMIN_DONE, DEV_FEE_DONE, adminAction, baseAction, dayDetail, devFeeAction, go, marketAction, nowS, platform, playCalls,
     pollNow, readPoolNow, readRewardNow, recordOf, refreshAdmin, refreshBase, refreshDevFee, refreshNostr, refreshRoles,
     refreshSafe, relinkWallet, roleAction, safeAction, session, setAsideDb, setBaseSettings, setCentral, setPool, setReward,
-    setSubscribed, switchWallet, theSafe, wallet, walletOps, withWallet, leaveWorkerPool,
+    setSubscribed, switchWallet, theSafe, walletOps, withWallet, leaveWorkerPool,
     setDailyOn: daily.setOn,
     setServicePaused,
     get base() { return base; },

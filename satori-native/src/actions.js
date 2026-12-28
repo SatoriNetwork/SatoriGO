@@ -23,7 +23,7 @@ export function createActions(app) {
     ADMIN_DONE, DEV_FEE_DONE, adminAction, baseAction, dayDetail, devFeeAction, go, marketAction, nowS, platform,
     playCalls, pollNow, readPoolNow, readRewardNow, recordOf, refreshAdmin, refreshBase, refreshDevFee, refreshNostr,
     refreshRoles, refreshSafe, relinkWallet, roleAction, safeAction, session, setAsideDb, setBaseSettings, setCentral,
-    setDailyOn, setServicePaused, setPool, setReward, setSubscribed, switchWallet, theSafe, wallet, walletOps, withWallet, leaveWorkerPool,
+    setDailyOn, setServicePaused, setPool, setReward, setSubscribed, switchWallet, theSafe, walletOps, withWallet, leaveWorkerPool,
   } = app;
 
   const SEARCH_PAUSE_MS = 300;
@@ -243,8 +243,7 @@ export function createActions(app) {
       // a part is the wallet's own
       if (name === 'baseClaim' && !(await app.base.claimNeedsWallet().catch(() => true))) return actions[name]();
       // Claim and Stake are transactions: no gas is said before trying (and before Unlock), after a fresh read (it may have just come)
-      // With no signer no gas would let it sign: nothing is said of gas, and the action refuses at once
-      const noGas = () => wallet() && (name === 'baseClaim' ? state.base.wallet.lowEth && NEED_GAS
+      const noGas = () => (name === 'baseClaim' ? state.base.wallet.lowEth && NEED_GAS
         : name === 'baseDelegate' && (state.base.alias.noGas ? NEED_ALIAS_GAS : state.base.wallet.lowEth && NEED_STAKE_GAS));
       if (noGas()) await app.base.refresh().then((v) => { state.base = v; }, () => {});
       if (noGas()) return void Object.assign(state, { baseDid: name === 'baseClaim' ? 'claim' : 'stake', baseResult: '', baseTxs: [], baseError: noGas() });

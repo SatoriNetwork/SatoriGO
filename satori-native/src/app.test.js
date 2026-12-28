@@ -3,17 +3,27 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApp, NO_SIGNER } from './app.js';
+import { createApp } from './app.js';
+import { privateKeyToAccount } from 'viem/accounts';
 import { E18, fakeSatori } from '../test/fake-satori.js';
+import { DECLINED } from './chain/index.js';
 import { createDailyTask } from './dailytask.js';
 import { openNodeDb } from './db/driver-node.js';
 import { openDb } from './db/index.js';
+import { NEED_ALIAS_GAS, NEED_GAS } from './neuron/base.js';
 import { evmAddress, publicKey } from './keys/keys.js';
 import { nostrPubkey, signEvent } from './nostr/event.js';
 import { observationEvent, relayUuid } from './nostr/satori.js';
 import { dropSnapshot, readSnapshot } from './parts/prefs.js';
 import { state } from './parts/state.js';
 import { FIRST_FILE } from './wallets.js';
+
+// each neuron's way to its wallet, as it is handed to the Base flow
+const signers = vi.hoisted(() => []);
+vi.mock('./neuron/base.js', async (load) => {
+  const real = await load();
+  return { ...real, createBase: (o) => (signers.push(o.wallet), real.createBase(o)) };
+});
 
 const hex = (byte) => byte.repeat(32);
 const address = (byte) => evmAddress(publicKey(Uint8Array.from(Buffer.from(hex(byte), 'hex'))));
@@ -79,6 +89,7 @@ beforeEach(() => {
   kv = new Map();
   list = null;
   asked = [];
+  signers.length = 0;
   vi.stubGlobal('fetch', vi.fn(async (url) => {
     asked.push(String(url?.url ?? url));
     throw new TypeError('no network in this test');
@@ -401,30 +412,6 @@ describe('opening the section', () => {
 describe('what a person does', () => {
   beforeEach(async () => {
     await app.start();
-  });
-
-  it('refuses what only the wallet can sign, in that action\'s own place', async () => {
-    await app.actions.baseRelink();
-    expect(state.baseError).toBe(NO_SIGNER);
-    state.baseError = '';
-    await app.actions.walletAction('card', 'baseRelink');
-    expect(state.baseError).toBe(NO_SIGNER);
-  });
-
-  it('refuses Stake and Claim at once, with no word of gas to add first, as no gas would let it sign', async () => {
-    const chain = fakeSatori(); // neither the wallet nor the alias holds any ETH
-    chain.s.rewards[ONE.toLowerCase()] = E18; // a claim that is the wallet's own to sign
-    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
-      if (new URL(url.url ?? url).origin !== DEFAULTS.rpc) throw new TypeError('no network in this test');
-      return new Response(JSON.stringify(await chain.rpc.http(JSON.parse(init.body))), { headers: { 'content-type': 'application/json' } });
-    }));
-    await app.actions.baseRefresh();
-    await until(() => expect([state.base.alias.noGas, state.base.wallet.lowEth]).toEqual([true, true]));
-    for (const name of ['baseDelegate', 'baseClaim']) {
-      state.baseError = '';
-      await app.actions.walletAction('card', name);
-      expect([name, state.baseError]).toEqual([name, NO_SIGNER]);
-    }
   });
 
   it('says why a request to a keyed Base RPC failed, without the key or the address it was sent to', async () => {
@@ -1079,5 +1066,121 @@ describe('the day\'s run', () => {
     expect(held).toEqual([]);
     keys.accounts = accounts;
     expect((await run()).ran).toBe(true);
+  }, 30_000);
+});
+
+// The wallet of each account, as shell/walletProvider.js gives it: `asked` is what was put on its Sign screen, `answer`
+// what the person did there (at first, Reject).
+function wallets() {
+  const put = [];
+  const w = { asked: put, answer: () => { throw Object.assign(new Error('User rejected the request.'), { code: 4001 }); } };
+  w.provider = vi.fn((address) => ({
+    async request({ method, params }) {
+      if (method === 'eth_requestAccounts') return [address];
+      if (method === 'eth_chainId') return '0x14a34'; // the fake chain's: Base Sepolia
+      put.push({ address, method, params });
+      return w.answer(method, params);
+    },
+  }));
+  return w;
+}
+
+describe('what only the wallet signs', () => {
+  const me = ONE.toLowerCase();
+  const alias = address('3a');
+  let w, chain;
+  /** The section on ONE, with its wallet, over a chain where the wallet and the alias hold `eth`. */
+  const section = async ({ eth = { [me]: 10n ** 17n, [alias]: 10n ** 16n }, arrange = () => {} } = {}) => {
+    w = wallets();
+    chain = fakeSatori({ eth });
+    arrange(chain.s);
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      if (new URL(url.url ?? url).origin !== DEFAULTS.rpc) throw new TypeError('no network in this test');
+      return new Response(JSON.stringify(await chain.rpc.http(JSON.parse(init.body))), { headers: { 'content-type': 'application/json' } });
+    }));
+    app = make({ provider: w.provider });
+    await app.start();
+    await app.actions.baseRefresh();
+    await until(() => expect(state.base.wallet.staked).toBe('none'));
+  };
+  const what = () => w.asked.map((x) => [x.address, x.method]);
+
+  it('asks the account the section is open on, and says a no in that action\'s own place, usable again', async () => {
+    await section();
+    for (const time of [1, 2]) {
+      await app.actions.walletAction('card', 'baseDelegate');
+      expect([state.baseError, state.baseBusy]).toEqual([DECLINED, '']);
+      expect(what()).toEqual(Array(time).fill([ONE, 'eth_sendTransaction']));
+    }
+    await app.actions.baseRelink();
+    expect([state.baseError, state.baseBusy]).toEqual([DECLINED, '']);
+    expect(what().at(-1)).toEqual([ONE, 'personal_sign']);
+  });
+
+  it('says there is no gas before anything is asked of the wallet', async () => {
+    await section({ eth: {}, arrange: (s) => { s.rewards[me] = E18; } });
+    for (const [name, said] of [['baseDelegate', NEED_ALIAS_GAS], ['baseClaim', NEED_GAS]]) {
+      state.baseError = '';
+      await app.actions.walletAction('card', name);
+      expect([name, state.baseError]).toEqual([name, said]);
+    }
+    expect(w.asked).toEqual([]);
+  });
+
+  it('asks a claim\'s parts one by one, each no said by its part', async () => {
+    await section({ eth: { [me]: 10n ** 17n }, arrange: (s) => { s.rewards[me] = E18; s.airdrop[me] = E18; } });
+    await app.actions.walletAction('card', 'baseClaim');
+    expect(what()).toEqual([[ONE, 'eth_sendTransaction'], [ONE, 'eth_sendTransaction']]);
+    expect(state.baseResult).toContain(`Rewards: failed: ${DECLINED}`);
+    expect(state.baseResult).toContain(`Airdrop: failed: ${DECLINED}`);
+    expect(state.baseBusy).toBe('');
+  });
+
+  it('a no to a vote\'s permit asks nothing more; a no to its transaction, after the permit is signed, is said too', async () => {
+    await section({ arrange: (s) => {
+      s.balance[me] = 10n * E18;
+      s.streams[2] = { game: 2, named: false, cadence: 1440, history: [], name: 'gold' };
+      s.approved[2] = true;
+    } });
+    await app.actions.voteNow(2, '1');
+    expect(what()).toEqual([[ONE, 'eth_signTypedData_v4']]);
+    expect([state.voteError, state.baseBusy]).toEqual([DECLINED, '']);
+    const no = w.answer;
+    const key = privateKeyToAccount(`0x${hex('11')}`); // ONE's
+    w.answer = (method, params) => (method === 'eth_signTypedData_v4' ? key.signTypedData(JSON.parse(params[1])) : no());
+    await app.actions.voteNow(2, '1');
+    expect(what().slice(1)).toEqual([[ONE, 'eth_signTypedData_v4'], [ONE, 'eth_sendTransaction']]);
+    expect([state.voteError, state.baseBusy]).toEqual([DECLINED, '']);
+  });
+
+  it('signs with the account it is on now, and an earlier account\'s signer signs nothing', async () => {
+    await section();
+    const earlier = signers.at(-1);
+    expect(earlier().evmAddress).toBe(ONE);
+    turnOn(TWO);
+    on = [TWO]; // ONE turned off in the wallet: the day's job ends the section and opens it on TWO
+    await app.runDaily();
+    expect(state.wallet).toBe(TWO);
+    expect(earlier()).toBeNull();
+    expect(signers.at(-1)().evmAddress).toBe(TWO);
+    await app.actions.baseRelink();
+    expect(what().at(-1)).toEqual([TWO, 'personal_sign']);
+  }, 30_000);
+
+  it('gives the day\'s job alone no signer; a screen that opens the section has one', async () => {
+    kv.set('daily', { on: true, minute: 0 });
+    w = wallets();
+    const during = [];
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      during.push(signers.at(-1)?.() ?? null);
+      throw new TypeError('no network in this test');
+    }));
+    app = make({ provider: w.provider });
+    await app.runDaily();
+    expect(during.length).toBeGreaterThan(0);
+    expect(during.filter(Boolean)).toEqual([]);
+    expect(w.provider).not.toHaveBeenCalled();
+    await app.start();
+    expect(signers.at(-1)().evmAddress).toBe(ONE);
   }, 30_000);
 });
