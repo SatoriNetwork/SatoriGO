@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { offered } from '../neuron/pool.js';
 import { shortHash } from '../util.js';
-import { Actions, Badge, Button, Card, CodeBlock, Field } from '../parts/kit.js';
-import { ServicePause } from '../parts/parts.js';
+import { Actions, Badge, Button, Card, Field } from '../parts/kit.js';
+import { Beside, ServicePause } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
@@ -28,11 +28,13 @@ const Spin = ({ testID }) => {
   return <ActivityIndicator testID={testID} size="small" color={c.accent} />;
 };
 
-/** "Now" and what it is, in a row that wraps. */
-const Now = ({ label, children }) => (
+/** "Now" and what it is, in a row that wraps, its button at the row's right end. */
+const Now = ({ label, side, testID, children }) => (
   <View style={{ marginTop: 10 }}>
     <T label>{label}</T>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</View>
+    <Beside side={side}>
+      <View testID={testID} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>{children}</View>
+    </Beside>
   </View>
 );
 
@@ -58,12 +60,11 @@ export function RewardCard({ a }) {
   return (
     <Card title="Reward address" testID="service-reward">
       <T muted small>Where the Satori Service sends this app&apos;s rewards. Not set, they go to your wallet.</T>
-      <Now label="Now">
+      <Now label="Now" testID="reward-value" side={r.address ? <Button small testID="reward-copy" label={s.copied === 'reward-address' ? 'Copied' : 'Copy'} onPress={() => a.copy('reward-address', r.address)} /> : null}>
         {r.address ? <T testID="reward-address" mono>{shortHash(r.address)}</T> : null}
-        {r.whose ? <Badge testID="reward-whose">{WHOSE[r.whose] ?? ''}</Badge> : null}
+        {r.whose ? <Badge testID="reward-whose" style={{ alignSelf: 'center' }}>{WHOSE[r.whose] ?? ''}</Badge> : null}
         {r.address ? null : <T testID="reward-none" style={{ flexShrink: 1 }}>{rewardWhen(r)}</T>}
         {r.reading && !busy ? <Spin testID="reward-reading" /> : null}
-        {r.address ? <Button small testID="reward-copy" label={s.copied === 'reward-address' ? 'Copied' : 'Copy'} onPress={() => a.copy('reward-address', r.address)} /> : null}
       </Now>
       {r.whose === 'alias' ? <T testID="reward-alias" error small style={{ marginTop: 8 }}>That is this app&apos;s alias: this app claims rewards only from the wallet, so rewards sent there aren&apos;t claimed here. Save another address, or Clear to send them to your wallet.</T> : null}
       {r.error ? (
@@ -116,7 +117,7 @@ export function PoolCard({ a }) {
         </View>
       ) : null}
       {open.length ? (
-        <View testID="pool-open" style={{ marginTop: 10, gap: 8, alignItems: 'flex-start' }}>
+        <View testID="pool-open" style={{ marginTop: 10, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <T label>Open pools</T>
           {open.map((x) => <Button small key={x.address} testID="pool-pick" label={`${x.name || shortHash(x.address)} · ${feeText(x)}`} onPress={() => setAddress(x.address)} />)}
         </View>
@@ -139,9 +140,8 @@ export function WorkerPoolCard({ a }) {
   return (
     <Card title="Worker" testID="worker-pool-card">
       <T muted small>A pool can list this app as one of its workers without asking. If that pool isn&apos;t yours, leave it.</T>
-      <Now label="Pool">
+      <Now label="Pool" side={p.worker ? <Button small testID="worker-pool-leave" disabled={!!s.poolBusy} label={s.poolBusy === 'leave' ? 'Leaving…' : 'Leave pool'} onPress={() => a.leaveWorkerPool()} /> : null}>
         <T testID="worker-pool-now">{now}</T>
-        {p.worker ? <Button small testID="worker-pool-leave" disabled={!!s.poolBusy} label={s.poolBusy === 'leave' ? 'Leaving…' : 'Leave pool'} onPress={() => a.leaveWorkerPool()} /> : null}
       </Now>
       {s.workerPoolError ? <Alert testID="worker-pool-error">{s.workerPoolError}</Alert> : null}
     </Card>
@@ -159,9 +159,9 @@ export function CentralCard({ a }) {
     <Card title="Satori Service address" testID="service-central">
       <T muted small>Where the app gets its streams and sends its predictions.</T>
       <Field label="Satori Service address" placeholder={s.centralDefault} keyboardType="url" value={url} onChangeText={setUrl} onSubmitEditing={save} />
-      <T muted small style={{ marginTop: 8 }}>Now:</T>
-      <CodeBlock testID="central-url">{s.central.url}</CodeBlock>
-      <T muted small style={{ marginTop: 8 }}>{`Empty: the default, ${s.centralDefault}.`}</T>
+      <T muted small selectable style={{ marginTop: 8 }}>
+        {'Now: '}<T testID="central-url" mono>{s.central.url}</T>{`. Empty: the default, ${s.centralDefault}.`}
+      </T>
       {s.settingsError ? <Alert testID="central-error">{s.settingsError}</Alert> : null}
       <Actions><Button kind="primary" testID="central-save" label="Save" onPress={save} /></Actions>
     </Card>

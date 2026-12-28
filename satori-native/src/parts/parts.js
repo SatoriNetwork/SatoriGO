@@ -8,6 +8,14 @@ import { useAppState } from './state.js';
 import { T } from './text.js';
 import { toneOf, useColors } from './style.js';
 
+/** What is said, taking the row, with `side` (its button) at the row's right end. */
+export const Beside = ({ side, style, children }) => (
+  <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 12 }, style]}>
+    <View style={{ flex: 1 }}>{children}</View>
+    {side}
+  </View>
+);
+
 /** Facts, a label over its value. */
 export const Facts = ({ children, style }) => <View style={[{ marginTop: 12 }, style]}>{children}</View>;
 

@@ -2,7 +2,9 @@
 // control calling the action it calls there.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { state } from '../parts/state.js';
+import { MONO } from '../parts/style.js';
 import Service from './Service.js';
+import { look, sideBySide } from './testLayout.js';
 
 
 const ALIAS = '0xAbC0000000000000000000000000000000001234';
@@ -323,4 +325,17 @@ test('the keyboard’s Go sends a form, as Enter does on the website; not while 
   await type('Satori Service address', 'https://mine.test');
   await go('Satori Service address');
   expect(a.saveCentral).toHaveBeenCalledWith({ url: 'https://mine.test' });
+});
+
+test('laid out as on the website: the tag beside the reward address, Copy at the row’s end; Open pools with its pools; the Service’s address in its sentence', async () => {
+  state.reward = { address: ALIAS, at: 1, error: null, reading: false, whose: 'wallet' };
+  state.pool = pool({ open: [{ address: POOL, name: 'Lake', commission: 5 }] });
+  await draw();
+  const tag = screen.getByTestId('reward-whose');
+  expect(look(tag).alignSelf).toBe('center');
+  expect(sideBySide(byId('reward-address'), byId('reward-copy'))).toBe(true);
+  expect(look(byId('reward-value').parent).flex).toBe(1); // it takes the row, so Copy ends it
+  expect(sideBySide(screen.getByText('Open pools'), screen.getByRole('button', { name: 'Lake · 5% fee' }))).toBe(true);
+  expect(screen.getByText('Now: https://central.test. Empty: the default, https://default.test.')).toBeTruthy();
+  expect(look(byId('central-url')).fontFamily).toBe(MONO);
 });
