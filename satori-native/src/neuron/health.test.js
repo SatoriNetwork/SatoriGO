@@ -824,6 +824,63 @@ describe('address changes: a quiet note on Home for 24 h, and in the feed (the s
   });
 });
 
+describe('no wallet signer (base.signer false): an account not staked with this app is told of no stake it cannot make', () => {
+  const days = [...Array.from({ length: 3 }, (_, k) => open(NOW - (2 - k) * D - 3 * H, NOW - (2 - k) * D - 2 * H)), good(NOW - 2 * H)];
+  const noGas = { eth: '0', lowEth: true, noGas: true, batchesLeft: 0 };
+  const unstaked = (wallet = {}, o = {}) => base({ play: 'auto', wallet: { satori: '100', eth: '0.1', staked: 'none', ...wallet }, ...o });
+  const elsewhere = () => unstaked({ staked: 'other', stakedWith: '0x' + 'ab'.repeat(20) });
+  const CASES = {
+    'the Stake card': () => ({ base: unstaked() }),
+    'staked elsewhere': () => ({ base: elsewhere() }),
+    'under 1 SATORI': () => ({ base: unstaked({ satori: '0' }) }),
+    'the next step, ETH': () => ({ rows: days, base: unstaked({ eth: '0', lowEth: true }, { alias: noGas }) }),
+    'the next step, gas': () => ({ rows: days, base: unstaked({}, { alias: noGas }) }),
+  };
+  const none = (o) => health({ ...o, base: { ...o.base, signer: false } });
+
+  test('not staked, SATORI in the wallet: no Stake card; the chip keeps the fact', () => {
+    const h = none(CASES['the Stake card']());
+    expect([h.reasons, h.action, h.channels.contract.text]).toEqual([[], null, 'Not staked']);
+  });
+  test('staked with another address: the fact alone, with no button', () => {
+    const h = none(CASES['staked elsewhere']());
+    expect(h.action).toEqual({ id: 'staked-elsewhere',
+      text: "Your wallet is staked with another address, so this app doesn't send its predictions to the Satori contract." });
+    expect(h.channels.contract.text).toBe('Staked elsewhere');
+  });
+  test('under 1 SATORI: the Satori Service sentence alone, by hand too, with Get SATORI; the hero keeps the fact', () => {
+    const h = none(CASES['under 1 SATORI']());
+    expect(h.action).toEqual({ id: 'next-step', text: 'Hold 250 SATORI or more to earn on the Satori Service.', button: 'Get SATORI',
+      do: 'receive', dismiss: 'Not now' });
+    expect(h.line).toContain('earning nothing yet');
+    expect(none({ base: unstaked({ satori: '0' }, { play: 'manual', price: 0.1833 }) }).action.text)
+      .toBe('Hold 250 SATORI or more (about $46 today) to earn on the Satori Service.');
+  });
+  test("the next step is not Base ETH into the wallet to stake", () => {
+    expect(ids(none(CASES['the next step, ETH']()))).toEqual([]);
+  });
+  test('the next step is not gas for this app to stake with', () => {
+    expect(ids(none(CASES['the next step, gas']()))).toEqual([]);
+  });
+  test('staked with this app: every gas line as with a signer', () => {
+    for (const o of [{ rows: days, base: staked({ alias: { ...noGas, power: '100' } }) },
+      { rows: days, base: staked({ alias: { ...noGas, power: '100' }, wallet: { satori: '100', eth: '0', lowEth: true, staked: 'alias' } }) },
+      { rows: days, base: staked({ play: 'manual' }) },
+      { base: staked({ wallet: { satori: '0.5', eth: '0.1', staked: 'alias' }, play: 'auto' }) }]) {
+      const h = health(o);
+      expect(h.reasons.length).toBeGreaterThan(0);
+      expect(none(o)).toEqual(h);
+    }
+  });
+  test('with a signer every line is as before', () => {
+    for (const [name, of] of Object.entries(CASES)) {
+      const o = of();
+      expect([name, health({ ...o, base: { ...o.base, signer: true } })]).toEqual([name, health(o)]);
+      expect([name, health(o).reasons.some((r) => /[Ss]take with this app|Base ETH|preload|Hold 1 SATORI/.test(r.text))]).toEqual([name, true]);
+    }
+  });
+});
+
 describe('the next step (the owner, 2026-10-27): a nudge toward predicting on the contract by itself', () => {
   const days = (n) => Array.from({ length: n }, (_, k) => open(NOW - (n - 1 - k) * D - 3 * H, NOW - (n - 1 - k) * D - 2 * H));
   const manual = staked({ play: 'manual' });

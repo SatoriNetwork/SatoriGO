@@ -247,13 +247,15 @@ function baseReasons({ rows, base }) {
   }
   if (base.error || !base.config) return out;
   // advice: the card offers it; the chip keeps the plain "Not staked" (off)
-  if (d === 'none' && Number(base.wallet.satori) >= 1) { // the contract takes 1 SATORI (contractflow.js): under it, next-step
+  // no wallet signer (base.signer false): only its signature stakes, so no card asks for a stake
+  if (d === 'none' && base.signer !== false && Number(base.wallet.satori) >= 1) { // the contract takes 1 SATORI (contractflow.js): under it, next-step
     out.push(reason('stake', 'contract', { text: 'Stake with this app to earn on the Satori contract.', button: 'Stake', act: { do: 'stake' } }));
   }
   // staked with another address (another app's alias: a new phone, a restore): Stake moves it here in one step
   if (d === 'other') {
-    out.push(reason('staked-elsewhere', 'contract', { text: "Your wallet is staked with another address, so this app doesn't send "
-      + 'its predictions to the Satori contract. Stake with this app to move the stake here.', button: 'Stake here', act: { do: 'stake' } }));
+    const fact = "Your wallet is staked with another address, so this app doesn't send its predictions to the Satori contract.";
+    out.push(reason('staked-elsewhere', 'contract', base.signer === false ? { text: fact }
+      : { text: `${fact} Stake with this app to move the stake here.`, button: 'Stake here', act: { do: 'stake' } }));
   }
   // the wallet is the alias's only staker, and its SATORI is more than the power booked: unstaking underflows until the fix
   if (d === 'alias' && base.wallet?.inSync === false) {
@@ -315,12 +317,15 @@ const dollars = (n, price, today = '') => {
 /**
  * Under 1 SATORI: what each reward needs, its price beside it when known (most assume
  * crypto is dear), and that the contract's is earned staked with this app (the SATORI stays in the wallet:
- * delegatePredictionPower) or by hand, the Satori Service's by holding.
+ * delegatePredictionPower) or by hand, the Satori Service's by holding. With no wallet signer and not staked with this app,
+ * neither of the contract's two can be done: the Service's alone.
  */
-const satoriText = ({ price, play }) => 'Your wallet holds under 1 SATORI, so its predictions earn no rewards yet. '
-  + `Hold 1 SATORI or more${dollars(1, price, ' today')} ${play === 'manual' ? 'and play the game to earn on the Satori contract.'
-    : 'and stake it with this app to earn on the Satori contract: staked, it stays in your wallet.'} `
-  + `Hold ${SERVICE_STAKE} or more${dollars(SERVICE_STAKE, price)} to earn on the Satori Service too.`;
+const satoriText = ({ price, play, signer, wallet }) => (signer === false && wallet.staked !== 'alias'
+  ? `Hold ${SERVICE_STAKE} SATORI or more${dollars(SERVICE_STAKE, price, ' today')} to earn on the Satori Service.`
+  : 'Your wallet holds under 1 SATORI, so its predictions earn no rewards yet. '
+    + `Hold 1 SATORI or more${dollars(1, price, ' today')} ${play === 'manual' ? 'and play the game to earn on the Satori contract.'
+      : 'and stake it with this app to earn on the Satori contract: staked, it stays in your wallet.'} `
+    + `Hold ${SERVICE_STAKE} or more${dollars(SERVICE_STAKE, price)} to earn on the Satori Service too.`);
 const NEXT_STEP = {
   satori: [satoriText, 'Get SATORI', 'receive'],
   eth: ['To earn more, let this app predict for you each day. The first step: add a little Base ETH to your wallet.', 'Open Wallet', 'receive'],

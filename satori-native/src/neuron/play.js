@@ -14,12 +14,14 @@ export const sendsToday = ({ play, staked }) => (play === 'manual' ? playerOf(st
  * neither the contract nor the Satori Service rewards it), 'eth' (Base ETH in the wallet:
  * Preload gas and Stake spend it), 'gas' (gas preloaded to this app's address: Stake needs it there first, then each
  * day's batch), 'stake' (staked with this app), 'auto' (Automatic, not by hand). null: nothing missing, or the balance
- * not read yet.
+ * not read yet. With no wallet signer (signer false) and not staked with this app: 'satori' or null, as only the wallet's
+ * signature stakes.
  */
 export function nextStep(b) {
   if (!b?.config || b.play == null || b.wallet?.satori == null) return null;
   if (Number(b.wallet.satori) < 1) return 'satori';
   const staked = b.wallet?.staked === 'alias';
+  if (b.signer === false && !staked) return null;
   const gas = staked ? !(b.alias?.noGas || b.alias?.lowEth) : !b.alias?.noGas; // before staking: enough for Stake's own
   if ((!staked || !gas) && (b.wallet?.lowEth || !(Number(b.wallet?.eth) > 0))) return 'eth';
   if (!gas) return 'gas';

@@ -21,8 +21,10 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/neuron/{base,work}.js`, `src/chain/index.js` and their tests: no Send of the section's own (`send`, `quoteSend`, `checkSend`, the chain's `sendEth`, `sendSatori` and `sendFee`, the `send` task), as Send is the wallet's own screen
 - `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker; and `status()` says `signer`, false with no wallet signer, as in the app, where no card then tells a person to stake
 - `src/neuron/dailywallet.js`: its comment on `has` and `open` names no `hasDatabase`, as there is none: `app.js` says every account's database is there and `openOpfsDb` makes a missing one. It takes `adopt`, by which an account never opened gets its keys record in the run that holds its database, so that a switch closes it. And a wallet's run, the one in use included, ends with `db.keepHistorySpan`, which the website leaves to the relays' hourly pass: here the app is mostly closed, so an account only the day's run touches would never get that pass, its observations would grow without end, and the poll's read would outlast the time Android gives the job
-- `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`
-- `src/neuron/health.test.js`: it expects the app's words where the site's say a browser's
+- `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`; and with no wallet signer (`signer` false), for an account not staked with this app, no card tells a person to stake with it or to put Base ETH or SATORI anywhere to stake or to play: no Stake card, "staked with another address" is the fact with no button, and under 1 SATORI only the Satori Service's sentence
+- `src/neuron/play.js`: for the same, `nextStep` then names no step but SATORI
+- `src/neuron/play.test.js`: one case more, for that
+- `src/neuron/health.test.js`: it expects the app's words where the site's say a browser's, and holds the cards with no wallet signer
 - `src/parts/phone.js`: this is the phone app, always, and it runs the daily job
 - `src/parts/record.js`: an unused name is marked for the linter
 - `src/parts/theme.js` is not here, nor the site's Appearance setting and header toggle: the section wears the wallet's theme (the frame's `useDark()`)
