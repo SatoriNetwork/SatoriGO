@@ -307,12 +307,6 @@ describe('what a person does', () => {
     }
   });
 
-  it('reviews no send it cannot sign: confirming one says it needs the wallet', async () => {
-    state.sendReview = { asset: 'ETH', to: TWO, amount: '0.1' };
-    await app.actions.confirmSend({});
-    expect(state.baseError).toBe(NO_SIGNER);
-  });
-
   it('goes where it is told', () => {
     app.actions.go('models');
     expect(state.tab).toBe('models');

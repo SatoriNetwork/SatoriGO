@@ -15,7 +15,7 @@ import { CATALOG_SHOWN } from './parts/streams.js';
 import { listingOf } from './neuron/market.js';
 import { formatEther, getAddress, isAddress, parseEther } from 'viem';
 import { writePref, readFavorites, writeFavorites, SORT_KEY, NEXT_STEP_KEY } from './parts/prefs.js';
-import { shortHash, claimLine, stepText, fmtNum } from './parts/format.js';
+import { claimLine, stepText, fmtNum } from './parts/format.js';
 
 export function createActions(app) {
   const {
@@ -126,7 +126,7 @@ export function createActions(app) {
       else if (a.do === 'dismiss') actions.dismissAdvice(a.id);
       else if (a.do === 'stake') actions.walletAction('card', 'baseDelegate');
       else if (a.do === 'receive') { go('wallet', 'receive'); state.contractQr = state.wallet; } // the address, with its QR code
-      else if (a.do === 'preload') go('wallet', 'preload'); // the Send form fills itself from state.base.alias
+      else if (a.do === 'preload') go('wallet', 'preload');
       else if (a.do === 'auto') actions.setPlay('auto');
       else if (a.do === 'relink') withWallet('card', actions.baseRelink);
       else if (a.do === 'go') go(a.tab, a.section);
@@ -386,32 +386,11 @@ export function createActions(app) {
       return { text: [claimLine('Rewards', r.rewards), claimLine('Merkle', r.merkle), claimLine('Airdrop', r.airdrop)].join(' · '),
         txs: claimTxs(r) };
     }),
-    /**
-     * Send, step one: the review (docs/design/base.md#send-the-passphrase-each-time): the recipient in full, the amount and the asset, the
-     * estimated fee.
-     */
-    reviewSend: shownAt('baseError', async (f) => {
-      Object.assign(state, { baseDid: 'send', baseResult: '', baseTxs: [], sendQuoting: true });
-      try {
-        state.sendReview = await app.base.quoteSend({ asset: f.asset, to: f.to, amount: f.amount });
-      } finally {
-        state.sendQuoting = false;
-      }
-    }),
-    /** Preload now (beside "you must preload some gas"): the Wallet tab's Preload gas, its form filled from state.base.alias. */
+    /** Preload now (beside "you must preload some gas"): the Wallet tab's Preload gas. */
     preloadNow() {
       state.baseError = '';
       go('wallet', 'preload');
     },
-    /** Back to the form, as it was typed. */
-    backSend() { Object.assign(state, { sendReview: null, baseError: '' }); },
-    /** Step two: Send. */
-    confirmSend: (f) => baseUi('send', async () => {
-      const q = state.sendReview;
-      const r = await walletOps.send({ asset: q.asset, to: q.to, amount: q.amount, passphrase: f?.pass });
-      state.sendReview = null;
-      return { text: `Sent ${q.amount} ${q.asset}.`, txs: [{ label: `${q.asset} to ${shortHash(q.to)}`, hash: r.hash }] };
-    }),
     // ── the Game tab (docs/design/base.md#the-game) ──
     /** Its streams read again: which can be played now, in order (favorites first). */
     async loadGame() {

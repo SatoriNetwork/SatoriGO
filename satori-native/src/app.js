@@ -39,7 +39,7 @@ import { backfillHistory } from './neuron/history.js';
 import { createNostr, networkStreams, contractCalls } from './neuron/nostr.js';
 import { createDirect } from './neuron/direct.js';
 import { callResult, dayOf, dayRange, networkMark } from './neuron/day.js';
-import { createBase, checkSend, NO_SIGNER } from './neuron/base.js';
+import { createBase, NO_SIGNER } from './neuron/base.js';
 import { sendsToday } from './neuron/play.js';
 import { ROLE_IDS, roleOf, doneText } from './neuron/roles.js';
 import { payeeName } from './neuron/devfee.js';
@@ -61,7 +61,7 @@ export { NO_SIGNER }; // the screens' tests'
 /** The section holds no wallet signer. */
 const wallet = () => null;
 
-const WALLET_TASKS = ['stake', 'unstake', 'claim', 'send'];
+const WALLET_TASKS = ['stake', 'unstake', 'claim'];
 /** The website: what an invite link opens. */
 const ORIGIN = 'https://app.satorinet.io';
 const NOT_SAFE = "The Safe tab is only for an owner of the Safe that holds the token's keys (docs/design/safe.md).";
@@ -755,11 +755,6 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       const r = await base.vote(o);
       activity.wallet('vote', `Voted for ${r.name}: burned ${fmtNum(Number(r.amount))} SATORI`);
       return r;
-    },
-    /** A send is the wallet's own screen's: here it says it needs the wallet, after the inputs are checked. */
-    async send(o = {}) {
-      checkSend(o);
-      throw new Error(NO_SIGNER);
     },
   };
 
