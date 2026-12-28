@@ -65,6 +65,6 @@ class SatoriKeysPlugin : Plugin() {
 
     private companion object {
         const val KEY_LOST = "Your phone lost the lock on Satori's keys. " +
-            "In Settings, turn Satori off for every account, then turn it on again."
+            "In Settings, then Satori, turn Satori off for every account, and only then on again."
     }
 }

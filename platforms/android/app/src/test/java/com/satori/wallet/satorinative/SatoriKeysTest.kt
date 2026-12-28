@@ -363,7 +363,7 @@ class SatoriKeysTest {
         fun put(address: String = savings) = Call(given(address)).also { plugin.put(it) }.refused
         assertNull(put())
         phone.keys.clear()
-        val lost = "Your phone lost the lock on Satori's keys. In Settings, turn Satori off for every account, then turn it on again."
+        val lost = "Your phone lost the lock on Satori's keys. In Settings, then Satori, turn Satori off for every account, and only then on again."
         assertEquals(lost, put())
         assertEquals(lost, put(spending))
         // Any other failure keeps its own words.
