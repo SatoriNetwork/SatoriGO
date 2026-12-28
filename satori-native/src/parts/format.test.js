@@ -2,7 +2,7 @@ import {
   fmtNum, fmtWhen, pickIndexes, registrationText, networkLine, mismatchText, pollText, submitText, modelTitle,
   fmtCadence, shortKey, catalogTitle, relayText, relaysText, BLOCKED_NOTE, obsText, catalogMatch, predText,
   shortHash, amountText, delegationText, claimableText, gasText, batchText, checkText, claimLine, rpcText, rpcTitle, stepText, referralText, referralNote,
-  storageText, playNote, modelText, historyText, daysText, lockInText, ethFeeText, engineText, openingText,
+  storageText, playNote, modelText, historyText, daysText, lockInText, ethFeeText, openingText,
   saleText, forSaleText, countsFresh, boughtText, graceText, buyerText, valueText, unitText, shareText, votesText, INVITE_EARNS, invitedNote,
 } from './format.js';
 import { rememberOrientation } from '../chain/streamOrientation.js';
@@ -281,19 +281,8 @@ test('ethFeeText: a fee in ETH, two significant digits, never an exponent', () =
   expect(ethFeeText(null)).toBe('–');
 });
 
-test('engineText: the engine\'s step while Setup or Home waits for it', () => {
-  expect(engineText({ step: 'download', loaded: 3_210_000, total: 7_677_553 })).toBe('downloading the engine, 3.2 of 7.7 MB');
-  expect(engineText({ step: 'download', loaded: 0, total: null })).toBe('downloading the engine…');
-  expect(engineText({ step: 'download', loaded: 1_500_000, total: null })).toBe('downloading the engine, 1.5 MB');
-  expect(engineText({ step: 'start' })).toBe('starting the engine…');
-  expect(engineText({ step: 'open' })).toBe('opening the database…');
-  expect(engineText({ step: 'ready' })).toBe('');
-  expect(engineText(null)).toBe('');
-});
-
 test('openingText: a revisit\'s wait, step by step', () => {
   expect(openingText(null)).toBe('Opening…');
-  expect(openingText({ step: 'download', loaded: 1_200_000, total: 5_065_391 })).toBe('Opening… downloading the engine, 1.2 of 5.1 MB');
   expect(openingText({ step: 'open' })).toBe('Opening… opening the database…');
   expect(openingText({ step: 'ready' })).toBe('Opening… starting the app…'); // the database is open; the neuron starts
 });

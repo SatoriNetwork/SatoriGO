@@ -376,19 +376,8 @@ export function lockInText(lockAt, now) {
   return s < 60 ? 'Locks in under a minute' : `Locks in ${Math.ceil(s / 60)} min`;
 }
 
-const mb = (n) => (n / 1e6).toFixed(1);
-/** The engine's step while Setup or Home waits for it ({ step: download | start | open | ready, loaded, total }). */
-export function engineText(e) {
-  if (!e || e.step === 'ready') return '';
-  if (e.step === 'download') {
-    if (e.total) return `downloading the engine, ${mb(e.loaded)} of ${mb(e.total)} MB`;
-    return e.loaded > 0 ? `downloading the engine, ${mb(e.loaded)} MB` : 'downloading the engine…';
-  }
-  return e.step === 'start' ? 'starting the engine…' : 'opening the database…';
-}
-
-/** What a revisit waits for (the last visit's Home, or "Opening…"): the engine's step, then the neuron's start. */
-export const openingText = (e) => (e ? `Opening… ${engineText(e) || 'starting the app…'}` : 'Opening…');
+/** What a revisit waits for (the last visit's Home, or "Opening…"): the database, then the neuron's start. */
+export const openingText = (e) => (e ? `Opening… ${e.step === 'ready' ? 'starting the app…' : 'opening the database…'}` : 'Opening…');
 
 /** One claim's result (base.claim()): claimed, skipped (why) or failed. */
 export function claimLine(name, r) {

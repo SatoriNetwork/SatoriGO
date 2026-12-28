@@ -10,10 +10,7 @@ import { readPref, readTime, SORT_KEY, INSTALL_KEY, NEXT_STEP_KEY } from './pref
 
 export const state = reactive({
   screen: 'loading', // loading | elsewhere | fatal | damaged (the database file won't open) | setup | finish (an earlier version's wallet: Unlock once) | home
-  // the database's start (src/db/opfs.js): { step: 'download', loaded, total } (bytes on the wire) | { step: 'start' |
-  // 'open' | 'ready' }; null before it begins (docs/design/storage.md#the-first-visit)
-  engine: null,
-  setupWaiting: false, // Setup's keys wait for the database: "Finishing setup… downloading the engine, 3.2 of 7.6 MB"
+  engine: null, // the database's start: { step: 'open' } (src/db/opfs.js) then { step: 'ready' }; null before it begins
   cached: null, // while loading on a revisit: the last visit's Home (src/ui/prefs.js snapshotOf), painted until live
   lastCard: undefined, // a revisit's: the last visit's card (null: none), held on Home till Base answers (src/ui/home.js card)
   tab: 'home', // game | home | models | streams | wallet | settings (the URL's #game … #settings; #models/<id> opens a model)

@@ -23,6 +23,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/parts/record.js`: an unused name is marked for the linter
 - `src/parts/theme.js` is not here, nor the site's Appearance setting and header toggle: the section wears the wallet's theme (the frame's `useDark()`)
 - `src/parts/devfeetree.js`: only the layout of the picture (`treeLayout`), not the page that draws it
+- `src/parts/format.js`: no words for an engine being downloaded or started (the database is SQLite, built into the app), so `openingText` says only that the database opens, then that the app starts; `engineText` and its test are gone
 - `src/parts/{hold,glow}.js`: a line that tells the linter `requestAnimationFrame` is there
 - `src/parts/state.js`: ArrowJS `reactive` is `src/parts/reactive.js`, and `useAppState()` draws a screen again
 - `src/parts/{market,streams,settings,models}.js`: only what the logic and other screens use of those screens
