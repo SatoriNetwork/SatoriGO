@@ -99,6 +99,7 @@ test('each page shows what the logic read, and every button that would sign says
     await go(x.app, page);
     const text = said(screen.getByTestId(PAGES[page]));
     for (const w of words) expect([page, text]).toEqual([page, expect.stringContaining(w)]);
+    if (page === 'safe') expect(screen.getByTestId('safe-execute')).toBeTruthy(); // signed enough and next to run
     await openFolds(page);
     await fill(page);
     expect([page, (await pressAll(page)).length > 0]).toEqual([page, true]);

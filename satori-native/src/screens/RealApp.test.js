@@ -5,7 +5,7 @@ import { DEFAULTS, ONE, POOL_REEF, RELAY, address, go as goTo, hex, me, open, st
 jest.mock('../parts/state.js', () => {
   const real = jest.requireActual('../parts/state.js');
   const { watched } = jest.requireActual('../parts/testWatch.js');
-  return { ...real, useAppState: () => watched(real.useAppState()) };
+  return { ...real, state: watched(real.state), useAppState: () => watched(real.useAppState()) }; // some screens read `state` itself
 });
 jest.mock('../parts/models.js', () => {
   const real = jest.requireActual('../parts/models.js');
@@ -37,12 +37,13 @@ const SATS = 10n ** 10n;
 // What the logic writes only when there is something to say: read where it is absent, and rightly.
 const ONLY_WHEN = new Set([
   'central.history.at', // once a backfill has run
-  'base.lastCheck.sent', 'base.lastCheck.skipped', // the check's outcome is one of sent, skipped or an error
+  'base.lastCheck.sent', 'base.lastCheck.skipped', 'base.lastCheck.dropped', // the check's outcome is one of sent, skipped or an error
   'work.base', // while the Base flow works
   // the open model: parts/drill.js works these out where the model has none; `as` is a published output's
   'box.detail.algorithms', 'box.detail.description', 'box.detail.kindLabel', 'box.detail.outputs[].as', 'box.list[].outputs[].as',
   'box.retrains.*', // a stream Retrain was not pressed on
-  'central.lastPoll.error', 'central.lastPoll.local', 'central.lastSubmit.error', 'day.error', // on a failure
+  'central.lastPoll.error', 'central.lastPoll.local', 'central.lastSubmit.error', 'day.error', 'devFee.proposal.error', // on a failure
+  'game.sent.again', // once the Sent screen is dismissed
   'health.action.dismiss', 'cached.health.action.dismiss', // Home's next-step card alone has one
   'reward.whose', // once the Satori Service has answered
   'game.picks.*', // a stream not called yet
@@ -403,6 +404,56 @@ test('Game, played by hand', async () => {
   await says('game-claimable', '5');
 });
 
+test('Game: calls sent from the section are said sent', async () => {
+  await opened();
+  await act(async () => { await x.app.actions.setPlay('manual'); });
+  x.chain.s.delegateOf[me] = lc(ALIAS); // staked with this app, as SUBMIT needs, once it no longer plays by itself
+  await act(async () => { await x.app.actions.baseRefresh(); });
+  await go('game');
+  await until(() => expect(state.game.loaded).toBeGreaterThan(0));
+  await settle();
+  for (let call = 0; call < state.game.queue.length; call++) await press(id('game-up'));
+  await press(id('game-send'));
+  await says('game-sent', '2 Predictions submitted');
+  await says('game-sent', 'They will be scored in 24 hours.');
+  expect(screen.getByTestId('game-sent-calls')).toHaveTextContent('gold', { exact: false });
+});
+
+test('staked with this app: the batch it sends by itself is on the Satori contract page, with its link', async () => {
+  x.chain.s.delegateOf[me] = lc(ALIAS);
+  await opened();
+  await go('contract');
+  await until(() => expect(state.base.lastBatch?.hash).toBeTruthy());
+  await says('base-last-batch', 'game 1 ↑, game 2 ↑');
+  const { hash } = state.base.lastBatch;
+  expect(within(id('base-last-batch')).getByRole('link', { name: `${hash.slice(0, 6)}…${hash.slice(-4)}` })).toBeTruthy();
+  await says('base-last-batch', `${state.base.lastBatch.hash.slice(0, 6)}…`);
+});
+
+test('a prediction stream\'s record draws what came against what was predicted', async () => {
+  await opened();
+  await go('streams');
+  await press(screen.getByText(/^Network Streams ·/));
+  await until(() => expect(screen.getAllByTestId('catalog-row')).toHaveLength(2));
+  await press(screen.getByText('Predict'));
+  await press(screen.getByText(/^Prediction Streams ·/));
+  await until(() => expect(screen.getAllByTestId('record').length).toBeGreaterThan(0));
+  // a prediction counts when it arrived before its outcome, by the second
+  const at = Math.floor(Date.now() / 1000);
+  const arrives = (who, stream, value, seq, timestamp) => act(async () => {
+    x.relay.publish(signed(who, observationEvent({ stream, value, seq, timestamp })));
+    await new Promise((r) => setTimeout(r, 1100));
+  });
+  for (const k of [0, 1]) {
+    await arrives(PREDICTOR, 'walk_pred', `${6 + k}`, k + 1, at + 100 * k + 50);
+    await arrives(PROVIDER, 'walk', `${5 + k}`, k + 2, at + 100 * (k + 1));
+  }
+  const theirs = () => screen.getAllByTestId('record').find((r) => !within(r).queryByText(/yours|mine/i));
+  await press(within(theirs()).getByRole('button'));
+  await shows(/outcomes, from/);
+  expect(id('record-chart')).toBeTruthy();
+});
+
 test('Settings', async () => {
   x.kv.set('daily', { on: true, minute: 600 }); // the run keeps a time of day, and writes what it did
   await opened({ before: async () => {
@@ -445,6 +496,9 @@ test('the pages of the special keys', async () => {
   expect(screen.getAllByTestId('devfee-tree-member').length).toBeGreaterThan(0);
   await press(screen.getByText(/^Redirect Splitter/));
   await says('devfee-redirect', 'of this splitter');
+  await type(screen.getByLabelText('Redirect it to'), TWO);
+  await press(id('devfee-redirect-check'));
+  await says('devfee-tally', /\d% agree of \d+% needed/);
   await says('devfee-authority', 'Redirect it alone');
 
   await go('admin');
