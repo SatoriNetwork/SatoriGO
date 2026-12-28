@@ -228,6 +228,7 @@ describe('a transaction the section asks for', () => {
     expect(words).toContain('It calls the contract at 0x5a5a5a5a…5a5a5a5a. Satori cannot read what this call does.');
     expect(words).not.toContain('Satori GO');
     expect(words).not.toContain('trust');
+    expect(words.toLowerCase()).not.toContain('site');
   });
 });
 
@@ -509,5 +510,27 @@ describe('a send that is out stays on its screen until it ends', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Close' })));
     await asked('eth_signTypedData_v4', 3);
     expect(screen.queryByTestId('dapp-send-to')).toBeNull();
+  });
+});
+
+describe('what goes wrong on the screen is said in Satori\'s name, not a site\'s', () => {
+  it('call data that does not fit the call it names', async () => {
+    render(host());
+    // transfer(address,uint256) whose address word has dirty padding.
+    const data = `0xa9059cbb${'ff'.repeat(12)}${'22'.repeat(20)}${'0'.repeat(63)}1`;
+    await act(async () => asks({ id: 1, account: ME, method: 'eth_sendTransaction', params: JSON.stringify([{ from: ME, to: CONTRACT, data }]) }));
+    const words = (await screen.findByTestId('dapp-call-error')).textContent!;
+    expect(words).toMatch(/^Satori's call data does not match/);
+  });
+
+  it('a signature that comes from another account', async () => {
+    render(host());
+    await asked('eth_signTypedData_v4');
+    signTyped.mockReturnValueOnce({ address: CONTRACT, signature: '0xtyped' });
+    await tap('dapp-approve');
+    expect((await screen.findByTestId('dapp-error')).textContent).toBe(
+      'The unlocked account is not the one Satori asked for. Nothing was signed.',
+    );
+    expect(heard).toEqual([]);
   });
 });

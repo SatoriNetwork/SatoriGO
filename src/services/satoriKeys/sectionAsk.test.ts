@@ -59,6 +59,7 @@ describe('the link the section asks to have signed', () => {
     ['a time written another way', request(link().replace('issued: ', 'issued: 0'))],
     ['any other text', request('Sign in to a site')],
     ['another signer named beside it', request(link(), { by: OTHER })],
+    ['a byte-order mark before it, which a decoder drops and a signature would not', request(`\uFEFF${link()}`)],
     ['a transaction', request(link(), { method: 'eth_sendTransaction' })],
     ['typed data', request(link(), { method: 'eth_signTypedData_v4' })],
   ])('is refused before any screen where it is %s', async (_name, asked) => {
@@ -124,6 +125,8 @@ describe('a transaction or typed data the section asks for', () => {
     const p = phone();
     expect(await ask(p, asked)).toBeNull();
     expect(p.said).toEqual([expect.objectContaining({ id: 7, code: -32602 })]);
+    // The section shows these words to the person: there is no site there.
+    expect(JSON.stringify(p.said)).not.toContain('site');
   });
 
   it('is refused for an account with Satori off', async () => {

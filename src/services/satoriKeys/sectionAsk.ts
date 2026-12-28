@@ -30,7 +30,8 @@ const same = (a: unknown, b: string) => typeof a === 'string' && a.toLowerCase()
 const textOf = (data: string) => {
   if (!/^0x([0-9a-fA-F]{2})*$/.test(data)) return data;
   const bytes = Uint8Array.from(data.slice(2).match(/../g) ?? [], (b) => parseInt(b, 16));
-  return new TextDecoder().decode(bytes);
+  // A byte-order mark is kept: what is compared is every byte that would be signed.
+  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
 };
 
 /** The wallet of `account`, where it has Satori on and is in the wallet: asked as a request comes and at its yes. */
@@ -58,7 +59,8 @@ async function callChecked(method: 'eth_sendTransaction' | 'eth_signTypedData_v4
   const evm = (await loadEvmModules())!;
   const base = evm.evmChainByKey('base')!;
   const refusal = evmParamsRefusal(method, params, address, base, evm);
-  if (refusal) throw new Error(refusal.message);
+  // Its words are for a website: here it is Satori that asks.
+  if (refusal) throw new Error(refusal.message.replace('this site', 'Satori'));
   if (method === 'eth_sendTransaction') {
     if ((params[0] as { from?: unknown }).from === undefined) throw new Error('The transaction does not name its account.');
   } else if (evm.typedDataChainId(evm.parseTypedData(params[1])) !== base.chainId) {

@@ -276,6 +276,34 @@ describe('decodeSignMessage', () => {
 });
 
 describe('asked by the app\'s own Satori section', () => {
+  const screenFor = (params: unknown[], satoriTab: boolean) =>
+    render(
+      <DappApprovalEvm
+        pending={{ id: '1', origin: 'Satori', method: 'personal_sign', params, walletId: 'a1' }}
+        hosted
+        satoriTab={satoriTab}
+        settle={async () => {}}
+        frame={(children) => children}
+      />,
+    );
+
+  it.each([
+    [true, 'Satori sent an invalid message to sign.'],
+    [false, 'The site sent an invalid message to sign.'],
+  ])('a message that is none is said to come from who sent it (Satori: %s)', async (satoriTab, words) => {
+    screenFor([1, ADDR], satoriTab);
+    const yes = (await screen.findByTestId('dapp-approve')) as HTMLButtonElement;
+    await waitFor(() => expect(yes.disabled).toBe(false), { timeout: 3000 });
+    fireEvent.click(yes);
+    expect((await screen.findByTestId('dapp-error')).textContent).toBe(words);
+  });
+
+  it('a website is still called a site', async () => {
+    screenFor(['0x6869', ADDR], false);
+    const words = (await screen.findByTestId('dapp-approval')).textContent;
+    expect(words).toContain('This site asks you to sign a message');
+  });
+
   it('takes no yes in its first second', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

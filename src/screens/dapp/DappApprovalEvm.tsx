@@ -147,6 +147,8 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
   }, [review]);
 
   const params = Array.isArray(pending.params) ? pending.params : [];
+  /** Who sent the request, in the words of what goes wrong with it. */
+  const asker = satoriTab ? 'Satori' : 'The site';
   const isConnect = pending.method === 'eth_requestAccounts';
   const isPersonal = pending.method === 'personal_sign';
   const isTyped = pending.method === 'eth_signTypedData_v4';
@@ -192,7 +194,7 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
             } catch (e) {
               if (!cancelled) {
                 setCallError(
-                  `The site's call data does not match the token call it names: ${e instanceof Error ? e.message : String(e)}`,
+                  `${asker}'s call data does not match the token call it names: ${e instanceof Error ? e.message : String(e)}`,
                 );
               }
             }
@@ -332,16 +334,17 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
       let signed: { address: string; signature: string } | null;
       if (isPersonal) {
         const raw = personalSignMessage(params);
-        if (typeof raw !== 'string') throw new Error('The site sent an invalid message to sign.');
+        if (typeof raw !== 'string') throw new Error(`${asker} sent an invalid message to sign.`);
         const { bytes } = decodeSignMessage(raw);
         signed = await withService((svc) => svc.personalSignEvm(bytes));
       } else {
-        if (!typed) throw new Error('The site sent typed data Satori GO cannot read.');
+        if (!typed) throw new Error(`${asker} sent typed data Satori GO cannot read.`);
         signed = await withService((svc) => svc.signTypedDataEvm(typed));
       }
       if (!signed) return;
       if (signed.address.toLowerCase() !== wallet.address.toLowerCase()) {
-        throw new Error('The unlocked account is not the one connected to this site. Nothing was signed.');
+        const whose = satoriTab ? 'Satori asked for' : 'connected to this site';
+        throw new Error(`The unlocked account is not the one ${whose}. Nothing was signed.`);
       }
       await settle({ result: signed.signature });
     } catch (err) {
