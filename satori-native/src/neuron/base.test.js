@@ -14,7 +14,7 @@ import { FALLBACK_RPC } from '../chain/config.js';
 import {
   PLAYED_BY_HAND,
   createBase, runBatch, stepFor, horizonFor, directionOf, directionFor, nextCheckAt, toPoints, stakeSync, proofState, dropClaimable,
-  checkSend, checkVoteAmount, FIRST_CHECK_S, CHECK_EVERY_S, MAX_FEE_GWEI, PROOF_TTL_S, ZERO_ADDRESS, STUCK_S, NEED_WALLET_GAS,
+  checkVoteAmount, FIRST_CHECK_S, CHECK_EVERY_S, MAX_FEE_GWEI, PROOF_TTL_S, ZERO_ADDRESS, STUCK_S, NEED_WALLET_GAS,
   streamTitle, NO_SIGNER } from './base.js';
 
 const signerOf = (hex) => {
@@ -512,7 +512,6 @@ describe('createBase', () => {
     await base.setSettings({ maxFee: '2' });
     rpc.state.tip = 3n * 10n ** 9n;
     await expect(base.delegate()).rejects.toThrow('Gas is above the max fee: 3.000000002 gwei > 2 gwei. Try again later, or raise the max fee in Settings › Advanced › Base.');
-    await expect(base.quoteSend({ asset: 'ETH', to: '0x' + '44'.repeat(20), amount: '0.01' })).rejects.toThrow(/above the max fee/);
     expect(rpc.sent).toHaveLength(0);
     rpc.state.tip = 10n ** 6n;
     expect((await base.delegate()).steps).toHaveLength(3);
@@ -561,8 +560,7 @@ describe('createBase', () => {
     expect(seen).toEqual(['claim rewards', 'claim confirm', 'claim drop', 'claim confirm']); // no airdrop vested: nothing
     seen.length = 0;
     await base.undelegate();
-    await base.send({ asset: 'ETH', to: '0x' + '33'.repeat(20), amount: '0.01' });
-    expect(seen).toEqual(['unstake send 1 1', 'unstake confirm 1 1', 'unstake settle', 'send send 1 1', 'send confirm 1 1']);
+    expect(seen).toEqual(['unstake send 1 1', 'unstake confirm 1 1', 'unstake settle']);
     expect(work.current()).toBeNull();
   });
 
@@ -719,13 +717,10 @@ describe('createBase', () => {
     expect((await base.status()).pendingBatch).toMatchObject({ hash: '0xab', stuck: { replaced: 1 } });
   });
 
-  test('wallet actions need Unlock (a send, the wallet opened for it: docs/design/keys.md#backup)', async () => {
+  test('what only the wallet can sign says the app cannot do it', async () => {
     await expect(base.delegate()).rejects.toThrow(NO_SIGNER);
     s.rewards[V] = E18; // as deployed, only the wallet claims its rewards
     await expect(base.claim()).rejects.toThrow(NO_SIGNER);
-    await expect(base.send({ asset: 'ETH', to: '0x' + '33'.repeat(20), amount: '1' })).rejects.toThrow(NO_SIGNER);
-    // the app opens the wallet from the passphrase for each send (keys' withPassphrase) and hands it over: locked is fine
-    expect(await base.send({ asset: 'ETH', to: '0x' + '33'.repeat(20), amount: '0.01' }, walletKey)).toEqual({ hash: expect.any(String) });
   });
 
   test('stake → the alias\'s batch at the next check; unstake, then stake again', async () => {
@@ -753,19 +748,16 @@ describe('createBase', () => {
     base.stop();
   });
 
-  test('the stake counts from the next round; staked SATORI is sent, and after Unstake too', async () => {
+  test('the stake counts from the next round; power follows what leaves the wallet', async () => {
     wallet = walletKey;
-    const to = '0x' + '33'.repeat(20);
     await base.delegate();
     let v = await base.status();
     expect(v).toMatchObject({ alias: { power: '100', predictionPower: '0' }, wallet: { staked: 'alias', inSync: true } });
-    expect(await base.send({ asset: 'SATORI', to, amount: '10' })).toEqual({ hash: expect.any(String) });
+    s.balance[V] -= 10n * E18; // sent from the wallet's own screen
     rpc.advance(ROUND_S);
     v = await base.refresh();
     expect(v).toMatchObject({ alias: { power: '90', predictionPower: '90' }, wallet: { satori: '90', inSync: true } });
     await base.undelegate();
-    expect(await base.send({ asset: 'SATORI', to, amount: '1' })).toEqual({ hash: expect.any(String) });
-    expect(s.balance[to]).toBe(11n * E18);
   });
 
   describe('referral (docs/design/base.md#referral-invite-links)', () => {
@@ -1005,48 +997,5 @@ describe('createBase', () => {
     const r = await base.claim();
     expect(r.merkle).toEqual({ error: 'reverted: InvalidProof' });
     expect(r.airdrop).toMatchObject({ hash: expect.any(String) });
-  });
-
-  test('send: ETH and SATORI; the inputs are checked', async () => {
-    wallet = walletKey;
-    const to = '0x' + '44'.repeat(20);
-    await expect(base.send({ asset: 'BTC', to, amount: '1' })).rejects.toThrow(/ETH' or 'SATORI/);
-    await expect(base.send({ asset: 'ETH', to: 'nope', amount: '1' })).rejects.toThrow(/0x address/);
-    await expect(base.send({ asset: 'ETH', to, amount: '-1' })).rejects.toThrow(/positive/);
-    await expect(base.send({ asset: 'ETH', to, amount: 'abc' })).rejects.toThrow(/positive/);
-    expect(await base.send({ asset: 'eth', to, amount: '0.01' })).toEqual({ hash: expect.any(String) });
-    expect(rpc.eth[to]).toBe(10n ** 16n);
-    await base.send({ asset: 'SATORI', to, amount: '2.5' });
-    expect(s.balance[to]).toBe(25n * E18 / 10n);
-  });
-
-  test('send: the zero address is refused, before anything is asked of the chain', async () => {
-    wallet = walletKey;
-    const before = rpc.log.length;
-    for (const asset of ['ETH', 'SATORI']) {
-      await expect(base.send({ asset, to: zeroAddress, amount: '1' })).rejects.toThrow(ZERO_ADDRESS);
-      await expect(base.quoteSend({ asset, to: zeroAddress, amount: '1' })).rejects.toThrow(ZERO_ADDRESS);
-    }
-    expect(checkSend({ asset: 'eth', to: ` ${'0x' + '44'.repeat(20)} `, amount: ' 1.5 ' })).toEqual({ asset: 'ETH', to: '0x' + '44'.repeat(20),
-      amount: '1.5', wei: 15n * E18 / 10n });
-    expect(() => checkSend({ asset: 'ETH', to: '0x' + '00'.repeat(20), amount: '1' })).toThrow(ZERO_ADDRESS);
-    expect(rpc.log.length).toBe(before);
-  });
-
-  test('quoteSend: the review before a send (no key needed): the recipient in full, the amount, the asset, the fee', async () => {
-    const to = '0x' + '44'.repeat(20);
-    const eth = await base.quoteSend({ asset: 'eth', to, amount: '0.01' });
-    // the fake chain: an estimate of 0x30000 gas, a base fee of 1 wei and a tip of 0.001 gwei
-    const gas = 0x30000n;
-    expect(eth).toEqual({ asset: 'ETH', to: '0x4444444444444444444444444444444444444444', amount: '0.01',
-      fee: { gas: Number(gas), about: formatEther(gas * (1n + 1_000_000n)), max: formatEther(gas * (2n + 1_000_000n)) } });
-    const all = formatEther(rpc.eth[V]);
-    const most = await base.quoteSend({ asset: 'ETH', to, amount: all }); // all of it: what is left once the fee is paid
-    expect([most.amount, most.lessFee]).toEqual([formatEther(parseEther(all) - parseEther(most.fee.max)), true]);
-    const sat = await base.quoteSend({ asset: 'SATORI', to, amount: '2.5' });
-    expect(sat.fee).toEqual({ gas: Number(gas + HOOK_GAS), about: formatEther(gas * (1n + 1_000_000n)),
-      max: formatEther((gas + HOOK_GAS) * (2n + 1_000_000n)) }); // a contract call's limit has the hook's pad (unused gas is not charged)
-    expect(rpc.sent).toHaveLength(0); // nothing sent
-    await expect(base.quoteSend({ asset: 'ETH', to, amount: '1000' })).rejects.toThrow('Not enough Base ETH for this and its fee.');
   });
 });

@@ -93,8 +93,8 @@ describe('createWork', () => {
     const crit = (task, step) => { const j = w.start(task); j.step(step); const c = w.of(task).critical; j.end(); return c; };
     expect(['register', 'observations', 'history', 'models', 'send'].map((st) => crit('central', st))).toEqual([false, false, false, false, true]);
     expect(['check', 'send', 'confirm'].map((st) => crit('base', st))).toEqual([false, true, true]);
-    expect([['stake', 'send'], ['stake', 'settle'], ['unstake', 'confirm'], ['claim', 'drop'], ['send', 'send']]
-      .map(([t, st]) => crit(t, st))).toEqual([true, true, true, true, true]);
+    expect([['stake', 'send'], ['stake', 'settle'], ['unstake', 'confirm'], ['claim', 'drop']]
+      .map(([t, st]) => crit(t, st))).toEqual([true, true, true, true]);
     expect([crit('discover', 'ask'), crit('subscribe', 'find')]).toEqual([false, false]);
     expect(crit('keys', 'save')).toBe(true); // the keys written (an earlier version's record, upgraded at Unlock)
   });

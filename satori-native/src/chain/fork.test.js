@@ -80,15 +80,9 @@ describe.skipIf(!RPC || !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(RPC))('on
     // with the bare estimate it fails silently and the unstake below panics (0x11).
     expect(claimed.alias.power).toBe(claimed.wallet.satori);
 
-    // Unstake, then a send.
+    // Unstake.
     const off = await chain.undelegate({ wallet });
     expect(off.steps).toHaveLength(1);
-    const to = '0x000000000000000000000000000000000000dEaD';
-    await chain.sendSatori(wallet, to, E18);
-    const { pub } = clients(RPC);
-    const ethBefore = await pub.getBalance({ address: to });
-    await chain.sendEth(wallet, to, 10n ** 15n);
-    expect(await pub.getBalance({ address: to })).toBe(ethBefore + 10n ** 15n);
   });
 
   test('a vote: SATORI burned for an approved game, by permit; approve then vote; a staked wallet stays staked', { timeout: 180_000 }, async () => {

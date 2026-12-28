@@ -63,14 +63,12 @@ describe('status: one multicall', () => {
 
 describe('stake: delegatePredictionPower(alias) (Lite\'s Enable staking + the dapp\'s instant signing)', () => {
   test('a stake counts from the next round; the staked wallet sends, and the alias\'s power follows', async () => {
-    const TO = '0x' + '44'.repeat(20);
     const status = () => chain.status({ alias: alias.evmAddress, wallet: wallet.evmAddress });
     await chain.delegate({ alias, wallet });
     let st = await status();
     expect(st.alias).toMatchObject({ power: 100n * E18, predictionPower: 0n }); // staked in full at once; none of it counts this round
     expect(st.wallet).toMatchObject({ delegate: alias.evmAddress });
-    await chain.sendSatori(wallet, TO, 10n * E18);
-    expect(s.balance[TO]).toBe(10n * E18);
+    s.balance[V] -= 10n * E18; // sent from the wallet's own screen
     rpc.advance(86400);
     st = await status();
     expect(st.alias).toMatchObject({ power: 90n * E18, predictionPower: 90n * E18 });
@@ -281,8 +279,6 @@ describe('fees, receipts, the chain id', () => {
     s.airdrop[V] = 1n;
     await chain.claimAirdrop(wallet);
     expect(rpc.sent[0]).toMatchObject({ maxFeePerGas: 17n, maxPriorityFeePerGas: 3n, gas: 0x30000n + HOOK_GAS });
-    await chain.sendEth(wallet, '0x' + '55'.repeat(20), 1n);
-    expect(rpc.sent[1]).toMatchObject({ maxFeePerGas: 17n, maxPriorityFeePerGas: 3n, gas: 0x30000n }); // a plain transfer: no hook, no pad
   });
   test('given fees are used as they are (the batch checks them against its ceiling first)', async () => {
     await chain.sendBatch(alias, [{ gameId: 1, direction: DOWN }], { fees: { maxFeePerGas: 99n, maxPriorityFeePerGas: 9n } });
@@ -334,7 +330,7 @@ describe('fees, receipts, the chain id', () => {
   });
 });
 
-describe('claims and sends (the wallet)', () => {
+describe('claims (the wallet)', () => {
   test('hub.claim()', async () => {
     s.rewards[V] = 3n * E18;
     const { hash } = await chain.claimRewards(wallet);
@@ -392,58 +388,34 @@ describe('claims and sends (the wallet)', () => {
     expect(sentBy()).toEqual([['wallet', 'claimAirdrop', undefined]]);
     expect(s.balance[V]).toBe(107n * E18);
   });
-  test('SATORI: sent from the wallet', async () => {
-    const to = '0x' + '33'.repeat(20);
-    await chain.sendSatori(wallet, to, E18);
-    expect(s.balance[to]).toBe(E18);
-  });
-  test("SATORI: more than the wallet's is said in a line before anything is asked or sent, the review too", async () => {
-    const to = '0x' + '34'.repeat(20);
-    const over = "That is more than the wallet's 100 SATORI."; // the vote's words, not viem's paragraph on ERC20InsufficientBalance
-    await expect(chain.sendFee(V, { asset: 'SATORI', to, wei: 101n * E18 })).rejects.toThrow(over);
-    await expect(chain.sendSatori(wallet, to, 101n * E18)).rejects.toThrow(over);
+  test('no Base ETH for gas: said in a line, nothing sent', async () => {
+    s.airdrop[V] = E18;
+    const broke = custom({ async request(q) {
+      if (q.method === 'eth_sendRawTransaction') throw Object.assign(new Error('insufficient funds for gas * price + value'), { code: -32000 });
+      return rpc.request(q);
+    } });
+    const c = createChain({ config: DEFAULTS, transport: broke, pollingInterval: 1 });
+    await expect(c.claimAirdrop(wallet)).rejects.toThrow(NO_FUNDS); // not viem's paragraph
     expect(rpc.sent).toHaveLength(0);
-    expect((await chain.sendFee(V, { asset: 'SATORI', to, wei: 100n * E18 })).gas).toBeGreaterThan(0n); // all of it: quoted
-  });
-  test('ETH: estimated first; more than the balance throws before sending', async () => {
-    const to = '0x' + '44'.repeat(20);
-    await expect(chain.sendEth(wallet, to, 10n ** 18n)).rejects.toThrow(NO_FUNDS); // in a line, not viem's paragraph
-    await expect(chain.sendFee(V, { asset: 'ETH', to, wei: 10n ** 18n })).rejects.toThrow(NO_FUNDS);
-    expect(rpc.sent).toHaveLength(0);
-    await chain.sendEth(wallet, to, 10n ** 15n);
-    expect(rpc.eth[to]).toBe(10n ** 15n);
-  });
-  test('ETH, all of it: the quote and the send take the fee out of the balance; less than all is sent as asked', async () => {
-    const to = '0x' + '45'.repeat(20);
-    const all = rpc.eth[V.toLowerCase()];
-    const q = await chain.sendFee(V, { asset: 'ETH', to, wei: all });
-    expect(q.value).toBe(all - q.max);
-    expect((await chain.sendFee(V, { asset: 'ETH', to, wei: 10n ** 15n })).value).toBe(10n ** 15n);
-    await chain.sendEth(wallet, to, q.value); // the amount the review showed, exactly
-    expect(rpc.eth[to]).toBe(q.value);
   });
 });
 
 describe('the max fee on every transaction (the security review, 2026-10-19)', () => {
   const GWEI = 10n ** 9n;
-  test("above the ceiling, each write is refused before it is sent: stake's three steps, unstake, claims, sends, the batch; and the quote", async () => {
+  test("above the ceiling, each write is refused before it is sent: stake's three steps, unstake, claims, the batch", async () => {
     const capped = createChain({ config: DEFAULTS, transport: rpc.transport, pollingInterval: 1, settle: { tries: 5, ms: 1 },
       maxFee: async () => 2n * GWEI });
     rpc.state.tip = 3n * GWEI; // a max fee of 3 gwei + 2 wei
     s.rewards[V] = E18;
     s.airdrop[V] = E18;
     s.merkle.drop[V] = { amount: E18, proof: ['0x' + 'ab'.repeat(32)] };
-    const to = '0x' + '44'.repeat(20);
     const over = /above the max fee: 3.000000002 gwei > 2 gwei/;
     await expect(capped.delegate({ alias, wallet })).rejects.toThrow(over); // the alias's setPredictorFee(0), the first step
     await expect(capped.undelegate({ wallet })).resolves.toEqual({ steps: [], settled: true }); // not staked: nothing to send
     await expect(capped.claimRewards(wallet)).rejects.toThrow(over);
     await expect(capped.claimMerkle(wallet, { amountWei: E18.toString(), proof: ['0x' + 'ab'.repeat(32)] })).rejects.toThrow(over);
     await expect(capped.claimAirdrop(wallet)).rejects.toThrow(over);
-    await expect(capped.sendEth(wallet, to, 1n)).rejects.toThrow(over);
-    await expect(capped.sendSatori(wallet, to, 1n)).rejects.toThrow(over);
     await expect(capped.sendBatch(alias, [{ gameId: 1, direction: DOWN }])).rejects.toThrow(over);
-    await expect(capped.sendFee(wallet.evmAddress, { asset: 'ETH', to, wei: 1n })).rejects.toThrow(over); // the send's review says it
     expect(rpc.sent).toHaveLength(0);
     rpc.state.tip = 10n ** 6n; // Base's usual 0.001 gwei
     await capped.delegate({ alias, wallet });
@@ -501,20 +473,22 @@ describe('a connected wallet (docs/design/wallets.md#a-connected-wallet): its wa
   test('a wallet on another chain is switched first; one that does not know Base Sepolia is offered it (EIP-3085)', async () => {
     const app = fakeWallet({ key: `0x${'44'.repeat(32)}`, transport: rpc.transport, chainId: 1, knowsChain: false });
     rpc.eth[app.address.toLowerCase()] = 10n ** 16n;
-    await chain.sendEth(connected(app), '0x' + '55'.repeat(20), 1000n);
+    s.airdrop[app.address.toLowerCase()] = E18;
+    await chain.claimAirdrop(connected(app));
     expect(app.state.added).toEqual([expect.objectContaining({ chainId: '0x14a34', rpcUrls: [DEFAULTS.rpcUrl], blockExplorerUrls: [DEFAULTS.explorerUrl] })]);
     expect(app.state.chainId).toBe(84532);
-    expect(rpc.sent.at(-1)).toMatchObject({ from: app.address.toLowerCase(), value: 1000n });
+    expect(rpc.sent.at(-1)).toMatchObject({ from: app.address.toLowerCase(), functionName: 'claimAirdrop' });
   });
   test('on another account, or declined: said plainly, nothing sent', async () => {
     const app = fakeWallet({ key: `0x${'66'.repeat(32)}`, transport: rpc.transport });
     rpc.eth[app.address.toLowerCase()] = 10n ** 16n;
+    s.airdrop[app.address.toLowerCase()] = E18;
     const before = rpc.sent.length;
     app.state.accounts = ['0x' + '77'.repeat(20)];
-    await expect(chain.sendEth(connected(app), '0x' + '55'.repeat(20), 1n)).rejects.toThrow(`TestWallet is on another account: choose ${app.address} in it`);
+    await expect(chain.claimAirdrop(connected(app))).rejects.toThrow(`TestWallet is on another account: choose ${app.address} in it`);
     app.state.accounts = [app.address];
     app.state.reject = true;
-    const err = await chain.sendEth(connected(app), '0x' + '55'.repeat(20), 1n).catch((e) => e);
+    const err = await chain.claimAirdrop(connected(app)).catch((e) => e);
     expect(errorText(err)).toBe('Declined in the wallet app.');
     expect(rpc.sent.length).toBe(before);
   });

@@ -138,30 +138,13 @@ export const NEED_GAS = 'The wallet needs a little Base ETH for gas to claim.';
 export const NEED_SAFE_GAS = 'To execute, this wallet needs a little Base ETH for gas. Add some (Wallet › Show address and QR code), or execute it from another owner\'s wallet that has some. Signing stays free.';
 /** The Dev Fee, special keys' and Admin actions with no gas (the owner, 2026-11-03: the RPC's "Missing or invalid parameters" again). */
 export const NEED_WALLET_GAS = 'This wallet needs a little Base ETH for gas. Add some (Wallet › Show address and QR code), then try again.';
-/** Stake's two alias steps and its wallet step need gas on each (said before trying, as Claim). */
-/** Said with a Preload now button beside it (the owner, 2026-10-30: say what to do, not what is wrong). */
 /** What an action says where only the wallet's signature would do: the app has no signer of the wallet's. */
 export const NO_SIGNER = "This can't be done in the app yet.";
+/** Stake's two alias steps and its wallet step need gas on each (said before trying, as Claim). */
+/** Said with a Preload now button beside it (the owner, 2026-10-30: say what to do, not what is wrong). */
 export const NEED_ALIAS_GAS = 'Before you can stake with this app, you must preload some gas.';
 export const NEED_STAKE_GAS = 'The wallet needs a little Base ETH for gas to stake.';
 export const ZERO_ADDRESS = 'The zero address (0x000…000) burns what is sent to it: refused.';
-
-/**
- * A send's inputs, checked before anything is asked of the chain or the passphrase: { asset: 'ETH' | 'SATORI', to (a
- * 0x address, not the zero address), amount (a positive decimal string) } → { asset, to, amount, wei }.
- */
-export function checkSend({ asset, to, amount } = {}) {
-  const kind = String(asset ?? '').toUpperCase();
-  if (kind !== 'ETH' && kind !== 'SATORI') throw new Error("Name the asset: 'ETH' or 'SATORI'.");
-  const address = String(to ?? '').trim();
-  if (!isAddress(address)) throw new Error('The recipient must be a 0x address.');
-  if (same(address, zeroAddress)) throw new Error(ZERO_ADDRESS);
-  const text = String(amount ?? '').trim();
-  let wei;
-  try { wei = parseEther(text); } catch { wei = 0n; }
-  if (!(wei > 0n)) throw new Error('The amount must be a positive number.');
-  return { asset: kind, to: address, amount: text, wei };
-}
 
 /** A vote's amount as typed (docs/design/base.md#vote): a positive decimal string of SATORI, asked explicitly. → wei */
 export function checkVoteAmount(amount) {
@@ -917,20 +900,6 @@ export function createBase({ db, alias, walletAddress, wallet, central, defaultR
       });
     },
 
-    /**
-     * The review before a send (no key needed): the inputs checked, and the fee: the gas estimated from the wallet's
-     * address, `about` at the base fee + the tip, `max` at the gas limit and the max fee (decimal ETH).
-     * → { asset, to, amount, fee: { gas, about, max } }
-     */
-    async quoteSend(o) {
-      const { asset, to, amount, wei } = checkSend(o);
-      const { chain } = await chainNow();
-      const fee = await chain.sendFee(walletAddress, { asset, to, wei });
-      const less = fee.value != null && fee.value !== wei; // all the ETH: what is left once the fee is paid
-      return { asset, to: getAddress(to), amount: less ? formatEther(fee.value) : amount, ...(less && { lessFee: true }),
-        fee: { gas: Number(fee.gas), about: formatEther(fee.about), max: formatEther(fee.max) } };
-    },
-
     /** The dev fee's splitters and the wallet in them (docs/design/devfee.md): src/neuron/devfee.js's devFeeOf. */
     async devFee() {
       const { chain } = await chainNow();
@@ -1008,23 +977,6 @@ export function createBase({ db, alias, walletAddress, wallet, central, defaultR
       if (!adminOps[op]) throw new Error(`No admin action ${op}`);
       if ((await refresh()).wallet.lowEth) throw new Error(NEED_WALLET_GAS);
       return act('admin', (chain, step) => adminOps[op](chain, v, ...args, { step, opts: sent }));
-    },
-    /**
-     * From the wallet: { asset: 'ETH' | 'SATORI', to, amount } (a decimal string). `key`: the wallet to send with, as the
-     * app opens it from the passphrase for each send (keys' withPassphrase); else the unlocked one. → { hash }
-     */
-    async send(o, key) {
-      const { asset, to, wei } = checkSend(o);
-      const v = key ?? needWallet();
-      return act('send', async (chain, step) => {
-        const tx = { onSent: () => step('confirm', 1, 1) };
-        if (asset === 'ETH') {
-          step('send', 1, 1);
-          return { hash: (await chain.sendEth(v, to, wei, tx)).hash };
-        }
-        step('send', 1, 1);
-        return { hash: (await chain.sendSatori(v, to, wei, tx)).hash };
-      });
     },
   };
 }

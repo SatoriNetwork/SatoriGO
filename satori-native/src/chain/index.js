@@ -8,7 +8,7 @@
 //   await chain.status({ alias, wallet })        // one multicall, no key needed
 //   await chain.delegate({ alias, wallet }) / chain.undelegate({ wallet })
 //   await chain.streams() / chain.history(id) / chain.simulateGame(alias, game) / chain.sendBatch(alias, games)
-//   await chain.claimRewards(wallet) / claimMerkle(wallet, proof) / claimAirdrop(wallet) / sendEth / sendSatori
+//   await chain.claimRewards(wallet) / claimMerkle(wallet, proof) / claimAirdrop(wallet)
 //   await chain.votes(gameIds) / chain.vote({ wallet, gameId, amount })   // SATORI burned for a game's weight
 //   createChannels({ chain, config })              // payment channels on this chain (channels.js)
 import {
@@ -123,7 +123,7 @@ export class FeeCeilingError extends Error {
  */
 export const VOTE_TEXT = {
   amount: 'Enter how much SATORI to burn: more than 0.',
-  over: (balance) => `That is more than the wallet's ${formatEther(balance)} SATORI.`, // balance: wei; a send's too (heldSatori)
+  over: (balance) => `That is more than the wallet's ${formatEther(balance)} SATORI.`, // balance: wei
   closed: 'Voting is not switched on in the Satori contract right now.',
   CannotVoteDefault: 'The default game gets its own share of each round, and takes no votes.',
   GameNotApproved: 'This game is not open for votes yet.',
@@ -192,10 +192,6 @@ export function createChain({ config, transport, pollingInterval = 1000, settle 
   const read = (call) => client.readContract(call);
   const many = (contracts) => client.multicall({ contracts, allowFailure: false });
   /** A SATORI send within `from`'s balance, else said in a line before anything is asked (vote's words), not viem's revert. */
-  async function heldSatori(from, wei) {
-    const balance = await read(token('balanceOf', [from]));
-    if (wei > balance) throw new Error(VOTE_TEXT.over(balance));
-  }
   /** The hub's no to `wallet` staking with `to` this round, its error's name, or null (C/next/SatoriHub.sol:767-781). */
   async function stakeRefusal(wallet, to, current) {
     const round = await read(token('getCurrentRound'));
@@ -250,14 +246,6 @@ export function createChain({ config, transport, pollingInterval = 1000, settle 
   async function fees() {
     const [block, tip] = await Promise.all([client.getBlock(), client.estimateMaxPriorityFeePerGas()]);
     return { maxFeePerGas: 2n * (block.baseFeePerGas ?? 0n) + tip, maxPriorityFeePerGas: tip };
-  }
-  /**
-   * The review's ETH amount: `value`, or, when it fits the balance but not with the fee (`cost`, the most the gas can
-   * take), the balance less the fee ("all of it"). Only the review sizes it: the send takes the amount confirmed.
-   */
-  async function fitted(from, value, cost) {
-    const balance = await client.getBalance({ address: from });
-    return value <= balance && value + cost > balance && balance > cost ? balance - cost : value;
   }
   /** `fee`, if its max fee per gas is within the ceiling; else FeeCeilingError. */
   async function capped(fee) {
@@ -702,25 +690,6 @@ export function createChain({ config, transport, pollingInterval = 1000, settle 
      */
     canClaimFor: (alias, owner) => dryRun(hub('claimFor', [owner, owner]), alias),
 
-    /**
-     * A send's fee before it is sent, from the sender's address (no key): the gas limit it would be sent with (ETH:
-     * the estimate; SATORI: the estimate + HOOK_GAS), `about` = the estimate at the latest base fee + the tip, `max`
-     * = the limit at the max fee (2 × the base fee + the tip). Wei. An estimate that reverts (too little) throws, and
-     * so does a max fee over the ceiling (FeeCeilingError: the send would be refused).
-     */
-    async sendFee(from, { asset, to, wei }) {
-      if (asset !== 'ETH') await heldSatori(from, wei);
-      const [estimate, block, tip] = await Promise.all([
-        asset === 'ETH' ? client.estimateGas({ account: from, to, value: wei }).catch(plainNo)
-          : client.estimateContractGas({ ...token('transfer', [to, wei]), account: from }),
-        client.getBlock(), client.estimateMaxPriorityFeePerGas()]);
-      const base = block.baseFeePerGas ?? 0n;
-      const gas = asset === 'ETH' ? estimate : estimate + HOOK_GAS;
-      await capped({ maxFeePerGas: 2n * base + tip, maxPriorityFeePerGas: tip });
-      const max = gas * (2n * base + tip);
-      return { gas, about: estimate * (base + tip), max, ...(asset === 'ETH' && { value: await fitted(from, wei, max) }) };
-    },
-
     // the dev fee's splitters (docs/design/devfee.md): the tree's top, the token's immutable; reads of any splitter, many
     // at once ({ status, result } each: a payee that is no splitter fails its slotCount); the wallet's writes
     /** The dev fee's top splitter: the token's PLATFORM_FEE_RECIPIENT. */
@@ -759,20 +728,5 @@ export function createChain({ config, transport, pollingInterval = 1000, settle 
     },
     /** A Safe transaction executed from `key` (anyone may, once enough owners signed): execTransaction(...args). */
     safeExec: (key, safe, args, opts) => write(key, { address: safe, abi: safeAbi, functionName: 'execTransaction', args }, opts),
-
-    /** SATORI from the wallet: more than it holds throws in a line before anything is sent. */
-    sendSatori: async (wallet, to, amount, opts) => {
-      await heldSatori(toAccount(wallet).address, amount);
-      return write(wallet, token('transfer', [to, amount]), opts);
-    },
-    /** ETH from the wallet: estimated first (a failure throws before sending); a plain transfer runs no hook, so no pad. */
-    sendEth: (wallet, to, value, { onSent } = {}) => queued(async () => {
-      const account = toAccount(wallet);
-      const [gas, fee] = await Promise.all([client.estimateGas({ account, to, value }).catch(plainNo), fees().then(capped)]);
-      const writer = await writerFor(account);
-      const hash = await writer.sendTransaction({ to, value, gas, ...fee }).catch(plainNo); // exactly what was confirmed
-      await onSent?.(hash);
-      return receiptOf(hash, 'transfer');
-    }),
   };
 }
