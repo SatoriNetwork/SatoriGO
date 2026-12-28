@@ -13,13 +13,13 @@ function fileError(err) {
   return e.newer || NOT_THE_FILE.test(e.message) ? e : Object.assign(e, { dbFile: true });
 }
 
-/** The database, migrated; made where there is none. `recovered` is always null: SQLite settles its own journal. */
+/** The database, migrated; made where there is none. */
 export async function openOpfsDb(path, { onStep = () => {} } = {}) {
   onStep({ step: 'open' });
   // SQLite reads nothing of the file yet: what fails here is not its damage
   const conn = openPhoneDb(path.slice('opfs://'.length));
   try {
-    return Object.assign(await openDb(conn), { recovered: null });
+    return await openDb(conn);
   } catch (err) {
     await conn.close().catch(() => {});
     throw fileError(err);

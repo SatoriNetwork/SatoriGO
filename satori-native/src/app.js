@@ -966,7 +966,6 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       (await closedWallets.letGo(activeOf(wallets).file))(); // the daily run may hold it; from here it takes the parts that run
       db = await databases.open(dbPath, { onStep: (e) => { state.engine = e; } });
       state.engine = { step: 'ready' };
-      state.recovered = db.recovered;
       if (!(await adopt(session, activeOf(wallets).address))) return void Object.assign(state, { screen: 'setup', cached: null });
       state.retiredKeys = session.retired;
       await startNeuron();

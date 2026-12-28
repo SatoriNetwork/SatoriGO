@@ -47,11 +47,11 @@ describe("a database file a wallet, in the app's own folder", () => {
     expect(readdirSync(phone.dir).sort()).toEqual(['satori-2.db', FIRST]);
   });
 
-  test('opening says its step, recovered nothing, and what was written is there at the next open', async () => {
+  test('opening says its step, and what was written is there at the next open', async () => {
     await written();
     const steps = [];
     const db = await openOpfsDb(PATH, { onStep: (e) => steps.push(e) });
-    expect([steps, db.recovered]).toEqual([[{ step: 'open' }], null]);
+    expect(steps).toEqual([{ step: 'open' }]);
     expect(await db.history('u')).toEqual([{ ts: 1000, value: 1 }]);
     await db.close();
   });

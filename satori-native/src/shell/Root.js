@@ -20,8 +20,6 @@ import { createStart } from './start.js';
 
 const theSection = createStart(() => app());
 
-const RECOVERED = 'Recovered the database: unsaved changes from the last session were set aside.';
-
 function Frame({ top, edge, section }) {
   const s = useAppState();
   const c = useColors();
@@ -61,7 +59,6 @@ function Frame({ top, edge, section }) {
           <Header a={a} top={top} />
           <View style={{ paddingHorizontal: 16 }}>
             {s.shareSaid ? <Notice testID="share-said">{INVITE_EARNS}</Notice> : null}
-            {s.recovered && !s.noticeDismissed ? <Notice action={{ label: 'Dismiss', onPress: a.dismissNotice }}>{RECOVERED}</Notice> : null}
           </View>
           {failed ? <Failed message={failed.message} onAgain={again} /> : null}
           {!failed && !pages ? <Before a={a} onAgain={again} /> : null}
