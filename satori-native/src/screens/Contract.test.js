@@ -68,6 +68,23 @@ test('the Game', async () => {
   expect(a.go).toHaveBeenCalledWith('game');
 });
 
+test('with no signer and not staked with the app, nothing says it predicts or sends a person to play by hand', async () => {
+  const why = "Not staked: staking can't be done in the app yet. The app sends no predictions to the Satori contract.";
+  state.base = base({ signer: false, wallet: { staked: 'none' } });
+  const a = await draw();
+  for (const play of ['auto', 'manual']) {
+    await set({ base: base({ play, signer: false, wallet: { staked: 'none' } }) });
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(said().join(' ')).not.toMatch(/choose By hand|you play in the Game tab|yourself/);
+    expect(screen.getByText("The Satori contract's games are in the Game tab.")).toBeTruthy();
+  }
+  await press('Open the Game');
+  expect(a.go).toHaveBeenCalledWith('game');
+  await set({ base: base({ signer: false }) }); // staked with the app: it predicts, signer or not
+  expect(screen.getByText('Automatic: the app sends its predictions each day. To play the Game tab yourself, choose By hand.')).toBeTruthy();
+  await set({ base: base({ signer: undefined }) });
+});
+
 describe('the daily batch', () => {
   test('nothing read yet', async () => {
     await draw();

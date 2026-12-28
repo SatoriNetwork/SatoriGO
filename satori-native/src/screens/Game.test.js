@@ -97,6 +97,22 @@ describe('the states', () => {
     expect(a.go).toHaveBeenCalledWith('home');
   });
 
+  test('with no signer and not staked with the app, the card does not say the app plays for you; its buttons stay', async () => {
+    const unstaked = (staked) => base({ play: 'auto', signer: false, wallet: { satori: 120.5, staked } });
+    state.base = unstaked('none');
+    await draw();
+    expect(screen.queryByText('The app plays for you')).toBeNull();
+    expect(screen.getByText("The app can't play for you yet")).toBeTruthy();
+    expect(screen.getByText("Not staked: staking can't be done in the app yet. The app sends no predictions to the Satori contract.")).toBeTruthy();
+    expect(get('play-manual')).toBeTruthy();
+    expect(get('play-keep')).toBeTruthy();
+    await set({ base: unstaked('other') });
+    expect(screen.getByText("Your wallet is staked with another address, and staking can't be done in the app yet. The app sends no predictions to the Satori contract.")).toBeTruthy();
+    await set({ base: unstaked('alias') });
+    expect(screen.getByText('The app plays for you')).toBeTruthy();
+    await set({ base: base({ signer: undefined }) });
+  });
+
   test('its grey eases away when it is yours to play', async () => {
     state.base = base({ play: 'auto' });
     await draw();

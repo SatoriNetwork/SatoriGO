@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Dimensions, Easing, LayoutAnimation, Linking, Pressable, ScrollView, View } from 'react-native';
 import { SATORI_DAILY_URL } from '../chain/config.js';
 import { DOWN, UP } from '../chain/index.js';
-import { gameNeeds } from '../parts/contractflow.js';
+import { cannotStake, cannotStakeText, gameNeeds, SENDS_NONE } from '../parts/contractflow.js';
 import { CHART_PAD, Icon, LineChart } from '../parts/draw.js';
 import { figure } from '../parts/format.js';
 import { againText, latestText, linePoints, nothingText, opensAgain, pointAt, shownHistory, shownPlay, stepOf, submitEarly } from '../parts/gameflow.js';
@@ -240,12 +240,14 @@ function Sent({ a, s }) {
 }
 
 /** While the app plays on its own: the way to play by hand, over the greyed game. */
-function Switch({ a }) {
+function Switch({ a, base }) {
+  const none = cannotStake(base);
   return (
     <View testID="play-switch" style={{ position: 'absolute', top: '18%', left: 0, right: 0, paddingHorizontal: 16, alignItems: 'center' }}>
       <Card style={{ width: '100%', maxWidth: 420, elevation: 8 }}>
-        <Heading>The app plays for you</Heading>
-        <P muted>Each day it sends predictions to the Satori contract. Would you like to turn off automatic predictions and play the game yourself?</P>
+        <Heading>{none ? "The app can't play for you yet" : 'The app plays for you'}</Heading>
+        <P muted>{none ? `${cannotStakeText(base)} ${SENDS_NONE}`
+          : 'Each day it sends predictions to the Satori contract. Would you like to turn off automatic predictions and play the game yourself?'}</P>
         <Actions>
           <Button kind="primary" testID="play-manual" label="Play by hand" onPress={() => a.setPlay('manual')} />
           <Button testID="play-keep" label="Keep automatic" onPress={() => a.go('home')} />
@@ -437,7 +439,7 @@ export default function Game({ a }) {
         ) : null}
         {left?.whole ? <Leaving shift={m.goneShift} style={{ paddingHorizontal: GUTTER, paddingBottom: 8 }}>{gone}</Leaving> : null}
       </Animated.View>
-      {s.base.play === 'auto' ? <Switch a={a} /> : null}
+      {s.base.play === 'auto' ? <Switch a={a} base={s.base} /> : null}
     </View>
   );
 }

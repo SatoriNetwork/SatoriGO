@@ -267,14 +267,14 @@ test('Satori Contract and Wallet', async () => {
   await opened();
   await go('contract');
   await says('contract-status', 'Satori contract');
-  await says('play-setting', 'Automatic: the app sends');
+  await says('play-setting', "Not staked: staking can't be done in the app yet. The app sends no predictions");
   await says('base-alias-words', '0.01 ETH');
   await says('base-check', /\d/);
   await says('alias', ALIAS);
   await says('base-referral', `0xEe`.slice(0, 2));
   await says('base-invite', ONE);
   await press(screen.getByTestId('play-setting-manual'));
-  await says('play-setting', 'By hand: you play');
+  await waitFor(() => expect(id('play-setting-manual').props.accessibilityState.selected).toBe(true));
 
   await go('wallet');
   await press(screen.getByText('Show address and QR code'));

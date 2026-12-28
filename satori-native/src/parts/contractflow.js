@@ -7,6 +7,9 @@ export const predictedToday = (b) => b?.round != null && (b.lastBatch?.round ===
 
 /** No signer and not staked with the app: it can't stake this account, so nothing asks for a stake or for funds to make one. */
 export const cannotStake = (b) => b.signer === false && b.wallet?.staked !== 'alias';
+/** Why, for such an account: the check's words, and what stands where a screen would say the app plays for them. */
+export const cannotStakeText = (b) => `${b.wallet?.staked === 'other' ? 'Your wallet is staked with another address, and' : 'Not staked:'} staking can't be done in the app yet.`;
+export const SENDS_NONE = 'The app sends no predictions to the Satori contract.';
 
 /**
  * The checks for the mode the app is in. Each: { id, state: 'ok' | 'bad' | 'wait', text, fix? } (fix: 'stake',
@@ -19,10 +22,7 @@ export function contractChecks(b) {
   const fund = (who, address) => ({ fix: 'fund', address, who });
   // first, in both modes: SATORI to take part with
   const satori = { id: 'satori', state: Number(b.wallet?.satori ?? 0) >= 1 ? 'ok' : 'bad', text: 'Must have at least 1 SATORI in your wallet to participate' };
-  if (cannotStake(b)) {
-    const why = staked === 'other' ? 'Your wallet is staked with another address, and' : 'Not staked:';
-    return [satori, { id: 'stake', state: 'bad', text: `${why} staking can't be done in the app yet.` }];
-  }
+  if (cannotStake(b)) return [satori, { id: 'stake', state: 'bad', text: cannotStakeText(b) }];
   if (b.play === 'manual') {
     const byAlias = playerOf(staked) === 'alias';
     const out = [satori];

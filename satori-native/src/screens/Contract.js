@@ -1,7 +1,7 @@
 // The Satori Contract page (the site's ui/pages.js contractTab, and the cards it takes from settings.js and wallet.js):
 // everything that is on-chain scoring only.
 import { View } from 'react-native';
-import { cannotStake, contractChecks } from '../parts/contractflow.js';
+import { cannotStake, cannotStakeText, contractChecks, SENDS_NONE } from '../parts/contractflow.js';
 import { batchText, checkText, gasText, INVITE_EARNS, referralText } from '../parts/format.js';
 import { Actions, Button, Card, Segmented } from '../parts/kit.js';
 import { Fact, Facts, IdRow } from '../parts/parts.js';
@@ -19,7 +19,7 @@ function PredictionsCard({ a }) {
   return (
     <Card title="Satori contract predictions" testID="play-setting">
       <Segmented options={MODES} value={base.play} disabled={!base.play} onChange={(mode) => a.setPlay(mode)} />
-      <T muted small>{base.play === 'manual'
+      <T muted small>{cannotStake(base) ? `${cannotStakeText(base)} ${SENDS_NONE}` : base.play === 'manual'
         ? "By hand: you play in the Game tab, and the app doesn't send its own daily predictions. Everything else carries on."
         : 'Automatic: the app sends its predictions each day. To play the Game tab yourself, choose By hand.'}</T>
     </Card>
@@ -27,9 +27,11 @@ function PredictionsCard({ a }) {
 }
 
 function GameCard({ a }) {
+  const { base } = useAppState();
   return (
     <Card title="Game" testID="contract-game-card">
-      <P muted small>Play the Satori contract&apos;s games yourself in the Game tab (choose By hand above first).</P>
+      <P muted small>{cannotStake(base) ? "The Satori contract's games are in the Game tab."
+        : "Play the Satori contract's games yourself in the Game tab (choose By hand above first)."}</P>
       <Actions><Button testID="contract-go-game" label="Open the Game" onPress={() => a.go('game')} /></Actions>
     </Card>
   );
