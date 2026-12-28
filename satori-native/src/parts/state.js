@@ -138,13 +138,11 @@ export const state = reactive({
     claimable: { rewards: null, drop: null, airdrop: null, total: null }, pendingReferrer: null, inviteLink: '', lastBatch: null, lastCheck: null, nextCheck: null, checking: false,
     play: null, // 'auto' | 'manual' (the Game tab); null until read
   },
-  baseBusy: '', // '' | 'refresh' | 'stake' | 'unstake' | 'claim' | 'send'
-  baseDid: '', // the last wallet action ('stake' | 'unstake' | 'claim' | 'send'): where its result shows
+  baseBusy: '', // '' | 'refresh' | 'stake' | 'unstake' | 'claim'
+  baseDid: '', // the last wallet action ('stake' | 'unstake' | 'claim'): where its result shows
   baseError: '',
   baseResult: '',
   baseTxs: [], // the last action's transactions: [{ label, hash }]
-  sendReview: null, // Send's review step: base.quoteSend()'s { asset, to, amount, fee: { gas, about, max } }, or null
-  sendQuoting: false, // the review is being read (the fee's estimate)
   baseRpcError: '',
   // what Home's health is told of installing the app (neuron/health.js): installed, as this one is
   app: { installed: false, canInstall: false, update: false, addTo: null },
