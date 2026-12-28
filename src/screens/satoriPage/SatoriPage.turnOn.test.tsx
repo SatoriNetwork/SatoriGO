@@ -9,6 +9,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import vector from '../../../satori-native/src/keys/vector.json';
 import type { NativeSatoriKeys, NativeSatoriPage, SatoriKeysEntry } from '../../platform/types';
 import { LiveWalletService } from '../../services/chain/liveWallet';
 import type { ElectrumClient } from '../../services/chain/electrumTypes';
@@ -36,25 +37,9 @@ vi.mock('#platform-native', async (orig) => ({
 const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const ACCOUNT = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
 const OTHER = '0x1111111111111111111111111111111111111111';
-const ISSUED = 1700000000;
-/** What the web view's way gives for ACCOUNT: the pair is derivedKeys.test.ts's; the message is the site's
- *  linkMessage for its alias at ISSUED, and the signature viem's personal_sign of it with the account's key. */
-const ENTRY: SatoriKeysEntry = {
-  address: ACCOUNT,
-  name: 'Savings',
-  alias: '2659fd5925c4c94454eae5a9ec5cdc523d1bd6f841f321b6ca351fd678fd15a1',
-  nostr: '17f289682721f8d486995246a0b49569f70d33c921327f7f2870bf3edb24a1aa',
-  link: {
-    message:
-      'Satori: link this alias to my wallet\n' +
-      'alias: 0x1C0327D9E1dbAB089a7d34F3316c9Ba446fa5746\n' +
-      `wallet: ${ACCOUNT}\n` +
-      'issued: 1700000000',
-    signature:
-      '0x8053704e291521ed478e2a3648852e8d2563e3d89e306b2f75571f136548a8cc59de8d64026d4a5df5bcbe359e69230d8d996c464dd86b9a1770c95fba0e117f1c',
-  },
-  created: ISSUED,
-};
+/** What the web view's way gives for ACCOUNT: the section's test reads the same file back (vector.test.js). */
+const ENTRY: SatoriKeysEntry = vector;
+const ISSUED = ENTRY.created;
 const REFUSAL = 'Your phone could not save this. Satori was not turned on. Try again.';
 
 const offlineClient = {

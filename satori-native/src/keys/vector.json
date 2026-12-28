@@ -1,0 +1,11 @@
+{
+  "address": "0x9858EfFD232B4033E47d90003D41EC34EcaEda94",
+  "name": "Savings",
+  "alias": "2659fd5925c4c94454eae5a9ec5cdc523d1bd6f841f321b6ca351fd678fd15a1",
+  "nostr": "17f289682721f8d486995246a0b49569f70d33c921327f7f2870bf3edb24a1aa",
+  "link": {
+    "message": "Satori: link this alias to my wallet\nalias: 0x1C0327D9E1dbAB089a7d34F3316c9Ba446fa5746\nwallet: 0x9858EfFD232B4033E47d90003D41EC34EcaEda94\nissued: 1700000000",
+    "signature": "0x8053704e291521ed478e2a3648852e8d2563e3d89e306b2f75571f136548a8cc59de8d64026d4a5df5bcbe359e69230d8d996c464dd86b9a1770c95fba0e117f1c"
+  },
+  "created": 1700000000
+}
