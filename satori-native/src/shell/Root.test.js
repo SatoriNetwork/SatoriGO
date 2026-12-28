@@ -105,6 +105,13 @@ test('the Wallet button goes back to the wallet', async () => {
   expect(NativeModules.SatoriFrame.wallet).toHaveBeenCalled();
 });
 
+test('the Wallet button leaves no menu open behind it, as the site\'s', async () => {
+  await open();
+  await tap('tab-menu');
+  await tap('tab-app-wallet');
+  expect(has('tab-menu-list')).toBe(false);
+});
+
 test('a page gets the app\'s actions, and keeps what was typed in it when left', async () => {
   let drawn = 0;
   const Screen = ({ a }) => {

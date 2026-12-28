@@ -38,7 +38,10 @@ export function Bar({ a, pages, edge }) {
         <Item id="tab-menu" icon="menu" words="Menu" expanded={s.menuOpen} on={s.menuOpen || !BAR.includes(s.tab)}
           onPress={() => { state.menuOpen = !state.menuOpen; }} />
       ) : null}
-      <Item id="tab-app-wallet" icon="wallet" words="Wallet" onPress={() => NativeModules.SatoriFrame.wallet()} />
+      <Item id="tab-app-wallet" icon="wallet" words="Wallet" onPress={() => {
+        state.menuOpen = false; // or it is there on the way back
+        NativeModules.SatoriFrame.wallet();
+      }} />
     </View>
   );
 }
