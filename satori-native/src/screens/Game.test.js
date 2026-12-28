@@ -344,6 +344,26 @@ describe('submit', () => {
     expect(get('game-send-error')).toHaveTextContent('no gas', { exact: true });
   });
 
+  test('with no signer, or none read yet, SUBMIT is offered only where the app sends: staked with it', async () => {
+    const of = (signer, staked) => base({ signer, wallet: { satori: 120.5, eth: 0.01, staked } });
+    Object.assign(state, { game: at(), base: of(false, 'none') });
+    await draw();
+    none('game-send');
+    expect(get('game-cannot')).toHaveTextContent("This can't be done in the app yet.", { exact: true });
+    await set({ base: of(undefined, 'none') });
+    none('game-send');
+    none('game-cannot');
+    await set({ base: of(true, 'none') });
+    expect(get('game-send')).toBeTruthy();
+    await set({ base: of(false, 'alias') });
+    expect(get('game-send')).toBeTruthy();
+    // nor the early SUBMIT, on the screen of the calls
+    await set({ base: of(false, 'none'), game: game({ favs: 2, index: 2, picks: { 1: UP } }) });
+    none('game-submit');
+    await set({ base: of(false, 'alias') });
+    expect(get('game-submit')).toBeTruthy();
+  });
+
   test('no calls: a line, no SUBMIT', async () => {
     state.game = at({ picks: {} });
     await draw();

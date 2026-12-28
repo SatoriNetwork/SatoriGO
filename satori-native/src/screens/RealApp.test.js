@@ -372,17 +372,11 @@ test('Streams and Market: a stream followed, predicted and sold, a buyer and wha
   await shows('Surf');
   await says('market-bought', '0.00001 SATORI each');
 
-  // what only the wallet signs: the buyer's payout, a grace period and what is left taken back
+  // what only the wallet signs, and the app has no signer: the buyer's payout, a grace period, what is left taken back
   const [details] = screen.getAllByText('Channel details');
   await press(details);
-  await type(screen.getByLabelText('Address its payments go to'), TWO);
-  await press(screen.getByText('Set'));
-  await says('market-error', "This can't be done in the app yet.");
-  expect(screen.getByLabelText('Address its payments go to').props.value).toBe(TWO);
-  await press(screen.getByText('Set days'));
-  await says('market-error', "This can't be done in the app yet.");
-  await press(screen.getByText('Take back'));
-  await says('market-error', "This can't be done in the app yet.");
+  for (const name of ['Set', 'Set days', 'Take back']) expect(screen.queryByText(name)).toBeNull();
+  expect(screen.getAllByText("This can't be done in the app yet.").length).toBeGreaterThan(0);
 
   // Stop is the alias's to sign: the channel is asked to close
   await press(screen.getByText('Stop'));

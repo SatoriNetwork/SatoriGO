@@ -3,6 +3,8 @@
 // already bought, Stop and Take back. Buying a stream is not here: it opens a payment channel from the wallet.
 import { useState } from 'react';
 import { View } from 'react-native';
+import { NO_SIGNER } from '../neuron/base.js';
+import { canSign } from '../parts/contractflow.js';
 import { boughtText, buyerText, graceText, saleText, shortKey } from '../parts/format.js';
 import { Badge, Button, Card, Field, Fold } from '../parts/kit.js';
 import { DEFAULT_PRICE } from '../parts/market.js';
@@ -28,10 +30,16 @@ const Input = (props) => <View style={{ width: 120 }}><Field {...props} /></View
 /** Of a line that centres its pieces: no room above the field. */
 const LEVEL = { top: 0, style: { marginTop: 0 } };
 
+/** Where an act of the wallet's would stand, with no signer. */
+function CannotSign() {
+  return useAppState().base.signer === false ? <T muted small>{NO_SIGNER}</T> : null;
+}
+
 /** A channel's settings in place: its grace period, and for a buyer of ours where its payments go. */
 function ChannelDetails({ a, channel, grace, payout }) {
   const s = useAppState();
   const busy = !!s.marketBusy;
+  const may = canSign(s.base);
   const [address, setAddress] = useState('');
   const [days, setDays] = useState(() => String(Math.round((grace / 86_400) * 100) / 100));
   const setIt = async () => {
@@ -40,7 +48,7 @@ function ChannelDetails({ a, channel, grace, payout }) {
   const setGrace = () => a.setGrace(channel, { days });
   return (
     <Fold testID="channel-details" summary="Channel details">
-      {payout ? (
+      {payout && may ? (
         <Line center>
           <T muted small>Paid into</T>
           <Input {...LEVEL} accessibilityLabel="Address its payments go to" placeholder="0x…" value={address} onChangeText={setAddress} onSubmitEditing={() => { if (!busy && address) setIt(); }} />
@@ -49,9 +57,10 @@ function ChannelDetails({ a, channel, grace, payout }) {
       ) : null}
       <Line center>
         <T muted small>{`Grace period ${graceText(grace)}`}</T>
-        <Input {...LEVEL} accessibilityLabel="Grace period, in days" keyboardType="decimal-pad" value={days} onChangeText={setDays} onSubmitEditing={() => { if (!busy && days) setGrace(); }} />
-        <Button small disabled={busy} needs={[days]} label={s.marketBusy === `grace:${channel}` ? '…' : 'Set days'} onPress={setGrace} />
+        {may ? <Input {...LEVEL} accessibilityLabel="Grace period, in days" keyboardType="decimal-pad" value={days} onChangeText={setDays} onSubmitEditing={() => { if (!busy && days) setGrace(); }} /> : null}
+        {may ? <Button small disabled={busy} needs={[days]} label={s.marketBusy === `grace:${channel}` ? '…' : 'Set days'} onPress={setGrace} /> : null}
       </Line>
+      <CannotSign />
       <Note>How long a stopped buyer waits before taking back what is left. Longer by the buyer, or shorter by the seller, applies at once; otherwise the other side is asked.</Note>
     </Fold>
   );
@@ -109,6 +118,7 @@ function TakeBack({ a, b }) {
   };
   const busy = !!s.marketBusy;
   const send = () => { if (!busy && amount) take(); };
+  if (!canSign(s.base)) return <CannotSign />;
   return (
     <Line>
       <Input accessibilityLabel={`SATORI to take back from ${b.stream}`} keyboardType="decimal-pad" value={amount} onChangeText={setAmount} onSubmitEditing={send} />
