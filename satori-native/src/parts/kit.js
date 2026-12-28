@@ -1,7 +1,8 @@
 // The pieces both halves' screens repeat: buttons, cards, tiles, choices, folds, notices, checklists and fields.
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 import { CheckMark, Chevron } from './draw.js';
+import { ShownContext } from '../shell/frame.js';
 import { Heading, T } from './text.js';
 import { MONO, RADIUS, SIZE, TAP, useColors } from './style.js';
 
@@ -101,11 +102,15 @@ function SegmentWords({ on, label, n }) {
 /**
  * What opens in place (the site's <details>): the `summary` line with its chevron, the rest under it once open. `muted`
  * follows the summary in grey. `kind` 'card' or 'tile' draws the box around it. It keeps its own state unless `open` is
- * given; `onToggle(open)` hears every tap.
+ * given; `onToggle(open)` hears every tap. Once opened, what is in it stays while shut, so what was typed is kept; a
+ * shut one's content is off the page: not the one shown (Back, a section asked for).
  */
 export function Fold({ summary, muted, kind = '', open, defaultOpen = false, onToggle, children, style, testID }) {
   const [own, setOwn] = useState(defaultOpen);
   const shown = open ?? own;
+  const [opened, setOpened] = useState(shown);
+  if (shown && !opened) setOpened(true);
+  const onPage = useContext(ShownContext);
   const toggle = () => {
     setOwn(!shown);
     onToggle?.(!shown);
@@ -122,7 +127,11 @@ export function Fold({ summary, muted, kind = '', open, defaultOpen = false, onT
         ) : summary}
         <Chevron open={shown} />
       </Pressable>
-      {shown ? <View style={kind === 'tile' ? { marginTop: 10 } : null}>{children}</View> : null}
+      {opened ? (
+        <View style={[kind === 'tile' && { marginTop: 10 }, !shown && { display: 'none' }]}>
+          <ShownContext.Provider value={onPage && shown}>{children}</ShownContext.Provider>
+        </View>
+      ) : null}
     </>
   );
   if (kind === 'card') return <Card testID={testID} style={[{ paddingVertical: 8 }, style]}>{body}</Card>;

@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { Badge, Button, Card, Checks, Field, Fold, Notice, Segmented, Tile } from './kit.js';
-import { DarkContext, HEADING_FONT } from '../shell/frame.js';
+import { DarkContext, HEADING_FONT, ScrollContext, Section } from '../shell/frame.js';
+import { state } from './state.js';
 import { Heading } from './text.js';
 import { DARK, LIGHT } from './style.js';
 
@@ -89,6 +91,34 @@ test('a fold held open from outside stays as told', async () => {
   await fireEvent.press(screen.getByRole('button'));
   expect(toggle).toHaveBeenCalledWith(true);
   expect(screen.queryByText('inside')).toBeNull();
+});
+
+test('shut, a fold keeps what was typed in it, as the site’s <details> does', async () => {
+  const Form = () => { // as a screen's form: what is typed is its own state
+    const [rpc, setRpc] = useState('');
+    return <Field label="Base RPC" value={rpc} onChangeText={setRpc} />;
+  };
+  await render(<Fold summary="Advanced"><Form /></Fold>);
+  const toggle = () => fireEvent.press(screen.getByRole('button'));
+  await toggle();
+  await fireEvent.changeText(screen.getByLabelText('Base RPC'), 'https://typed.test');
+  await toggle();
+  expect(screen.queryByLabelText('Base RPC')).toBeNull();
+  await toggle();
+  expect(screen.getByLabelText('Base RPC').props.value).toBe('https://typed.test');
+});
+
+test('a section in a shut fold is scrolled to once the fold is open, not before', async () => {
+  const scroll = jest.fn();
+  const fold = (open) => (
+    <ScrollContext.Provider value={scroll}><Fold summary="Advanced" open={open}><Section id="base"><Text>inside</Text></Section></Fold></ScrollContext.Provider>
+  );
+  const { rerender } = await render(fold(true));
+  await rerender(fold(false));
+  await act(async () => { state.section = 'base'; });
+  expect(scroll).not.toHaveBeenCalled();
+  await rerender(fold(true));
+  expect(scroll).toHaveBeenCalledTimes(1);
 });
 
 test('a notice says its line and does its action', async () => {
