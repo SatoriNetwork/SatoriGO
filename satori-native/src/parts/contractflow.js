@@ -5,8 +5,10 @@ import { playerOf } from '../neuron/play.js';
 /** A prediction went to the contract this round: the app's batch, or the game played by hand. */
 export const predictedToday = (b) => b?.round != null && (b.lastBatch?.round === b.round || b.lastPlay?.round === b.round);
 
-/** No signer and not staked with the app: it can't stake this account, so nothing asks for a stake or for funds to make one. */
-export const cannotStake = (b) => b.signer === false && b.wallet?.staked !== 'alias';
+/** No signer and not read as staked with the app: nothing asks for a stake or for funds to make one. */
+export const asksNoStake = (b) => b.signer === false && b.wallet?.staked !== 'alias';
+/** And the stake is read, so it is said. Unread (null: offline, a slow RPC) is not "not staked". */
+export const cannotStake = (b) => asksNoStake(b) && b.wallet?.staked != null;
 /** Why, for such an account: the check's words, and what stands where a screen would say the app plays for them. */
 export const cannotStakeText = (b) => `${b.wallet?.staked === 'other' ? 'Your wallet is staked with another address, and' : 'Not staked:'} staking can't be done in the app yet.`;
 export const SENDS_NONE = 'The app sends no predictions to the Satori contract.';
@@ -16,7 +18,7 @@ export const SENDS_NONE = 'The app sends no predictions to the Satori contract.'
  * 'fund' with its address, 'game'). By hand, the player is the alias when the wallet is staked with it, else the wallet.
  */
 export function contractChecks(b) {
-  if (!b?.config || b.play == null) return [];
+  if (!b?.config || b.play == null || (asksNoStake(b) && !cannotStake(b))) return [];
   const staked = b.wallet?.staked;
   const today = predictedToday(b);
   const fund = (who, address) => ({ fix: 'fund', address, who });

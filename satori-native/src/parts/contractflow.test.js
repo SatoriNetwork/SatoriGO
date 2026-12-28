@@ -1,4 +1,4 @@
-import { predictedToday, contractChecks, gameNeeds } from './contractflow.js';
+import { predictedToday, cannotStake, contractChecks, gameNeeds } from './contractflow.js';
 
 const base = (o = {}) => ({ config: 'bundled', round: 20, play: 'auto', lastBatch: null, lastPlay: null,
   wallet: { staked: 'alias', address: '0xW', lowEth: false, satori: '100' }, alias: { address: '0xA', noGas: false, lowEth: false, batchesLeft: 40 }, ...o });
@@ -43,6 +43,15 @@ test('with no signer, an account not staked with the app is asked for no gas and
   // staked with the app: its gas lines as ever
   expect(states(base({ signer: false, alias: empty }))).toEqual(['satori:ok', 'stake:ok', 'gas:bad:fund', 'today:wait']);
   expect(states(base({ signer: false, play: 'manual', alias: empty }))).toEqual(['satori:ok', 'gas:bad:fund', 'stake:ok', 'today:wait:game']);
+});
+
+test('with no signer, a stake not read yet is not "not staked": nothing is claimed and nothing asked', () => {
+  for (const play of ['auto', 'manual']) {
+    const b = base({ signer: false, play, alias: { address: '0xA', noGas: true, lowEth: true }, wallet: { staked: null, address: '0xW', lowEth: true, satori: null } });
+    expect(cannotStake(b)).toBe(false);
+    expect(contractChecks(b)).toEqual([]);
+    expect(gameNeeds(b)).toBe('');
+  }
 });
 
 import { networkSent, networkChecks, relaysOn, relayChecks, directCheck } from './contractflow.js';
