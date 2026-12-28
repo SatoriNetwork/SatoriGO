@@ -162,6 +162,7 @@ export function Badge({ children, kind = '', style, testID }) {
  * `${itemTestID}-${id}`.
  */
 export function Checks({ items, testID = 'chip-checks', itemTestID = 'chip-check' }) {
+  if (!items.length) return null; // no empty band in the card
   return (
     <View testID={testID} style={{ gap: 10, marginTop: 4 }}>
       {items.map((it) => {

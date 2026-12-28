@@ -186,7 +186,10 @@ test('with the chain not answering, no page says the account is not staked, or a
   const seen = {};
   for (const tab of ['home', 'game', 'contract', 'wallet']) {
     await go(tab);
-    if (tab === 'home') await press(id('chip-contract'));
+    if (tab === 'home') {
+      await press(id('chip-contract'));
+      expect(screen.queryByTestId('chip-checks')).toBeNull(); // nor an empty band where its checks would be
+    }
     seen[tab] = said();
   }
   expect(seen).toEqual({ home: [], game: [], contract: [], wallet: [] });
