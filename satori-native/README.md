@@ -72,7 +72,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/nostr/event.js`: `signEvent` takes the public key from a caller that holds it, and does not work it out for each event
 - `src/dailytask.js`: new here, the day's job as React Native's headless task `SatoriDaily`, in place of the site's `public/satori-page-daily.js` on the hidden page: the same words to Kotlin
 - `src/platform/phone.js`, `src/platform/phone.native.js`, `src/platform/phone.native.test.js` (jest): new here, what `app.js` takes from the phone.
-- `src/platform/{env.js,globals.js,globals.native.js,store.js,handoff.js}`, `src/platform/{env.test.js,hermes.test.js,packages.test.js,store.test.js}`, `src/platform/README.md`: new here, what stands in for the browser (that README says what each is)
+- `src/platform/{env.js,globals.js,globals.native.js,store.js,handoff.js}`, `src/platform/{env.test.js,globals.native.test.js,hermes.test.js,packages.test.js,store.test.js}`, `src/platform/README.md`: new here, what stands in for the browser (that README says what each is)
 - `src/app.test.js`, `src/dailytask.test.js`, `src/sample.test.js`, `src/neuron/freeze.test.js`: new here
 - `src/secrets.test.js`: new here, the two secrets of an account go nowhere: not to a log, the disk, a request or a screen
 - `test/day.js`, `src/smokeday.test.js`, `scripts/hermes-smoke/`: new here, one recorded day of one wallet, run in Node by the test and in the phone's engine by `scripts/hermes-smoke/run.sh`, which loads every copied module there too
