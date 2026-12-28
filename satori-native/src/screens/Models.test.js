@@ -1,9 +1,11 @@
 // The Models page (the site's ui/models.js, and what its e2e models and retrain specs look at), in each state the site
 // has, each control calling the action it calls there. The words and numbers are parts/drill.js's, which has its own.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { fmtWhen } from '../parts/format.js';
 import { box } from '../parts/models.js';
 import { state } from '../parts/state.js';
+import { LIGHT } from '../parts/style.js';
 import { createFrame, FrameContext, ShownContext } from '../shell/frame.js';
 import Models from './Models.js';
 
@@ -357,4 +359,14 @@ describe('the drill-in', () => {
     expect(screen.queryByRole('button', { name: 'Retrain' })).toBeNull();
     expect(words(byId('model-retrain-note'))).toBe('Retrain is for Satori Service models for now: this one reads only its own stream.');
   });
+});
+
+test('the status card: Resting in the health’s colour, the line under it in the text’s own; Sort has the site’s icon', async () => {
+  box.list = [model('bitcoin')];
+  await draw();
+  const look = (id) => StyleSheet.flatten(byId(id).props.style);
+  expect(words(byId('engine-title'))).toBe('Resting');
+  expect(look('engine-title').color).toBe(LIGHT.skyInk);
+  expect(look('engine-line').color).toBe(LIGHT.text);
+  expect(within(byId('models-sort')).getByTestId('icon-sort')).toBeTruthy();
 });

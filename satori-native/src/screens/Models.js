@@ -10,7 +10,7 @@ import { Badge, Button, Tile } from '../parts/kit.js';
 import { box } from '../parts/models.js';
 import { Mark } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
-import { TAP, useColors } from '../parts/style.js';
+import { TAP, toneOf, useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
 import { ShownContext, useBack } from '../shell/frame.js';
 import { ModelDetail } from './ModelDetail.js';
@@ -31,8 +31,8 @@ function Status() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Mark tone={st.tone} size={36} />
         <View style={{ flex: 1 }}>
-          <T testID="engine-title" bold style={{ fontSize: 17.6 }}>{st.title}</T>
-          <T testID="engine-line" muted style={{ fontSize: 14.4 }}>{st.line}</T>
+          <T testID="engine-title" bold color={toneOf(c, { tone: st.tone }).ink} style={{ fontSize: 17.6 }}>{st.title}</T>
+          <T testID="engine-line" style={{ fontSize: 14.4 }}>{st.line}</T>
         </View>
       </View>
       <View style={{ gap: 5 }}>
@@ -75,7 +75,8 @@ function Controls({ a }) {
       {Object.entries(TO).map(([k, word]) => (
         <Button key={k} small label={word} pressed={s.modelTo.includes(k)} onPress={() => { close(); a.setModelView({ to: k }); }} />
       ))}
-      <Button testID="models-sort" kind="link" expanded={open} onPress={() => void (state.sortOpen = !open)} style={{ marginLeft: 'auto' }}>
+      <Button testID="models-sort" kind="link" expanded={open} onPress={() => void (state.sortOpen = !open)} style={{ marginLeft: 'auto' }} icon={<Icon name="sort" size={16} />}
+        label={`Sort: ${current}`}>
         <T bold style={{ fontSize: 14.1 }}>{'Sort: '}<T muted style={{ fontWeight: '500' }}>{current}</T></T>
       </Button>
     </View>

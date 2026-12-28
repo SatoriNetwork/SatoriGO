@@ -41,6 +41,7 @@ const ICONS = {
   fall: [<Path d="M6 6l12 12M18 9v9H9" />, 3.4],
   // the bar's and its Menu's (the site's ui/view.js ICON and MENU_ICON), by page id; game and streams are above
   menu: [<Path d="M4 6h16M4 12h16M4 18h16" />],
+  sort: [<Path d="M3.75 6h16.5M3.75 12h11.25M3.75 18h6" />, 2.7], // before Models' Sort
   home: [<Path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />],
   service: [<>{slab(4, 4, 16, 7, 1.5)}{slab(4, 13, 16, 7, 1.5)}<Path d="M8 7.5h.01M8 16.5h.01" /></>],
   contract: [BLOCK],
