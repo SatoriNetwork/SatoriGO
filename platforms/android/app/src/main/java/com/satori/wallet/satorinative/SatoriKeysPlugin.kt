@@ -34,7 +34,10 @@ class SatoriKeysPlugin : Plugin() {
     /** Takes {address}. */
     @PluginMethod
     fun remove(call: PluginCall) = attempt(call, "Your phone could not turn Satori off. Try again.") {
-        store.remove(requireNotNull(call.getString("address")) { "no address" })
+        val address = requireNotNull(call.getString("address")) { "no address" }
+        store.remove(address)
+        // Off in Settings, or the account removed from the wallet: what the section asked for it is let go.
+        SatoriSectionRules.Requests.shared.removed(address)
         JSObject()
     }
 

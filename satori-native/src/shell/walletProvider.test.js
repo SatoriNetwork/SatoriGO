@@ -4,7 +4,7 @@
 import { NativeModules } from 'react-native';
 import { createWalletClient, custom } from 'viem';
 import { base } from 'viem/chains';
-import { DECLINED, toAccount } from '../chain/index.js';
+import { DECLINED, errorText, toAccount } from '../chain/index.js';
 import { connectedWallet } from '../keys/connect.js';
 import { walletProvider } from './walletProvider.js';
 
@@ -44,6 +44,14 @@ test('a no on the Sign screen reads in the site\'s own words, and the wallet is 
   await expect(toAccount(signer()).signMessage({ message: 'hello' })).rejects.toThrow(DECLINED);
   expect(ask).toHaveBeenCalledTimes(1);
   expect(ask.mock.calls[0].slice(0, 2)).toEqual([ME, 'personal_sign']);
+});
+
+test('any other refusal is told on the page in the words it came with', async () => {
+  const said = 'Another request is waiting in your wallet.';
+  ask.mockRejectedValue(Object.assign(new Error(said), { code: '-32002' }));
+  expect(errorText(await toAccount(signer()).signMessage({ message: 'hello' }).catch((e) => e))).toBe(said);
+  const app = createWalletClient({ account: ME, chain: base, transport: custom(signer().provider) });
+  expect(errorText(await app.sendTransaction({ to: TO, value: 1n }).catch((e) => e))).toBe(said);
 });
 
 // viem asks again by itself where it takes an error for a passing one, and tries a second method for a transaction

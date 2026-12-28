@@ -13,6 +13,7 @@ import com.satori.wallet.daily.DailyPhone
 import com.satori.wallet.satorinative.SatoriSectionRules.Asked
 import com.satori.wallet.satorinative.SatoriSectionRules.Cover
 import com.satori.wallet.satorinative.SatoriSectionRules.Load
+import com.satori.wallet.satorinative.SatoriSectionRules.Requests
 
 /** `SatoriSection` in src/platform/native.ts: the app's page tells the Satori section when to be on the screen. */
 @CapacitorPlugin(name = "SatoriSection")
@@ -66,15 +67,16 @@ class SatoriSectionPlugin : Plugin(), SatoriNativeView.Events {
 
     /** `{id, result}`, or `{id, code, message}` for a no: the wallet's answer to the event `request`. */
     @PluginMethod
-    fun answer(call: PluginCall) = onScreen(call) {
-        val id = call.getInt("id") ?: return@onScreen
-        SatoriNativeView.answer(id, call.getString("result"), call.getInt("code") ?: -32603, call.getString("message").orEmpty())
+    fun answer(call: PluginCall) {
+        val id = requireNotNull(call.getInt("id")) { "no id" }
+        Requests.shared.answer(id, call.getString("result"), call.getInt("code") ?: -32603, call.getString("message").orEmpty())
+        call.resolve()
     }
 
     // Capacitor's, as the wallet's page is loaded anew: the one that would have answered is gone.
     override fun removeAllListeners() {
         super.removeAllListeners()
-        view?.drop()
+        Requests.shared.drop()
     }
 
     override fun handleOnPause() {
@@ -108,7 +110,9 @@ class SatoriSectionPlugin : Plugin(), SatoriNativeView.Events {
     // Not kept: a press is for the tab it was made on.
     override fun walletAsked() = notifyListeners("wallet", JSObject())
 
-    override fun asks(id: Int, account: String, method: String, params: String) = notifyListeners(
+    override fun listening() = hasListeners("request")
+
+    override fun request(id: Int, account: String, method: String, params: String) = notifyListeners(
         "request", JSObject().put("id", id).put("account", account).put("method", method).put("params", params),
     )
 

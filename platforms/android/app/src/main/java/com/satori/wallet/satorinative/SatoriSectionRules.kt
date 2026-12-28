@@ -109,25 +109,64 @@ object SatoriSectionRules {
     }
 
     /**
-     * The one request of the section's that waits for the wallet's answer (src/shell/walletProvider.js asks it): one at
-     * a time, each under a number never used again, so that an answer to one let go goes nowhere.
+     * The one request of the section's that the wallet's page has (src/shell/walletProvider.js asks, the page answers):
+     * one at a time, under a number never used again, and let go at every ending: answered, or what asked it or would
+     * answer it is gone.
      */
-    class One<T : Any> {
-        private var number = 0
-        private var held: T? = null
-
-        /** [asker] held: its number, or null where one waits already. */
-        fun hold(asker: T): Int? {
-            if (held != null) return null
-            held = asker
-            return ++number
+    class Requests {
+        interface Asker {
+            fun yes(result: String)
+            fun no(code: Int, message: String)
         }
 
-        /** The asker under [number], once; null for any other number. */
-        fun take(number: Int): T? = if (number == this.number) held.also { held = null } else null
+        /** The wallet's page, as the section's plugin reaches it. */
+        interface Page {
+            /** Whether anything there hears [request]. */
+            fun listening(): Boolean
+            fun request(id: Int, account: String, method: String, params: String)
+            fun dropped(id: Int)
+        }
 
-        /** Whoever waits, let go: its number and itself. */
-        fun drop(): Pair<Int, T>? = held?.let { number to it }.also { held = null }
+        private class Held(val account: String, val asker: Asker, val page: Page)
+
+        private var number = 0
+        private var held: Held? = null
+
+        @Synchronized
+        fun ask(page: Page, account: String, method: String, params: String, asker: Asker) {
+            if (held != null) return asker.no(-32002, "Another request is waiting in your wallet.")
+            if (!page.listening()) return asker.no(4900, "Your wallet could not be asked. Try again.")
+            held = Held(account, asker, page)
+            page.request(++number, account, method, params)
+        }
+
+        /** The page's answer to request [id]: [result], or the error. Any other number goes nowhere. */
+        @Synchronized
+        fun answer(id: Int, result: String?, code: Int, message: String) {
+            val asker = held?.takeIf { id == number }?.asker ?: return
+            held = null
+            if (result != null) asker.yes(result) else asker.no(code, message)
+        }
+
+        /** Whoever waits is let go, both ends told. Whether something was sent meanwhile is not known here. */
+        @Synchronized
+        fun drop() {
+            val gone = held ?: return
+            held = null
+            gone.asker.no(4900, "Your wallet's answer was lost. Check its activity before you try again.")
+            gone.page.dropped(number)
+        }
+
+        /** Satori is off for [address]: a request of that account's is let go. */
+        @Synchronized
+        fun removed(address: String) {
+            if (held?.account.equals(address, ignoreCase = true)) drop()
+        }
+
+        companion object {
+            /** The process's: a view or a page made anew must not use a number again. */
+            val shared = Requests()
+        }
     }
 
     /**

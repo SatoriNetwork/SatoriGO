@@ -2,13 +2,12 @@
 // stands in (SatoriFrameModule.kt). The keys that move money stay there: each signature is asked of the person on the
 // wallet's own Sign screen, one at a time.
 import { NativeModules } from 'react-native';
+import { BaseError } from 'viem';
 
 /** Base, the one chain the wallet signs for here. */
 const CHAIN = '0x2105';
 /** What the wallet is asked: what the logic's signer signs with a wallet (chain/index.js toAccount). */
 const ASKED = new Set(['eth_sendTransaction', 'eth_signTypedData_v4', 'personal_sign']);
-
-const refusal = (message, code) => Object.assign(new Error(message), { code });
 
 /** The provider of the account the section is open on. */
 export const walletProvider = (address) => ({
@@ -16,11 +15,14 @@ export const walletProvider = (address) => ({
     if (method === 'eth_requestAccounts') return [address];
     if (method === 'eth_chainId') return CHAIN;
     // "Method not found": after it viem gives the first error it had, where it tries a second method for a transaction.
-    if (!ASKED.has(method)) throw refusal(`Your wallet does not do ${method} here.`, -32601);
+    if (!ASKED.has(method)) throw Object.assign(new Error(`Your wallet does not do ${method} here.`), { code: -32601 });
     try {
       return await NativeModules.SatoriFrame.ask(address, method, JSON.stringify(params));
     } catch (err) {
-      throw refusal(err.message, Number(err.code)); // the code is a number to viem and the logic: 4001 is a no
+      // 4001 is a no, which the logic says in its own words. viem would put its own over any other code's: with none,
+      // and as one of its errors, it is passed on as it is, so the page says what the wallet or the app said.
+      if (Number(err.code) === 4001) throw Object.assign(new Error(err.message), { code: 4001 });
+      throw new BaseError(err.message);
     }
   },
 });

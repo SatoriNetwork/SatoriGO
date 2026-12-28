@@ -7,13 +7,13 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
-import com.facebook.react.bridge.Promise
 import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.satori.wallet.MainActivity
 import com.satori.wallet.daily.DailyPhone
 import com.satori.wallet.satorinative.SatoriSectionRules.Event
 import com.satori.wallet.satorinative.SatoriSectionRules.Load
+import com.satori.wallet.satorinative.SatoriSectionRules.Requests
 import com.satori.wallet.satorinative.SatoriSectionRules.Sight
 
 /** How the section is drawn (src/shell/Root.js): the wallet's dark, and the phone's own room above and below, in dp. */
@@ -36,7 +36,7 @@ class SatoriNativeView(
     covered: Boolean,
 ) {
     /** What the view asks of the app it stands in (SatoriSectionPlugin). */
-    interface Events {
+    interface Events : Requests.Page {
         /** How the section stands. */
         fun stands(load: Load)
         /** Whether the view stands over the whole of the app's page. */
@@ -45,10 +45,6 @@ class SatoriNativeView(
         fun walletAsked()
         /** A finger on the section: the app is in use. */
         fun touched()
-        /** The section asks the wallet [method] of [account], [params] as JSON: request [id], for [answer]. */
-        fun asks(id: Int, account: String, method: String, params: String)
-        /** Request [id] waits no more: an answer to it goes nowhere. */
-        fun dropped(id: Int)
         /** React Native ended: this view is done with. */
         fun lost()
     }
@@ -118,25 +114,13 @@ class SatoriNativeView(
     /** Typed into the section: the keyboard's touches are not its own, and this is use as much. */
     fun touched() = app.touched()
 
-    /** The section asks the wallet to sign: [asker] is answered by [answer], or let go by [drop]. */
-    fun ask(account: String, method: String, params: String, asker: Promise) {
-        val id = asked.hold(asker) ?: return asker.reject("-32002", "Another request is waiting in your wallet.")
-        app.asks(id, account, method, params)
-    }
-
-    /**
-     * What waits is let go: the section's JavaScript starts anew or ends, its view goes, or the wallet's page that
-     * would answer does. Said to both ends. Whether something was sent meanwhile is not known here.
-     */
-    fun drop() {
-        val (id, asker) = asked.drop() ?: return
-        asker.reject("4900", "Your wallet's answer was lost. Check its activity before you try again.")
-        app.dropped(id)
-    }
+    /** The section asks the wallet to sign (SatoriFrameModule). */
+    fun ask(account: String, method: String, params: String, asker: Requests.Asker) =
+        Requests.shared.ask(app, account, method, params, asker)
 
     /** A fresh JavaScript runtime, which starts again with what is on. */
     fun reload() {
-        drop()
+        Requests.shared.drop()
         DailyPhone.native(activity).lost()
         see(sight.after(Event.ASKED))
         host.reload("Satori starts again")
@@ -151,7 +135,7 @@ class SatoriNativeView(
     fun destroy() {
         up = null
         app.covers(false)
-        drop()
+        Requests.shared.drop()
         hide() // out of sight as by any other way: its keyboard goes down
         press.remove()
         surface.stop()
@@ -181,14 +165,5 @@ class SatoriNativeView(
         /** The one there is, for what the section asks of it (SatoriFrameModule). */
         var up: SatoriNativeView? = null
             private set
-
-        // The process's, not a view's: a view made anew must not use a number again.
-        private val asked = SatoriSectionRules.One<Promise>()
-
-        /** The wallet's answer to request [id]: [result], or where there is none the error [code]. */
-        fun answer(id: Int, result: String?, code: Int, message: String) {
-            val asker = asked.take(id) ?: return
-            if (result != null) asker.resolve(result) else asker.reject(code.toString(), message)
-        }
     }
 }
