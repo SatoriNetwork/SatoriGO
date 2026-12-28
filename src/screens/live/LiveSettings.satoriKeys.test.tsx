@@ -33,7 +33,7 @@ const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon a
 const ACCOUNT = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
 const ALIAS = '2659fd5925c4c94454eae5a9ec5cdc523d1bd6f841f321b6ca351fd678fd15a1';
 const OFF_SAYS = 'This phone no longer predicts for this account, and a stake made with it stays staked on Base.';
-const NEEDS_BASE = 'Satori works with the account that is open in your wallet. Open one with Base, then come back.';
+const NEEDS_BASE = 'Satori needs an account with Base. Open one, then come back.';
 
 const NAV = { tab: 'assets' as const, section: 'settings' as const, openTab: () => {}, openSettings: () => {} };
 

@@ -378,7 +378,7 @@ describe('turning Satori on for the open account', () => {
     useLiveStore.setState({ wallets: [{ id: 'evr', name: 'Coins', family: 'utxo', address: 'EVRaddress' }] as never });
     const view = await open({ id: 'evr' });
     expect(sheet()).toHaveTextContent(
-      'Satori works with the account that is open in your wallet. Open one with Base, then come back.',
+      'Satori needs an account with Base. Open one, then come back.',
     );
     expect(screen.queryByRole('button', { name: 'Turn on' })).toBeNull();
     await press('Close');

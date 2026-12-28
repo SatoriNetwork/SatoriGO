@@ -8,7 +8,7 @@ import { Button } from '../../components/Button';
 import { useFirstSecond } from '../dapp/useFirstSecond';
 
 /** For an open account that Satori cannot use. */
-export const NEEDS_BASE = 'Satori works with the account that is open in your wallet. Open one with Base, then come back.';
+export const NEEDS_BASE = 'Satori needs an account with Base. Open one, then come back.';
 
 export interface SatoriKeysSheetProps {
   /** The account's name and address. */
