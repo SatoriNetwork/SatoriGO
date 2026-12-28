@@ -228,6 +228,29 @@ describe('opening the section', () => {
     await until(() => expect(platform.reload).toHaveBeenCalled());
   });
 
+  it('sends the Satori Service the link signed anew, once Satori was turned off and on again', async () => {
+    const registered = []; // the headers of each register; the Satori Service answers that and nothing else
+    vi.stubGlobal('fetch', vi.fn(async (url, { headers } = {}) => {
+      const path = new URL(String(url)).pathname;
+      if (path === '/api/v1/peer/register') registered.push(headers);
+      else if (path !== '/api/v1/auth/challenge') throw new TypeError('no network in this test');
+      return new Response(JSON.stringify({ challenge: 'c' }));
+    }));
+    const sent = (h) => [Buffer.from(h['wallet-link'], 'base64').toString(), h['wallet-signature']];
+    await app.start();
+    await until(() => expect(registered).toHaveLength(1));
+    expect(sent(registered[0])).toEqual([`link ${ONE}`, entryOf(ONE).link.signature]);
+    const anew = { message: `link ${ONE} anew`, signature: `0x${'cd'.repeat(65)}` };
+    keys.read = async (a) => ({ ...entryOf(a), link: anew }); // what the wallet's switch leaves in its vault
+    wake();
+    await until(() => expect(platform.reload).toHaveBeenCalled());
+    await app.stop();
+    app = make(); // the start the reload makes
+    await app.start();
+    await until(() => expect(registered).toHaveLength(2));
+    expect(sent(registered[1])).toEqual([anew.message, anew.signature]);
+  });
+
   it('says why when the keys cannot be read, and starts at the next try', async () => {
     const read = keys.read;
     keys.read = async () => { throw new Error('the key store is locked'); };

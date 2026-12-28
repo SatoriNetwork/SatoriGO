@@ -38,6 +38,9 @@ export const LEVEL = {
 };
 export const PRIORITY = Object.keys(LEVEL);
 const FRESH_LINK = ' Link this wallet: it signs a fresh link, and the Satori Service pays it.';
+// with no wallet signer (base.signer false) the wallet's own switch signs the fresh link, and the next start reads it
+const LINK_BY_SWITCH = " Turn Satori off for this account and on again, in the wallet's Settings, then Satori: that signs a fresh link, "
+  + 'and the Satori Service pays it.';
 
 /** The engine's refusals a batch's simulate names (SatoriEngine.sol predictMultipleWithPayloads), in a few words. */
 const REFUSED = {
@@ -128,7 +131,7 @@ function failedWhat(d) {
 const go = (tab, section) => (section ? { do: 'go', tab, section } : { do: 'go', tab });
 const reason = (id, channel, o) => ({ id, status: LEVEL[id], channel, ...o });
 
-function centralReasons({ now, rows, sessions, central, work }) {
+function centralReasons({ now, rows, sessions, central, work, signer }) {
   const out = [];
   const cycles = rows.filter((r) => r.kind === 'central');
   const last = cycles.at(-1);
@@ -180,8 +183,9 @@ function centralReasons({ now, rows, sessions, central, work }) {
     out.push(reason('wallet-mismatch', 'network', { chip: other ? 'Wallet mismatch' : 'Wallet not linked',
       line: other ? "The Satori Service pays this wallet's rewards to another address." : 'The Satori Service has no wallet linked to this app.',
       text: `${other ? `The Satori Service pays this wallet's rewards to a different Base address, ${reg.wallet_address}, not this wallet's ${reg.wallet}.`
-        : 'The Satori Service has no wallet linked to this app, so it has no Base address to pay its rewards to.'}${refused}${FRESH_LINK}`,
-      button: 'Link this wallet', act: { do: 'relink' } }));
+        : 'The Satori Service has no wallet linked to this app, so it has no Base address to pay its rewards to.'}${refused}${
+        signer === false ? LINK_BY_SWITCH : FRESH_LINK}`,
+      ...(signer === false ? {} : { button: 'Link this wallet', act: { do: 'relink' } }) }));
   }
   if (reg && !reg.ok) {
     out.push(reason('not-registered', 'network', { line: "The Satori Service didn't register this app.", chip: 'Not registered',
@@ -577,7 +581,7 @@ export function healthOf({ now, rows = [], central, base, nostr, storage, app, b
   since = null, traffic, work = {} }) {
   const sessions = sessionsOf(rows, now);
   const days = daysOf(rows, now, since, DAYS, base?.lastPlay?.at ?? null);
-  const c = centralReasons({ now, rows, sessions, central, work });
+  const c = centralReasons({ now, rows, sessions, central, work, signer: base?.signer });
   const reasons = [...c.out, ...baseReasons({ rows, base }), ...networkReasons({ nostr, now }), ...installReason({ app, installDismissed }),
     ...nextStepReason({ base, days, dismissed: nextStepDismissed, now })];
   if (!backedUp && (backupSkipped || storage?.persisted === false)) {

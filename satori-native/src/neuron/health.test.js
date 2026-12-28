@@ -872,6 +872,19 @@ describe('no wallet signer (base.signer false): an account not staked with this 
       expect(none(o)).toEqual(h);
     }
   });
+  test('a wallet mismatch: the way that signs a fresh link here, with no button, staked or not', () => {
+    const way = " Turn Satori off for this account and on again, in the wallet's Settings, then Satori: that signs a fresh link, "
+      + 'and the Satori Service pays it.';
+    for (const [walletMismatch, b] of [['other', base()], ['none', staked()]]) {
+      const reg = central({ registration: { ok: true, peer_id: 7, wallet: '0xOurs', wallet_address: walletMismatch === 'other' ? '0xTheirs' : null,
+        walletLinkError: null, walletMismatch } });
+      const signs = health({ central: reg, base: b }).action;
+      expect(signs).toMatchObject({ id: 'wallet-mismatch', button: 'Link this wallet', do: 'relink' });
+      expect(health({ central: reg, base: { ...b, signer: true } }).action).toEqual(signs);
+      expect(health({ central: reg, base: { ...b, signer: false } }).action).toEqual({ id: 'wallet-mismatch',
+        text: signs.text.replace(' Link this wallet: it signs a fresh link, and the Satori Service pays it.', way) });
+    }
+  });
   test('with a signer every line is as before', () => {
     for (const [name, of] of Object.entries(CASES)) {
       const o = of();
