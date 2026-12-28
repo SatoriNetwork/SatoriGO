@@ -16,6 +16,10 @@ const dot = (cx, cy, r) => <Circle cx={cx} cy={cy} r={r} />;
 const slab = (x, y, width, height, rx) => <Rect x={x} y={y} width={width} height={height} rx={rx} />;
 const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z';
 
+// a block, as Home's Contract chip draws the chain, and a key, for the other special keys
+const BLOCK = <><Path d="M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5z" /><Path d="M3.5 7.25L12 12l8.5-4.75M12 12v9.5" /></>;
+const KEY = <>{dot(8, 12, 4)}<Path d="M12 12h9M18 12v3M21 12v2" /></>;
+
 // each icon's shapes in a 24 × 24 box, and how thick its line is where the site sets one for it
 const ICONS = {
   check: [<Path d="M5 12.5l4.5 4.5L19 7.5" />, 3],
@@ -26,7 +30,7 @@ const ICONS = {
   phone: [<>{slab(7, 2.5, 10, 19, 2)}<Path d="M11 18.5h2" /></>],
   server: [<>{slab(4, 3.5, 16, 7, 1.5)}{slab(4, 13.5, 16, 7, 1.5)}<Path d="M8 7h.01M8 17h.01" /></>],
   tower: [<><Path d="M12 10.5v10M8.5 20.5h7" />{dot(12, 9, 1.5)}<Path d="M8.5 5.5a5 5 0 0 0 0 7M15.5 5.5a5 5 0 0 1 0 7M6 3a8.5 8.5 0 0 0 0 12M18 3a8.5 8.5 0 0 1 0 12" /></>],
-  block: [<><Path d="M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5z" /><Path d="M3.5 7.25L12 12l8.5-4.75M12 12v9.5" /></>],
+  block: [BLOCK],
   game: [<Path d="M7 7h10a5 5 0 0 1 4.9 6l-.6 3a2.5 2.5 0 0 1-4.3 1.2L15 15H9l-2 2.2A2.5 2.5 0 0 1 2.7 16l-.6-3A5 5 0 0 1 7 7z" />],
   streams: [<Path d="M3 17l5-6 4 4 8-9" />],
   star: [<Path d={STAR} />, 1.6],
@@ -35,6 +39,19 @@ const ICONS = {
   newtab: [<Path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />, 2.2],
   rise: [<Path d="M6 18L18 6M9 6h9v9" />, 3.4],
   fall: [<Path d="M6 6l12 12M18 9v9H9" />, 3.4],
+  // the bar's and its Menu's (the site's ui/view.js ICON and MENU_ICON), by page id; game and streams are above
+  menu: [<Path d="M4 6h16M4 12h16M4 18h16" />],
+  home: [<Path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />],
+  service: [<>{slab(4, 4, 16, 7, 1.5)}{slab(4, 13, 16, 7, 1.5)}<Path d="M8 7.5h.01M8 16.5h.01" /></>],
+  contract: [BLOCK],
+  models: [<><Path d="M2 8h6M2 12h6M2 16h6" />{slab(8, 5, 8, 14, 1.5)}<Path d="M16 12h6" /></>],
+  market: [<Path d="M4 9l1.5-5h13L20 9M4 9h16M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 11.5V20h13v-8.5M10 20v-5h4v5" />],
+  wallet: [<>{slab(3, 6, 18, 13, 2)}<Path d="M16 12h2" /></>],
+  devfee: [<Path d="M3 12h7c3 0 4-6 8-6h3M10 12c3 0 4 6 8 6h3M18 3l3 3-3 3M18 15l3 3-3 3" />],
+  admin: [<><Path d="M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z" /><Path d="M8.5 12l2.5 2.5 4.5-5" /></>],
+  split: [KEY], schedule: [KEY], publisher: [KEY], appoint: [KEY], wiring: [KEY],
+  safe: [<>{slab(3, 4, 18, 16, 2)}{dot(12, 12, 3.5)}<Path d="M12 8.5v-1M15.5 12h1M7 20v1.5M17 20v1.5" /></>],
+  settings: [<>{dot(12, 12, 3)}<Path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" />{dot(12, 12, 6.5)}</>],
 };
 
 /** One of the site's icons by name, `size` across, in `color`. */

@@ -3,7 +3,10 @@ import { fireEvent, render, screen, act } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import qrcode from 'qrcode-generator';
 import { sparkPath } from './format.js';
+import { Bar, Menu } from '../shell/Bar.js';
+import { PAGES } from '../shell/pages.js';
 import { CheckMark, Curves, Icon, LineChart, Picture, Qr, Spark, TwoLines } from './draw.js';
+import { state } from './state.js';
 
 /** Every drawn path under a node, and the node itself. */
 const paths = (node, out = []) => {
@@ -21,6 +24,34 @@ test('an icon is the site’s own drawing', async () => {
   expect(drawn('icon-server')).toContain('M8 7h.01M8 17h.01');
   expect(drawn('icon-rise')).toEqual(['M6 18L18 6M9 6h9v9']);
   expect(drawn('icon-newtab')).toEqual(['M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5']);
+});
+
+const KEY = 'M12 12h9M18 12v3M21 12v2';
+test.each(Object.entries({
+  home: ['M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z'],
+  service: ['M8 7.5h.01M8 16.5h.01'],
+  contract: ['M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5z', 'M3.5 7.25L12 12l8.5-4.75M12 12v9.5'],
+  models: ['M2 8h6M2 12h6M2 16h6', 'M16 12h6'],
+  market: ['M4 9l1.5-5h13L20 9M4 9h16M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0M5.5 11.5V20h13v-8.5M10 20v-5h4v5'],
+  wallet: ['M16 12h2'],
+  devfee: ['M3 12h7c3 0 4-6 8-6h3M10 12c3 0 4 6 8 6h3M18 3l3 3-3 3M18 15l3 3-3 3'],
+  admin: ['M12 2.5l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10v-6z', 'M8.5 12l2.5 2.5 4.5-5'],
+  split: [KEY], schedule: [KEY], publisher: [KEY], appoint: [KEY], wiring: [KEY],
+  safe: ['M12 8.5v-1M15.5 12h1M7 20v1.5M17 20v1.5'],
+  settings: ['M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1'],
+  menu: ['M4 6h16M4 12h16M4 18h16'],
+}))('the bar’s and Menu’s icon "%s" is the site’s', async (name, d) => {
+  await render(<Icon name={name} size={24} />);
+  expect(drawn(`icon-${name}`)).toEqual(d);
+});
+
+test('the bar and its Menu draw the icons, Menu’s own and each page’s', async () => {
+  const roles = { of: Object.fromEntries(['split', 'schedule', 'publisher', 'appoint', 'wiring'].map((id) => [id, { held: true }])) };
+  Object.assign(state, { tab: 'home', menuOpen: true, devFee: { shown: true }, admin: { shown: true }, safe: { safes: [{}] }, roles });
+  await render(<><Bar pages edge={0} /><Menu /></>);
+  // two are drawn as the wallet's: the Wallet page's row and the way back to the wallet
+  for (const id of [...PAGES.map((p) => p.id), 'menu']) expect(paths(screen.getAllByTestId(`icon-${id}`, HIDDEN)[0]).length).toBeGreaterThan(0);
+  expect(screen.getAllByTestId('icon-wallet', HIDDEN)).toHaveLength(2);
 });
 
 test.each([['ok', 'icon-check', 'M7.5 12.5l3 3 6-6.5'], ['bad', 'icon-cross', 'M8.5 8.5l7 7M15.5 8.5l-7 7'], ['wait', 'icon-clock', 'M12 7v5l3 2']])(
