@@ -44,13 +44,6 @@ class SatoriKeysPlugin : Plugin() {
         JSObject().put("addresses", JSArray(store.list()))
     }
 
-    /** For a reset of the app. */
-    @PluginMethod
-    fun removeAll(call: PluginCall) = attempt(call, "Your phone could not remove the Satori keys. Try again.") {
-        store.removeAll()
-        JSObject()
-    }
-
     private fun attempt(call: PluginCall, said: String, work: () -> JSObject) {
         val answer = try {
             work()

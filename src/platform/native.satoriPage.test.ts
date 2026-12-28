@@ -22,7 +22,6 @@ const plugins: Record<string, unknown> = {
     put: call('put'),
     remove: call('remove'),
     rename: call('rename'),
-    removeAll: call('removeAll'),
   },
   SatoriPage: {
     nativeSection: async () => ({ on: section }),
@@ -106,12 +105,10 @@ describe('the Satori page’s adapter', () => {
     await keys.put(entry);
     await keys.rename('0xAb', 'd');
     await keys.remove('0xAb');
-    await keys.removeAll();
     expect(calls).toEqual([
       ['put', entry],
       ['rename', { address: '0xAb', name: 'd' }],
       ['remove', { address: '0xAb' }],
-      ['removeAll'],
     ]);
 
     platform = 'ios';

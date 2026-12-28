@@ -6,7 +6,7 @@ import { nativeSatoriKeys } from '#platform-native';
 
 /** Removes the keys of every account that no wallet of `wallets`, the whole list, is, and names the rest as their
  *  first wallet there is named. A list with no wallet is also what a record that answered nothing gives, so it removes
- *  none, unless `emptied`: a removal takes the last wallet.
+ *  none, unless `emptied`: a removal takes the last wallet, or a reset takes them all.
  *  Never throws. */
 export async function forgetLeftSatoriKeys(
   wallets: readonly { family?: string; address: string; name: string }[],
@@ -22,14 +22,5 @@ export async function forgetLeftSatoriKeys(
     }
   } catch {
     // They stay until the next time the list is read.
-  }
-}
-
-/** Removes every account's Satori keys: the app's reset. Never throws. */
-export async function forgetSatoriKeys(): Promise<void> {
-  try {
-    await nativeSatoriKeys?.removeAll();
-  } catch {
-    // Nothing more to do: the next read of a list with a wallet in it takes what is left.
   }
 }

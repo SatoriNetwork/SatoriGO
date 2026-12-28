@@ -62,7 +62,6 @@ beforeEach(async () => {
     put: async () => {},
     remove: async (address) => void phone.kept.delete(address.toLowerCase()),
     rename: async (address, name) => void phone.named.set(address.toLowerCase(), name),
-    removeAll: async () => phone.kept.clear(),
   };
 });
 
@@ -164,7 +163,6 @@ describe('an account leaving the wallet', () => {
       throw new Error('the disk would not');
     };
     phone.keys!.remove = no;
-    phone.keys!.removeAll = no;
     await remove('First');
     expect((await liveService().listWallets()).map((w) => w.name).sort()).toEqual(['Coins', 'Second']);
     await useLiveStore.getState().resetLiveWallet();

@@ -272,7 +272,7 @@ class SatoriKeysTest {
     }
 
     @Test
-    fun turningOffAndResettingNeedNoKey() {
+    fun turningOffNeedsNoKey() {
         store().put(given(savings))
         store().put(given(spending))
         File(folder, "7661.tmp").writeText("left by a write that was cut")
@@ -281,9 +281,6 @@ class SatoriKeysTest {
         store().remove(spending)
         store().remove(spending)
         assertEquals(listOf(savings.lowercase()), store().list())
-        store().removeAll()
-        store().removeAll()
-        assertFalse(folder.exists())
     }
 
     @Test
@@ -291,7 +288,7 @@ class SatoriKeysTest {
         fun marked(type: Class<*>, mark: Class<out Annotation>) =
             type.declaredMethods.filter { it.isAnnotationPresent(mark) }.map { it.name }.toSet()
         assertEquals(setOf("accounts", "read"), marked(SatoriKeysModule::class.java, ReactMethod::class.java))
-        assertEquals(setOf("put", "rename", "remove", "list", "removeAll"), marked(SatoriKeysPlugin::class.java, PluginMethod::class.java))
+        assertEquals(setOf("put", "rename", "remove", "list"), marked(SatoriKeysPlugin::class.java, PluginMethod::class.java))
     }
 
     @Test
@@ -351,9 +348,6 @@ class SatoriKeysTest {
         assertNotNull(call { remove(it) }.refused)
         assertNotNull(call(given(address = "liveWallets")) { put(it) }.refused)
         assertNotNull(call(JSONObject().put("address", savings)) { remove(it) }.answer)
-        assertEquals(emptyList<String>(), listed())
-        call(given()) { put(it) }
-        assertEquals("{}", answer { removeAll(it) })
         assertEquals(emptyList<String>(), listed())
     }
 

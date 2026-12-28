@@ -22,7 +22,7 @@ import {
 import type { RestoreKey } from '../services/chain/restoreKey';
 import { buildFeeEstimate } from '../services/chain/feePolicy';
 import { forgetLeftPasswords, forgetSavedPasswords, passwordSlot, setBiometricUnlockEnabled } from '../services/biometricUnlock';
-import { forgetLeftSatoriKeys, forgetSatoriKeys } from '../services/satoriKeys/leftKeys';
+import { forgetLeftSatoriKeys } from '../services/satoriKeys/leftKeys';
 import { isStoreWriteFailed } from '../services/chain/storeWrite';
 import { inApp } from '../platform/shell';
 import { NotABackupFileError } from '../services/chain/backup';
@@ -8257,7 +8257,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     // cache row for a wallet id that no longer exists.
     await get().closeMoneroHost();
     await setBiometricUnlockEnabled(false).catch(() => undefined);
-    await forgetSatoriKeys();
+    await forgetLeftSatoriKeys([], true);
     try {
       await svc.reset();
     } catch {

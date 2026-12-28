@@ -343,7 +343,6 @@ const SatoriKeys = /* @__PURE__ */ registerPlugin<{
   put(entry: SatoriKeysEntry): Promise<void>;
   rename(options: { address: string; name: string }): Promise<void>;
   remove(options: { address: string }): Promise<void>;
-  removeAll(): Promise<void>;
 }>('SatoriKeys');
 
 export const nativeSatoriKeys: NativeSatoriKeys | null = isAndroid
@@ -353,6 +352,5 @@ export const nativeSatoriKeys: NativeSatoriKeys | null = isAndroid
       put: (entry) => SatoriKeys.put(entry),
       rename: (address, name) => SatoriKeys.rename({ address, name }),
       remove: (address) => SatoriKeys.remove({ address }),
-      removeAll: () => SatoriKeys.removeAll(),
     }
   : null;

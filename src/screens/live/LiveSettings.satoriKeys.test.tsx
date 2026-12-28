@@ -50,7 +50,6 @@ function fakeKeys(on = true) {
     },
     rename: async () => undefined,
     remove: async (address) => void kept.delete(address.toLowerCase()),
-    removeAll: async () => kept.clear(),
   };
   return { keys, kept, put };
 }

@@ -6,7 +6,6 @@ import com.satori.wallet.KeystoreKey
 import com.satori.wallet.VaultCrypto
 import com.satori.wallet.VaultFiles
 import java.io.File
-import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -19,7 +18,7 @@ import org.json.JSONObject
  * Only an address names an entry: anything else is refused, so nothing else on the phone can be reached through here.
  * A read that fails throws. Only "this account has no entry" answers null.
  */
-class SatoriKeysStore(private val folder: File, crypto: VaultCrypto) {
+class SatoriKeysStore(folder: File, crypto: VaultCrypto) {
     private val files = VaultFiles(folder, crypto)
     private val blobs = BlobFiles(folder)
 
@@ -65,10 +64,6 @@ class SatoriKeysStore(private val folder: File, crypto: VaultCrypto) {
     }
 
     fun remove(address: String) = files.remove(fileName(address))
-
-    fun removeAll() {
-        if (!folder.deleteRecursively()) throw IOException("could not remove the Satori keys")
-    }
 
     private fun fileName(address: Any?): String {
         require(address is String && ADDRESS.matches(address)) { "not an account's address" }
