@@ -5,7 +5,7 @@ import { invitedNote, WHAT_IS } from '../parts/format.js';
 import { Button, Card } from '../parts/kit.js';
 import { runsText } from '../parts/settings.js';
 import { useAppState } from '../parts/state.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 import { TURN_ON_AT } from '../parts/turnOn.js';
 import { EXPLAIN_URL } from './HowCard.js';
 
@@ -14,7 +14,7 @@ export default function FirstAccount() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16 }}>
       <Card title="Set up Satori" testID="first-account">
-        <T>{WHAT_IS}</T>
+        <P>{WHAT_IS}</P>
         <Button kind="link" role="link" label="What is Satori?" style={{ alignSelf: 'flex-start' }} onPress={() => Linking.openURL(EXPLAIN_URL)} />
         {s.invitedBy ? <T testID="setup-invited" style={{ marginTop: 8 }}>{invitedNote(s.invitedBy)}</T> : null}
         <T muted style={{ marginTop: 8 }}>Your wallet holds your funds. Satori signs its own work with keys made for it, so it runs on its own.</T>

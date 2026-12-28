@@ -9,7 +9,7 @@ import { shortHash } from '../parts/format.js';
 import { Actions, Button, Card, Fold, Segmented } from '../parts/kit.js';
 import { Fact, Facts } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 import { Form, Head, Input, Note, Outcome, Send } from './Forms.js';
 
 function Waiting({ a }) {
@@ -19,7 +19,7 @@ function Waiting({ a }) {
   const busy = !!s.safeBusy;
   return (
     <Card title="Waiting" testID="safe-waiting">
-      {pending.length ? null : <T muted small>Nothing is waiting for signatures.</T>}
+      {pending.length ? null : <P muted small>Nothing is waiting for signatures.</P>}
       {pending.map((t) => (
         <View key={t.safeTxHash} testID="safe-tx" style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 }}>
           <View style={{ flex: 1 }}>
@@ -90,7 +90,7 @@ function Key({ a, k }) {
   return (
     <View testID={`safe-key-${k.id}`}>
       <Card title={k.name} style={{ marginTop: 8 }}>
-        <T muted small>{k.intro}</T>
+        <P muted small>{k.intro}</P>
         <Facts>{k.facts(v).map(([label, text]) => <Fact key={label} label={label} test="safe-fact">{text}</Fact>)}</Facts>
       </Card>
       {k.actions.map((x) => <ActionCard key={x.id} a={a} k={k} x={x} />)}
@@ -104,7 +104,7 @@ export default function Safe({ a }) {
   return (
     <View testID="safe-tab">
       <Head title="Safe" test="safe" busy={!!s.safeBusy} onRefresh={() => a.safeRefresh()} error={s.safe.error} failed="Could not read the Safe">
-        <T muted small>This wallet is an owner of the Safe that holds the token&apos;s keys. A change here is proposed to the Safe with your signature; it runs once enough owners sign, and any of them executes it. Proposals made here show in Safe&apos;s own app (app.safe.global), and the other way round.</T>
+        <P muted small>This wallet is an owner of the Safe that holds the token&apos;s keys. A change here is proposed to the Safe with your signature; it runs once enough owners sign, and any of them executes it. Proposals made here show in Safe&apos;s own app (app.safe.global), and the other way round.</P>
         <Facts>
           <Fact label="Safe" test="safe-address">{shortHash(safe?.address ?? '')}</Fact>
           <Fact label="Signatures needed" test="safe-threshold">{safe ? `${safe.threshold} of ${safe.owners.length} owners` : ''}</Fact>

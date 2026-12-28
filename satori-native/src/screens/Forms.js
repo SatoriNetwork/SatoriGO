@@ -42,8 +42,11 @@ export function Outcome({ d, card, test }) {
 /** Fields over their button. */
 export const Form = ({ children, testID }) => <View testID={testID} style={{ marginTop: 8, marginBottom: 8, gap: 8 }}>{children}</View>;
 
-/** A form's field, with no words over it: its placeholder says what goes in, `label` to a screen reader. */
-export const Input = ({ label, placeholder = label, ...input }) => <Field accessibilityLabel={label} placeholder={placeholder} {...input} />;
+/**
+ * A form's field, with no words over it: its placeholder says what goes in, `label` to a screen reader. With no words,
+ * the form's gap alone parts it from the field above, as the site's does.
+ */
+export const Input = ({ label, placeholder = label, ...input }) => <Field top={0} accessibilityLabel={label} placeholder={placeholder} {...input} />;
 
 export const Send = (props) => <Button {...props} style={{ alignSelf: 'flex-start' }} />;
 

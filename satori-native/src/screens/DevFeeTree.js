@@ -6,7 +6,7 @@ import { treeLayout } from '../parts/devfeetree.js';
 import { Curves } from '../parts/draw.js';
 import { Card } from '../parts/kit.js';
 import { useColors } from '../parts/style.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 
 const DOT = 82; // a payee's words
 const WIDE = 120; // room to centre a word on its line
@@ -20,7 +20,7 @@ function Item({ n, width }) {
     const w = Math.min((n.w * width) / 100 - 8, 230);
     return (
       <View testID="devfee-tree-box" style={{ position: 'absolute', left: x - w / 2, top: n.y, width: w, paddingVertical: 5, paddingHorizontal: 4, gap: 1,
-        alignItems: 'center', borderWidth: 1, borderRadius: 10, borderColor: n.mine ? c.ok : c.btnLine, backgroundColor: n.mine ? c.okSoft : c.card }}>
+        alignItems: 'center', borderWidth: 1.5, borderRadius: 10, borderColor: n.mine ? c.ok : c.accent, backgroundColor: n.mine ? c.okSoft : c.accentSoft }}>
         <T bold numberOfLines={1} style={{ fontSize: 11, lineHeight: 15 }}>{n.title}</T>
         {n.lines.map((l) => (
           <T key={l.text} center numberOfLines={1} muted={l.muted} color={l.me ? c.ok : undefined} bold={l.me} style={tiny}>{l.text}</T>
@@ -57,7 +57,7 @@ export function DevFeeTree({ tree }) {
   const width = Math.max(room, L.minWidth);
   return (
     <Card title="How it splits" testID="devfee-tree">
-      <T muted small>Each splitter&apos;s share on its line; under each address, the SATORI it has not claimed yet. You are in green.</T>
+      <P muted small>Each splitter&apos;s share on its line; under each address, the SATORI it has not claimed yet. You are in green.</P>
       <View testID="devfee-tree-picture" onLayout={(e) => setRoom(e.nativeEvent.layout.width)} style={{ marginTop: 12 }}>
         <ScrollView horizontal>
           <View style={{ width, height: L.height }}>

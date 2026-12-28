@@ -8,7 +8,7 @@ import { ROLES } from '../neuron/roles.js';
 import { Actions, Button, Card, Fold } from '../parts/kit.js';
 import { Fact, Facts } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 import { Form, Head, Input, Outcome, Send } from './Forms.js';
 
 function ActionCard({ a, role, x }) {
@@ -60,7 +60,7 @@ export function RolePage({ a, role }) {
   return (
     <View testID={`tab-page-${role.id}`}>
       <Head title={role.label} test="role" busy={!!s.rolesBusy} onRefresh={() => a.rolesRefresh()} error={s.roles.error}>
-        <T muted small>{role.intro}</T>
+        <P muted small>{role.intro}</P>
         {v ? <Facts>{role.facts(v).map(([label, text]) => <Fact key={label} label={label} test="role-fact">{text}</Fact>)}</Facts> : null}
       </Head>
       {role.actions.map((x) => <ActionCard key={x.id} a={a} role={role} x={x} />)}

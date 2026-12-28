@@ -1,9 +1,10 @@
 // The Settings page (the site's ui/settings.js settingsTab), in each state the site has, each control calling the action
 // it calls there. No Appearance: the section wears the wallet's theme.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Linking } from 'react-native';
+import { Linking, StyleSheet } from 'react-native';
 import { BLOCKED_NOTE } from '../parts/format.js';
 import { state } from '../parts/state.js';
+import { LIGHT } from '../parts/style.js';
 import { ScrollContext } from '../shell/frame.js';
 import Settings from './Settings.js';
 import { sideBySide } from './testLayout.js';
@@ -176,4 +177,20 @@ test('a relay’s state is under its address, as on the website at a phone’s w
   await draw();
   await advanced();
   expect(sideBySide(screen.getByText('wss://one.test'), screen.getByTestId('relay-state'))).toBe(false);
+});
+
+test('this device’s two sentences are apart; help says password, as the wallet does; a switch’s thumb is the section’s', async () => {
+  state.storage = { persisted: true };
+  await draw();
+  const top = (id) => StyleSheet.flatten(byId(id).props.style).marginTop;
+  expect(top('storage')).toBeCloseTo(5.6);
+  expect(top('runs-while-open')).toBeCloseTo(13.6);
+  expect(screen.getByText(/ever ask for your words or your password\./)).toBeTruthy();
+  expect(screen.queryByText(/passphrase/)).toBeNull();
+  await advanced();
+  const thumb = () => screen.getByLabelText(WRITE).props.thumbTintColor;
+  await fireEvent(screen.getByLabelText(WRITE), 'valueChange', true);
+  expect(thumb()).toBe(LIGHT.onAccent);
+  await fireEvent(screen.getByLabelText(WRITE), 'valueChange', false);
+  expect(thumb()).toBe(LIGHT.muted);
 });

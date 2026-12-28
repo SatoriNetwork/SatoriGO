@@ -1,14 +1,14 @@
 // The Settings page (the site's ui/settings.js settingsTab): this device, backup, keys, help and the settings few change.
 // No Appearance (the section wears the wallet's theme), and no key's secret: the wallet's own backup brings the keys back.
 import { useEffect, useState } from 'react';
-import { Linking, Switch, View } from 'react-native';
+import { Linking, View } from 'react-native';
 import { BLOCKED_NOTE, relayText, storageText } from '../parts/format.js';
-import { Actions, Badge, Button, Card, Field, Fold } from '../parts/kit.js';
+import { Actions, Badge, Button, Card, Field, Fold, Toggle } from '../parts/kit.js';
 import { IdRow } from '../parts/parts.js';
 import { runsText } from '../parts/settings.js';
 import { state, useAppState } from '../parts/state.js';
-import { useColors } from '../parts/style.js';
-import { Heading, T } from '../parts/text.js';
+import { SIZE } from '../parts/style.js';
+import { Heading, P, T } from '../parts/text.js';
 import { TURN_ON_AT } from '../parts/turnOn.js';
 import { Section, useFold } from '../shell/frame.js';
 import { DailyRow } from './DailyRow.js';
@@ -28,8 +28,8 @@ function Device({ a }) {
   const s = useAppState();
   return (
     <Card title="This device">
-      {s.storage ? <T testID="storage" muted={!!s.storage.persisted} small>{storageText(s.storage)}</T> : null}
-      <T small testID="runs-while-open">{runsText()}</T>
+      {s.storage ? <P testID="storage" muted={!!s.storage.persisted} small>{storageText(s.storage)}</P> : null}
+      <P small testID="runs-while-open" style={s.storage ? { marginTop: SIZE.small } : null}>{runsText()}</P>
       <DailyRow a={a} />
       {s.version ? <Note testID="version">{`Version ${s.version}`}</Note> : null}
     </Card>
@@ -40,7 +40,7 @@ function Backup() {
   const s = useAppState();
   return (
     <Card title="Backup">
-      <T muted small>Back up the wallet in the wallet&apos;s Settings: its recovery phrase or private key.</T>
+      <P muted small>Back up the wallet in the wallet&apos;s Settings: its recovery phrase or private key.</P>
       <Note testID="keys-note">{s.keysFrom === 'random' ? 'The alias and the Nostr key are random.' : 'The alias and the Nostr key are derived from your wallet: no need to back them up.'}</Note>
     </Card>
   );
@@ -66,7 +66,7 @@ function Help() {
   return (
     <Card title="Help" testID="help">
       <T small>
-        Ask a person on <T small accent accessibilityRole="link" onPress={() => Linking.openURL(DISCORD_URL)}>Satori&apos;s Discord</T>. Nobody from Satori will ever ask for your words or your passphrase.
+        Ask a person on <T small accent accessibilityRole="link" onPress={() => Linking.openURL(DISCORD_URL)}>Satori&apos;s Discord</T>. Nobody from Satori will ever ask for your words or your password.
       </T>
       <Note testID="help-lost">{LOST}</Note>
       <Fold testID="leaving" summary="Leaving Satori">
@@ -88,7 +88,6 @@ function useStored(stored) {
 
 function Relays({ a }) {
   const s = useAppState();
-  const c = useColors();
   const [relays, setRelays] = useStored(s.nostr.userRelays.join('\n'));
   const [centralWrite, setCentralWrite] = useStored(!!s.nostr.centralWrite);
   const save = async () => {
@@ -110,7 +109,7 @@ function Relays({ a }) {
       {s.nostr.relays.some((r) => r.state === 'blocked') ? <Note testID="relays-blocked">{BLOCKED_NOTE}</Note> : null}
       <Field label="Your relays (Nostr; one per line, ws:// or wss://)" multiline numberOfLines={3} textAlignVertical="top" value={relays} onChangeText={setRelays} />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
-        <Switch accessibilityLabel="Publish to the Satori Service's relays" value={centralWrite} onValueChange={setCentralWrite} trackColor={{ true: c.accent, false: c.line }} />
+        <Toggle accessibilityLabel="Publish to the Satori Service's relays" value={centralWrite} onValueChange={setCentralWrite} />
         <T small style={{ flex: 1 }}>Publish to the Satori Service&apos;s relays</T>
       </View>
       {s.relaysError ? <Alert testID="relays-error">{s.relaysError}</Alert> : null}

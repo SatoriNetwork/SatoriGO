@@ -366,3 +366,10 @@ describe('sent', () => {
     expect(get('game-play')).toBeTruthy();
   });
 });
+
+test('the app plays for you: the card stands in from the page as the site’s does, its words apart from its title', async () => {
+  await draw();
+  await set({ base: base({ play: 'auto' }) });
+  expect(StyleSheet.flatten(get('play-switch').props.style).paddingHorizontal).toBe(16);
+  expect(StyleSheet.flatten(screen.getByText(/^Each day it sends predictions/).props.style).marginTop).toBe(8);
+});

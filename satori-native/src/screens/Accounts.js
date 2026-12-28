@@ -5,7 +5,7 @@ import { shortHash } from '../parts/format.js';
 import { Card } from '../parts/kit.js';
 import { useAppState } from '../parts/state.js';
 import { TAP, useColors } from '../parts/style.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 import { TURN_ON_AT } from '../parts/turnOn.js';
 
 function Row({ a, w }) {
@@ -35,7 +35,7 @@ export function Accounts({ a }) {
   const s = useAppState();
   return (
     <Card title="Wallets" testID="wallets">
-      <T muted small style={{ marginBottom: 8 }}>Each wallet keeps its own data in this app. One runs at a time.</T>
+      <P muted small style={{ marginBottom: 8 }}>Each wallet keeps its own data in this app. One runs at a time.</P>
       {s.wallets.wallets.map((w) => <Row key={w.id} a={a} w={w} />)}
       {s.walletsError ? <T testID="wallets-error" error small accessibilityRole="alert" style={{ marginTop: 8 }}>{s.walletsError}</T> : null}
       <T muted small style={{ marginTop: 10 }}>{`To add a wallet, turn Satori on for another account in the wallet: ${TURN_ON_AT}.`}</T>

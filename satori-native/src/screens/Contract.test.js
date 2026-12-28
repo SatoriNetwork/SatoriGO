@@ -128,3 +128,10 @@ test('the referral: none, pending or registered, and the invite link with what i
   await fireEvent.press(screen.getAllByRole('button', { name: 'Copy' }).at(-1));
   expect(a.copy).toHaveBeenLastCalledWith('base-invite', 'https://x.test/?ref=1');
 });
+
+test('the words under a card’s title stand as far from it as the site’s paragraphs', async () => {
+  await draw();
+  for (const words of [/games yourself in the Game tab/, /^Each day the app sends its predictions/]) {
+    expect(StyleSheet.flatten(screen.getByText(words).props.style).marginTop).toBeCloseTo(5.6);
+  }
+});

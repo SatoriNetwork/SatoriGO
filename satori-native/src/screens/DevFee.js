@@ -9,7 +9,7 @@ import { fmtNum, shortHash } from '../parts/format.js';
 import { Actions, Button, Card, Fold } from '../parts/kit.js';
 import { Fact, Facts } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
-import { Heading, T } from '../parts/text.js';
+import { Heading, P, T } from '../parts/text.js';
 import { DevFeeTree } from './DevFeeTree.js';
 import { Form, Head, Input, Note, Outcome, Send, Twice, Warning } from './Forms.js';
 
@@ -107,7 +107,7 @@ function AuthorityCard({ a, address }) {
   const offeredOn = n.pendingAuthority && n.pendingAuthority !== zeroAddress;
   return (
     <Card title={`Authority of ${name(address)}`} testID="devfee-authority">
-      <T muted small>The authority can redirect this splitter on its own: every future payment the top splitter makes to it goes elsewhere. That is its only power: it can&apos;t change anyone&apos;s share or claim anyone&apos;s SATORI.</T>
+      <P muted small>The authority can redirect this splitter on its own: every future payment the top splitter makes to it goes elsewhere. That is its only power: it can&apos;t change anyone&apos;s share or claim anyone&apos;s SATORI.</P>
       {n.isOffered ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 8 }}>
           <T small style={{ flex: 1 }}>{`${shortHash(n.authority)} offered this wallet the authority. It moves when you accept.`}</T>
@@ -150,7 +150,7 @@ export default function DevFee({ a }) {
   return (
     <View testID="devfee-tab">
       <Head title="Dev Fee" test="devfee" busy={!!s.devFeeBusy} onRefresh={() => a.devFeeRefresh()} error={d.error} reading={d.tree ? '' : 'Reading the splitters…'}>
-        <T muted small>A share of every round goes to the dev fee&apos;s splitters, set in the Satori token for good. Each slot&apos;s share in them never changes, and nothing arrives on its own: it waits in its splitter until it is claimed.</T>
+        <P muted small>A share of every round goes to the dev fee&apos;s splitters, set in the Satori token for good. Each slot&apos;s share in them never changes, and nothing arrives on its own: it waits in its splitter until it is claimed.</P>
       </Head>
       <DevFeeTree tree={d.tree} />
       {(d.tree?.mine ?? []).map((m) => <SlotCard key={`slot:${m.node}`} a={a} address={m.node} />)}

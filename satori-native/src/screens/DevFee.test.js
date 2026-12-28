@@ -1,12 +1,14 @@
 // The Dev Fee page (the site's ui/devfee.js and ui/devfeetree.js, and what its e2e devfee spec looks at), for
 // test/fake-satori.js's splitters (A 60 % C, 40 % B; C and B 50/50), each control calling the action it calls there.
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { NO_SIGNER } from '../app.js';
 import { createChain } from '../chain/index.js';
 import { DEFAULTS } from '../chain/config.js';
 import { devFeeOf } from '../neuron/devfee.js';
 import { publicKey, evmAddress } from '../keys/keys.js';
 import { state } from '../parts/state.js';
+import { LIGHT } from '../parts/style.js';
 import { fakeSatori, E18, SPLIT_A, SPLIT_B, SPLIT_C } from '../../test/fake-satori.js';
 import DevFee from './DevFee.js';
 
@@ -271,4 +273,18 @@ test('the keyboard’s Go sends a form as its button does: not while busy, nor b
   await act(async () => { state.devFeeBusy = ''; });
   await go('The same address again', move);
   expect(a.devFee).toHaveBeenLastCalledWith(`devfee-slot-${SPLIT_C}`, 'moveSlot', branch, NEW, NEW);
+});
+
+test('the picture’s splitters are filled as the site’s: the others blue, this wallet’s to speak for green', async () => {
+  await draw(authority);
+  const looks = all('devfee-tree-box').map((n) => StyleSheet.flatten(n.props.style)).map((s) => [s.backgroundColor, s.borderColor]);
+  expect(looks).toContainEqual([LIGHT.accentSoft, LIGHT.accent]);
+  expect(looks).toContainEqual([LIGHT.okSoft, LIGHT.ok]);
+});
+
+test('an address and the same again are parted by the form’s gap alone', async () => {
+  await draw(authority);
+  for (const input of screen.getAllByLabelText('The same address again')) {
+    expect(StyleSheet.flatten(input.parent.props.style).marginTop).toBe(0);
+  }
 });

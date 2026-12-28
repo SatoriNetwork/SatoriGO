@@ -6,7 +6,7 @@ import { batchText, checkText, gasText, INVITE_EARNS, referralText } from '../pa
 import { Actions, Button, Card, Segmented } from '../parts/kit.js';
 import { Fact, Facts, IdRow } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 import { workText } from '../neuron/work.js';
 import { Section } from '../shell/frame.js';
 import { PageStatus } from './PageStatus.js';
@@ -29,7 +29,7 @@ function PredictionsCard({ a }) {
 function GameCard({ a }) {
   return (
     <Card title="Game" testID="contract-game-card">
-      <T muted small>Play the Satori contract&apos;s games yourself in the Game tab (choose By hand above first).</T>
+      <P muted small>Play the Satori contract&apos;s games yourself in the Game tab (choose By hand above first).</P>
       <Actions><Button testID="contract-go-game" label="Open the Game" onPress={() => a.go('game')} /></Actions>
     </Card>
   );
@@ -43,7 +43,7 @@ function BatchCard() {
     : b.wallet.staked === 'none' ? `Waits until you stake · ${checkText(null, b.nextCheck)}` : checkText(b.lastCheck, b.nextCheck);
   return (
     <Card title="Daily batch" testID="contract-batch-card">
-      <T muted small>Each day the app sends its predictions to the Satori contract in one batch, from its alias, which pays the gas.</T>
+      <P muted small>Each day the app sends its predictions to the Satori contract in one batch, from its alias, which pays the gas.</P>
       <Facts>
         <Fact label="Daily batch gas" test="base-alias">
           <T testID="base-alias-words" error={low}>{`${gasText(b.alias)}${low ? ": low, send it a little Base ETH for the Satori contract's daily batch" : ''}`}</T>

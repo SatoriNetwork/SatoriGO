@@ -36,3 +36,9 @@ export function Heading({ level = 2, style, children, ...rest }) {
   const size = level === 2 ? { ...HEADING_FONT, fontSize: SIZE.h2, lineHeight: 28, marginBottom: 8 } : { fontSize: SIZE.text, fontWeight: '700' };
   return <T accessibilityRole="header" style={[size, style]} {...rest}>{children}</T>;
 }
+
+/**
+ * A paragraph right under a card's title: the site's <p> stands its own font size under its <h2>, where the title alone
+ * leaves 8.
+ */
+export const P = ({ small, style, ...rest }) => <T small={small} style={[{ marginTop: (small ? SIZE.small : SIZE.text) - 8 }, style]} {...rest} />;

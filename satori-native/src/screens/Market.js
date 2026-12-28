@@ -8,7 +8,7 @@ import { Badge, Button, Card, Field, Fold } from '../parts/kit.js';
 import { DEFAULT_PRICE } from '../parts/market.js';
 import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 
 const fmt = (n) => (Math.round(n * 1e8) / 1e8).toString();
 const sum = (xs) => xs.reduce((n, x) => n + Number(x || 0), 0);
@@ -147,7 +147,7 @@ export default function Market({ a }) {
   return (
     <View testID="market-tab">
       <Card title="Market">
-        <T muted small>The Satori marketplace allows agents to make instantaneous microtransactions in order to buy and sell data streams.</T>
+        <P muted small>The Satori marketplace allows agents to make instantaneous microtransactions in order to buy and sell data streams.</P>
         <View testID="market-totals" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 6, marginTop: 10 }}>
           <Total n={fmt(sum(buyers.map((b) => b.paid)))} what="SATORI earned" />
           <Total n={fmt(sum(buyers.map((b) => b.settled)))} what="collected" />
@@ -157,7 +157,7 @@ export default function Market({ a }) {
         {error ? <T testID="market-error" error small accessibilityRole="alert" style={{ marginTop: 8 }}>{error}</T> : null}
       </Card>
       <Card title="Selling" testID="market-sales">
-        {predicted.length ? null : <T muted small>Predict a stream on the Streams tab, then sell its predictions here.</T>}
+        {predicted.length ? null : <P muted small>Predict a stream on the Streams tab, then sell its predictions here.</P>}
         {predicted.map((x) => <SellingRow key={x.uuid} a={a} sub={x} />)}
       </Card>
       {m.bought.length ? (

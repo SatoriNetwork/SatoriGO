@@ -2,14 +2,13 @@
 // games' approval, the official relayer, the registration fee, the off-chain reporter, an official adapter, and handing
 // the admin on. Every change wants the wallet's signature: the logic refuses it, in the card it was asked from.
 import { useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { formatEther, zeroAddress } from 'viem';
 import { fmtNum, shortHash } from '../parts/format.js';
-import { Actions, Badge, Button, Card, Fold, Segmented } from '../parts/kit.js';
+import { Actions, Badge, Button, Card, Fold, Segmented, Toggle } from '../parts/kit.js';
 import { Fact, Facts } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
-import { useColors } from '../parts/style.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 import { Form, Head, Input, Note, Outcome, Send, Twice, Warning } from './Forms.js';
 
 const who = (a) => (!a || a === zeroAddress ? 'None' : shortHash(a));
@@ -18,7 +17,6 @@ const KINDS = [{ value: 'stream', label: 'Stream adapter' }, { value: 'game', la
 // A row keeps its tick until the chain's value for that row changes (the site keys each row by it).
 function Capabilities({ a, capabilities }) {
   const s = useAppState();
-  const c = useColors();
   const card = 'admin-capabilities';
   const [seen, setSeen] = useState(capabilities);
   const [ticks, setTicks] = useState({}); // bit → as ticked here, where a person has
@@ -31,11 +29,11 @@ function Capabilities({ a, capabilities }) {
   const save = () => a.admin(card, 'capabilities', [capabilities.filter(ticked).map((x) => x.bit)]);
   return (
     <Card title="Capabilities" testID={card}>
-      <T muted small>What everyone may do. Off means only the admin may: the admin can always do all of them.</T>
+      <P muted small>What everyone may do. Off means only the admin may: the admin can always do all of them.</P>
       <View style={{ marginTop: 10, gap: 10 }}>
         {capabilities.map((x) => (
           <View key={x.bit} testID="admin-cap" style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-            <Switch accessibilityLabel={x.name} value={ticked(x)} trackColor={{ true: c.accent, false: c.line }}
+            <Toggle accessibilityLabel={x.name} value={ticked(x)}
               onValueChange={(v) => setTicks((now) => ({ ...now, [x.bit]: v }))} />
             <View style={{ flex: 1 }}>
               <T bold>{x.name}</T>
@@ -55,7 +53,7 @@ function Games({ a, games }) {
   const card = 'admin-games';
   return (
     <Card title="Games" testID={card}>
-      <T muted small>A game earns nothing until it is approved (the default game always is). Disapproving one stops it earning; its voters keep their weight and can move it to another game. Either way can be undone.</T>
+      <P muted small>A game earns nothing until it is approved (the default game always is). Disapproving one stops it earning; its voters keep their weight and can move it to another game. Either way can be undone.</P>
       <View style={{ marginTop: 10, gap: 10 }}>
         {games.map((g) => (
           <View key={g.gameId} testID="admin-game" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -133,7 +131,7 @@ export default function Admin({ a }) {
   return (
     <View testID="admin-tab">
       <Head title="Admin" test="admin" busy={!!s.adminBusy} onRefresh={() => a.adminRefresh()} error={d.error} reading={l ? '' : 'Reading the contracts…'}>
-        <T muted small>This wallet is the Satori contract&apos;s admin. Each change here is a transaction from it, which the contracts take from no one else.</T>
+        <P muted small>This wallet is the Satori contract&apos;s admin. Each change here is a transaction from it, which the contracts take from no one else.</P>
       </Head>
       {l ? (
         <>

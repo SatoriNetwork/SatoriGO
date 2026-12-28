@@ -1,6 +1,7 @@
 // The Satori Service page (the site's ui/pages.js serviceTab and the cards it takes), in each state the site has, each
 // control calling the action it calls there.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import { state } from '../parts/state.js';
 import { MONO } from '../parts/style.js';
 import Service from './Service.js';
@@ -338,4 +339,9 @@ test('laid out as on the website: the tag beside the reward address, Copy at the
   expect(sideBySide(screen.getByText('Open pools'), screen.getByRole('button', { name: 'Lake · 5% fee' }))).toBe(true);
   expect(screen.getByText('Now: https://central.test. Empty: the default, https://default.test.')).toBeTruthy();
   expect(look(byId('central-url')).fontFamily).toBe(MONO);
+});
+
+test('the words under the reward address’s title stand as far from it as the site’s paragraph', async () => {
+  await draw();
+  expect(StyleSheet.flatten(screen.getByText(/^Where the Satori Service sends/).props.style).marginTop).toBeCloseTo(5.6);
 });

@@ -15,7 +15,7 @@ import { useReducedMotion } from '../parts/motion.js';
 import { state, useAppState } from '../parts/state.js';
 import { GUTTER, useColors } from '../parts/style.js';
 import { chartFlick, swipeProps, trailed } from '../parts/swipe.js';
-import { Heading, T } from '../parts/text.js';
+import { Heading, P, T } from '../parts/text.js';
 
 const SLIDE_MS = 300;
 
@@ -242,10 +242,10 @@ function Sent({ a, s }) {
 /** While the app plays on its own: the way to play by hand, over the greyed game. */
 function Switch({ a }) {
   return (
-    <View testID="play-switch" style={{ position: 'absolute', top: '18%', left: 0, right: 0, alignItems: 'center' }}>
+    <View testID="play-switch" style={{ position: 'absolute', top: '18%', left: 0, right: 0, paddingHorizontal: 16, alignItems: 'center' }}>
       <Card style={{ width: '100%', maxWidth: 420, elevation: 8 }}>
         <Heading>The app plays for you</Heading>
-        <T muted>Each day it sends predictions to the Satori contract. Would you like to turn off automatic predictions and play the game yourself?</T>
+        <P muted>Each day it sends predictions to the Satori contract. Would you like to turn off automatic predictions and play the game yourself?</P>
         <Actions>
           <Button kind="primary" testID="play-manual" label="Play by hand" onPress={() => a.setPlay('manual')} />
           <Button testID="play-keep" label="Keep automatic" onPress={() => a.go('home')} />

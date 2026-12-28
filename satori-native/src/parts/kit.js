@@ -1,6 +1,6 @@
 // The pieces both halves' screens repeat: buttons, cards, tiles, choices, folds, notices, checklists and fields.
 import { useContext, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { Pressable, Switch, TextInput, View } from 'react-native';
 import { CheckMark, Chevron } from './draw.js';
 import { ShownContext } from '../shell/frame.js';
 import { Heading, T } from './text.js';
@@ -190,11 +190,17 @@ export function Checks({ items, testID = 'chip-checks', itemTestID = 'chip-check
   );
 }
 
-/** A text field under its `label`. Addresses and URLs are typed into it, so nothing is capitalized or corrected. */
-export function Field({ label, style, ...input }) {
+/** A switch in the section's colours, its thumb too: unset, the thumb is the app theme's own blue. */
+export function Toggle(props) {
+  const c = useColors();
+  return <Switch trackColor={{ true: c.accent, false: c.line }} thumbColor={props.value ? c.onAccent : c.muted} {...props} />;
+}
+
+/** A text field under its `label`, `top` below what is above it. Addresses and URLs are typed into it, so nothing is capitalized or corrected. */
+export function Field({ label, style, top = 12, ...input }) {
   const c = useColors();
   return (
-    <View style={{ marginTop: 12 }}>
+    <View style={{ marginTop: top }}>
       {label ? <T muted style={{ fontSize: 14.4 }}>{label}</T> : null}
       <TextInput accessibilityLabel={label} placeholderTextColor={c.muted} autoCapitalize="none" autoCorrect={false}
         style={[{ minHeight: TAP, marginTop: 4, color: c.text, backgroundColor: c.bg, borderColor: c.line, borderWidth: 1, borderRadius: 10, paddingVertical: 9, paddingHorizontal: 12, fontSize: SIZE.text }, style]}

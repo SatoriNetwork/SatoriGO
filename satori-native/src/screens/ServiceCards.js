@@ -9,15 +9,15 @@ import { Actions, Badge, Button, Card, Field } from '../parts/kit.js';
 import { Beside, ServicePause } from '../parts/parts.js';
 import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
-import { T } from '../parts/text.js';
+import { P, T } from '../parts/text.js';
 
 export function ServicePredictionsCard({ a }) {
   const s = useAppState();
   return (
     <Card title="Satori Service predictions" testID="service-setting">
-      <T muted small>{s.central.paused
+      <P muted small>{s.central.paused
         ? "Paused: the app doesn't read the Satori Service's streams, predict them or send it predictions. The Satori contract and the Satori Network carry on."
-        : "The app reads the Satori Service's streams, predicts them and sends the predictions back."}</T>
+        : "The app reads the Satori Service's streams, predicts them and sends the predictions back."}</P>
       <ServicePause a={a} test="service-pause" />
     </Card>
   );
@@ -59,7 +59,7 @@ export function RewardCard({ a }) {
   const send = () => { if (!busy && address) save(); };
   return (
     <Card title="Reward address" testID="service-reward">
-      <T muted small>Where the Satori Service sends this app&apos;s rewards. Not set, they go to your wallet.</T>
+      <P muted small>Where the Satori Service sends this app&apos;s rewards. Not set, they go to your wallet.</P>
       <Now label="Now" testID="reward-value" side={r.address ? <Button small testID="reward-copy" label={s.copied === 'reward-address' ? 'Copied' : 'Copy'} onPress={() => a.copy('reward-address', r.address)} /> : null}>
         {r.address ? <T testID="reward-address" mono>{shortHash(r.address)}</T> : null}
         {r.whose ? <Badge testID="reward-whose" style={{ alignSelf: 'center' }}>{WHOSE[r.whose] ?? ''}</Badge> : null}
@@ -107,7 +107,7 @@ export function PoolCard({ a }) {
     : p.address ? `${named(p, p.address)}${p.commission != null ? ` · ${feeText(p)}` : ''}` : 'No pool';
   return (
     <Card title="Pool" testID="pool-card">
-      <T muted small>Stake with a pool for the Satori Service: it counts your stake toward the pool and shares the pool&apos;s rewards with you. Nothing moves on chain.</T>
+      <P muted small>Stake with a pool for the Satori Service: it counts your stake toward the pool and shares the pool&apos;s rewards with you. Nothing moves on chain.</P>
       <Now label="Now"><T testID="pool-now">{now}</T></Now>
       {p.isPool ? <T testID="pool-is-pool" muted small>This wallet runs a pool, so it can&apos;t stake with another.</T> : null}
       {p.error ? (
@@ -139,7 +139,7 @@ export function WorkerPoolCard({ a }) {
   const now = p.reading && !p.at ? 'Reading…' : p.worker ? named(p.worker, p.worker.address) : p.workerError ? 'Unknown' : 'None';
   return (
     <Card title="Worker" testID="worker-pool-card">
-      <T muted small>A pool can list this app as one of its workers without asking. If that pool isn&apos;t yours, leave it.</T>
+      <P muted small>A pool can list this app as one of its workers without asking. If that pool isn&apos;t yours, leave it.</P>
       <Now label="Pool" side={p.worker ? <Button small testID="worker-pool-leave" disabled={!!s.poolBusy} label={s.poolBusy === 'leave' ? 'Leaving…' : 'Leave pool'} onPress={() => a.leaveWorkerPool()} /> : null}>
         <T testID="worker-pool-now">{now}</T>
       </Now>
@@ -157,7 +157,7 @@ export function CentralCard({ a }) {
   };
   return (
     <Card title="Satori Service address" testID="service-central">
-      <T muted small>Where the app gets its streams and sends its predictions.</T>
+      <P muted small>Where the app gets its streams and sends its predictions.</P>
       <Field label="Satori Service address" placeholder={s.centralDefault} keyboardType="url" value={url} onChangeText={setUrl} onSubmitEditing={save} />
       <T muted small selectable style={{ marginTop: 8 }}>
         {'Now: '}<T testID="central-url" mono>{s.central.url}</T>{`. Empty: the default, ${s.centralDefault}.`}
