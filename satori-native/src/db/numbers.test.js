@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { memoryConn } from '../../test/memory-db.js';
 import { normalizeObservation } from '../central/index.js';
 import { cycle } from '../neuron/index.js';
-import { numericValue } from '../nostr/satori.js';
+import { createWatch } from '../neuron/records.js';
+import { generateNostrSecret, signEvent } from '../nostr/event.js';
+import { announceEvent, catalog, numericValue } from '../nostr/satori.js';
 import { openDb } from './index.js';
 
 let conn;
@@ -96,4 +98,16 @@ test('a fraction handed to any writer of a whole-number column is stored whole',
     }
   }
   expect(empty).toEqual(['relay_streams.unsubscribed_at']); // nothing writes it any more
+});
+
+test('a cadence a stranger announces past what a whole-number column holds is kept as none, and refuses no write', async () => {
+  const secret = generateNostrSecret();
+  const announced = (stream, cadence_seconds) => signEvent(announceEvent({ stream_name: `${stream}_pred`, cadence_seconds,
+    metadata: { source_stream_name: stream, source_provider_pubkey: 'a'.repeat(64) } }, 1_700_000_000), secret);
+  const watch = createWatch({ db, me: null, now: () => 1_700_000_000 });
+  await watch.apply(catalog([announced('huge', 1e300), announced('hourly', 3600)]));
+  expect((await db.watchStreams()).map((r) => [r.stream_name, r.cadence_seconds]).sort()).toEqual(
+    [['hourly', 3600], ['hourly_pred', 3600], ['huge', null], ['huge_pred', null]]);
+  expect(await db.subscribeRelay({ uuid: 'r', stream_name: 's', provider_pubkey: 'p', cadence_seconds: 1e300, now: 1 }))
+    .toMatchObject({ cadence_seconds: null });
 });

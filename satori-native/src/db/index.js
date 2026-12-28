@@ -32,8 +32,11 @@ export const AHEAD_S = 300;
 /** A central stream whose newest row is more than this past what its history was last fetched to has a hole: fetched again. */
 export const HISTORY_STALE_S = 3600;
 
-/** A value for an INTEGER column: whole, as DuckDB made one of a fraction (the STRICT tables refuse a fraction). */
-const int = (x) => (x == null ? null : Math.round(x));
+/**
+ * A value for an INTEGER column: whole, as DuckDB made one of a fraction (the STRICT tables refuse a fraction); none for
+ * one past what the column holds (a stranger announces any cadence, and one would refuse its whole call).
+ */
+const int = (x) => (x != null && Number.isSafeInteger(Math.round(x)) ? Math.round(x) : null);
 /** `?, ?, …`: n parameters. */
 const marks = (n) => Array(n).fill('?').join(', ');
 const ROWS = 1000; // rows per statement at most (SQLite takes 32,766 parameters in one)
