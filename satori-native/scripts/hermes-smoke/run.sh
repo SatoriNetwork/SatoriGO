@@ -8,6 +8,8 @@
 #   SatoriSmoke: FAIL …
 # Exit 0 on PASS. Needs what an app build needs (Android SDK and NDK, JDK, SATORI_TEST_KEY_DIR, `npm ci` here and at the
 # repository's root) and adb. ADB=, INSTALL= and GRADLE= say how those are run where the defaults are not it.
+# The phone must have been unlocked once since it started: before that Android starts nothing of the app, so no job is
+# set, and the run stops after the build and the install with "Could not find job 7399", exit 23 and no SatoriSmoke line.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 native=$(cd "$here/../.." && pwd)
