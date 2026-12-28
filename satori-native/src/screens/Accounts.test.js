@@ -59,3 +59,10 @@ test('with none on: what Satori is, where to turn one on, and what earning takes
   await set({ invitedBy: ONE });
   expect(screen.getByTestId('setup-invited')).toHaveTextContent(invitedNote(ONE), { exact: true });
 });
+
+test('a wallet’s address is above its name, as on the website', async () => {
+  await render(<Accounts a={{}} />);
+  const all = JSON.stringify(screen.toJSON());
+  expect(all.indexOf('0x1111…1111"')).toBeGreaterThan(-1);
+  expect(all.indexOf('0x1111…1111"')).toBeLessThan(all.indexOf('"Main"'));
+});

@@ -21,7 +21,7 @@ export function Button({ label, onPress, kind = '', small, disabled, needs, pres
       : kind === 'link' ? { backgroundColor: 'transparent', borderColor: 'transparent', paddingHorizontal: 4 }
         : on ? { backgroundColor: c.accentSoft, borderColor: c.accent } : { backgroundColor: c.card, borderColor: c.btnLine };
   const ink = kind === 'primary' ? c.onAccent : kind === 'soft' || on ? c.accent : kind === 'link' ? c.muted : c.text;
-  const words = [{ color: ink }, (kind === 'primary' || kind === 'soft' || on) && { fontWeight: '600' }];
+  const words = [{ color: ink, flexShrink: 1 }, (kind === 'primary' || kind === 'soft' || on) && { fontWeight: '600' }];
   return (
     <Pressable testID={testID} accessibilityRole={role} accessibilityLabel={icon ? label : undefined} onPress={onPress} disabled={off}
       accessibilityState={{ disabled: off, selected: pressed, expanded }}

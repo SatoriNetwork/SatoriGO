@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 import { OUT_OF_SYNC, NEED_ALIAS_GAS } from '../neuron/base.js';
 import { state } from '../parts/state.js';
+import { LIGHT } from '../parts/style.js';
+import { look, sideBySide } from './testLayout.js';
 import Wallet from './Wallet.js';
 
 const WALLET = '0x1111111111111111111111111111111111111111';
@@ -180,4 +182,19 @@ test('details: the chain, the round and the RPC', async () => {
   expect(byId('base-rpc')).toHaveTextContent('rpc.example (the default)', { exact: true });
   await set({ base: base({ config: null, rpc: [] }) });
   expect(byId('base-chain')).toHaveTextContent('Reading the chain…', { exact: true });
+});
+
+test('laid out as on the website: Preloaded as written; Stake and Claim beside their words', async () => {
+  state.base = base({ claimable: { rewards: '1.5', drop: '0', airdrop: '0', total: '1.5' } });
+  await draw();
+  expect(look(screen.getByText('Preloaded')).textTransform).toBeUndefined();
+  expect(sideBySide(byId('base-stake-note'), byId('base-stake'))).toBe(true);
+  expect(sideBySide(byId('base-claimable'), byId('base-claim'))).toBe(true);
+});
+
+test('Satori Daily is a bordered chip in its sentence', async () => {
+  await draw();
+  const chip = screen.getByRole('link', { name: 'Satori Daily ↗' });
+  expect(look(chip)).toMatchObject({ borderWidth: 1, borderColor: LIGHT.btnLine });
+  expect(byId('base-play')).toContainElement(chip);
 });

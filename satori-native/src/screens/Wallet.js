@@ -7,8 +7,9 @@ import { OUT_OF_SYNC } from '../neuron/base.js';
 import { Qr } from '../parts/draw.js';
 import { amountText, claimParts, delegationText, figure, gasText, playNote, referralNote, rpcText, shortHash } from '../parts/format.js';
 import { Actions, Button, Card, CardHead, CodeBlock, Fold } from '../parts/kit.js';
-import { Fact, PreloadNow } from '../parts/parts.js';
+import { Beside, Fact, PreloadNow } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
+import { useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
 import { Section } from '../shell/frame.js';
 import { Accounts } from './Accounts.js';
@@ -25,6 +26,18 @@ function OldContract({ test }) {
       <T small accent accessibilityRole="link" onPress={() => Linking.openURL(`${MAINNET.explorerUrl}/token/${SATORI_OLD_TOKEN_ADDRESS}`)}>{shortHash(SATORI_OLD_TOKEN_ADDRESS)}</T>
       {" is SATORI's old contract. Some price sites still show it, at a price that is not SATORI's. Do not buy it."}
     </T>
+  );
+}
+
+/** Satori Daily as the site's chip, inside its sentence. An inline box sits on the line's baseline, so it is moved down
+ * until its own words are on it. */
+function DailyChip() {
+  const c = useColors();
+  return (
+    <Pressable accessibilityRole="link" accessibilityLabel="Satori Daily ↗" onPress={() => Linking.openURL(SATORI_DAILY_URL)}
+      style={{ borderWidth: 1, borderColor: c.btnLine, borderRadius: 99, paddingHorizontal: 9, backgroundColor: c.card, transform: [{ translateY: 5 }] }}>
+      <T small bold color={c.text} style={{ lineHeight: 18 }}>Satori Daily ↗</T>
+    </Pressable>
   );
 }
 
@@ -72,7 +85,7 @@ function Receive({ a }) {
 
 const Balance = ({ label, test, value, note }) => (
   <View style={{ flex: 1, minWidth: 0 }}>
-    <T label>{label}</T>
+    <T muted style={{ fontSize: 12.8, lineHeight: 18 }}>{label}</T>
     <T big testID={test} numberOfLines={1} adjustsFontSizeToFit>{figure(value)}</T>
     {note ? <T testID={`${test}-days`} muted small>{note}</T> : null}
   </View>
@@ -126,6 +139,9 @@ function PreloadCard({ a }) {
   );
 }
 
+// "Stake with this app" goes on two lines, so the words beside it are wide enough
+const STAKE = { maxWidth: 136 };
+
 function StakeCard({ a }) {
   const s = useAppState();
   const b = s.base;
@@ -136,16 +152,15 @@ function StakeCard({ a }) {
   return (
     <Card testID="wallet-stake-card">
       <Fact label="Staking" test="base-staking">{notStaked ? 'Not staked: Stake with this app, below' : delegationText(b)}</Fact>
-      <T testID="base-stake-note" muted small>Staking lets this app predict with your wallet&apos;s SATORI every round. The SATORI stays in the wallet and earns.</T>
-      <Actions style={{ marginTop: 10 }}>
-        {staked
-          ? <Button testID="base-unstake" disabled={busy} label={s.baseBusy === 'unstake' ? BUSY.unstake : 'Unstake'} onPress={() => a.walletAction('wallet-stake', 'baseUndelegate')} />
-          : <Button kind="primary" testID="base-stake" disabled={busy} label={s.baseBusy === 'stake' ? BUSY.stake : 'Stake with this app'} onPress={() => a.walletAction('wallet-stake', 'baseDelegate')} />}
-      </Actions>
+      <Beside style={{ marginTop: 6 }} side={staked
+        ? <Button testID="base-unstake" style={STAKE} disabled={busy} label={s.baseBusy === 'unstake' ? BUSY.unstake : 'Unstake'} onPress={() => a.walletAction('wallet-stake', 'baseUndelegate')} />
+        : <Button kind="primary" testID="base-stake" style={STAKE} disabled={busy} label={s.baseBusy === 'stake' ? BUSY.stake : 'Stake with this app'} onPress={() => a.walletAction('wallet-stake', 'baseDelegate')} />}>
+        <T testID="base-stake-note" muted small>Staking lets this app predict with your wallet&apos;s SATORI every round. The SATORI stays in the wallet and earns.</T>
+      </Beside>
       {play ? (
-        <T testID="base-play" muted small style={{ marginTop: 8 }}>
+        <T testID="base-play" muted small style={{ marginTop: 12 }}>
           {play[0]}
-          <T small accent accessibilityRole="link" onPress={() => Linking.openURL(SATORI_DAILY_URL)}>Satori Daily ↗</T>
+          <DailyChip />
           {play[1]}
         </T>
       ) : null}
@@ -160,14 +175,14 @@ function ClaimCard({ a }) {
   const c = s.base.claimable;
   return (
     <Card testID="wallet-claim-card">
-      <Fact label="Claimable" test="base-claimable">
-        {claimParts(c).map(([what, x]) => <T key={what} num>{`${amountText(x, 'SATORI')} ${what}`}</T>)}
-      </Fact>
-      {Number(c?.total) > 0 ? (
-        <Actions style={{ marginTop: 8 }}>
-          <Button kind="primary" testID="base-claim" disabled={!!s.baseBusy} label={s.baseBusy === 'claim' ? BUSY.claim : 'Claim'} onPress={() => a.walletAction('wallet-claim', 'baseClaim')} />
-        </Actions>
-      ) : null}
+      <T label>Claimable</T>
+      <Beside side={Number(c?.total) > 0
+        ? <Button kind="primary" testID="base-claim" disabled={!!s.baseBusy} label={s.baseBusy === 'claim' ? BUSY.claim : 'Claim'} onPress={() => a.walletAction('wallet-claim', 'baseClaim')} />
+        : null}>
+        <View testID="base-claimable">
+          {claimParts(c).map(([what, x]) => <T key={what} num>{`${amountText(x, 'SATORI')} ${what}`}</T>)}
+        </View>
+      </Beside>
       <Outcome a={a} card="claim" />
     </Card>
   );

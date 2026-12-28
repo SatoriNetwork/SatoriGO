@@ -16,8 +16,8 @@ function Row({ a, w }) {
     <View testID="wallet-row" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: 1, borderTopColor: c.line }}>
       <Pressable accessibilityRole="button" onPress={() => a.copy(`wallet-${w.id}`, w.address)}
         style={{ flex: 1, minHeight: TAP, justifyContent: 'center', paddingVertical: 8 }}>
-        {w.name ? <T style={{ fontWeight: '500' }}>{w.name}</T> : null}
-        <T mono small muted={!!w.name}>{copied === `wallet-${w.id}` ? 'Copied' : address}</T>
+        <T mono>{copied === `wallet-${w.id}` ? 'Copied' : address}</T>
+        {w.name ? <T muted small>{w.name}</T> : null}
       </Pressable>
       <Pressable accessibilityRole="radio" accessibilityState={{ checked: !!w.active }}
         accessibilityLabel={`${w.name ? `${w.name}, ` : ''}${address}: ${w.active ? 'In use' : 'Switch to this wallet'}`}
