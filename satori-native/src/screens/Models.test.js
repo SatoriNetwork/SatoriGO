@@ -289,6 +289,22 @@ describe('the drill-in', () => {
     expect(drawn('chart-hot')).toHaveLength(0);
   });
 
+  test('a finger going sideways keeps the chart, so the page does not scroll off with the scrub', async () => {
+    await open(detail());
+    await measure(320);
+    const at = (pageX, pageY) => ({ nativeEvent: { pageX, pageY, locationX: pageX } });
+    const across = () => byId('model-chart-across');
+    await fireEvent(across(), 'startShouldSetResponderCapture', at(100, 100));
+    expect(await fireEvent(across(), 'moveShouldSetResponderCapture', at(103, 130))).toBe(false); // up or down: the page's
+    expect(await fireEvent(across(), 'moveShouldSetResponderCapture', at(120, 104))).toBe(true);
+    let blocks;
+    await act(async () => { blocks = across().props.onResponderGrant(at(0, 104)); });
+    expect(blocks).toBe(true);
+    expect(words(byId('model-readout'))).toBe(`${fmtWhen(NOW - 30 * H)} · 100`);
+    await fireEvent(across(), 'responderRelease', at(0, 104));
+    expect(words(byId('model-readout'))).toBe(`Forecast for ${fmtWhen(NOW - 120 + 24 * H)} · 110`);
+  });
+
   test('no history yet: no chart line, the latest said', async () => {
     const d = detail();
     await open({ ...d, outputs: [{ ...d.outputs[0], history: [], outcomes: [] }] });

@@ -1,6 +1,6 @@
 // One model, top to bottom as the neuron works (the site's ui/models.js drill): In, the Model, Out, each output with its
 // chart and where it goes. The model is parts/models.js's box.detail: state.modelRev says it changed.
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { Linking, View } from 'react-native';
 import { ForecastChart, TwoLines } from '../parts/draw.js';
 import { chartOf, drillView, numText, retrainView } from '../parts/drill.js';
@@ -103,16 +103,39 @@ function Chart({ output, view, i }) {
     state.modelHover = { out: i, i: best };
   };
   const away = () => void (state.modelHover = null);
+  // Once the finger goes sideways the scrub is the chart's: else the page's scroll takes it at the first drift up or
+  // down. Up or down from the start still scrolls (the site's touch-action: pan-y).
+  const from = useRef({ x: 0, y: 0 });
+  const across = {
+    onStartShouldSetResponderCapture: ({ nativeEvent: e }) => {
+      from.current = { x: e.pageX, y: e.pageY };
+      return false;
+    },
+    onMoveShouldSetResponderCapture: ({ nativeEvent: e }) => {
+      const x = Math.abs(e.pageX - from.current.x);
+      return x > 4 && x > Math.abs(e.pageY - from.current.y);
+    },
+    onResponderGrant: (e) => {
+      under(e);
+      return true;
+    },
+    onResponderTerminationRequest: () => false,
+    onResponderMove: under,
+    onResponderRelease: away,
+    onResponderTerminate: away,
+  };
   return (
     <View>
-      <ForecastChart testID="model-chart" chart={chart} hot={hot}
-        label={`${view.name}: recent history and the forecast. Latest ${view.latest}; ${view.forecast}.`}
-        onLayout={(e) => {
-          const wide = Math.round(e.nativeEvent.layout.width);
-          if (wide > 0 && Math.abs(wide - state.modelWidth) > 4) state.modelWidth = wide;
-        }}
-        onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => true}
-        onResponderGrant={under} onResponderMove={under} onResponderRelease={away} onResponderTerminate={away} />
+      <View testID="model-chart-across" collapsable={false} {...across}>
+        <ForecastChart testID="model-chart" chart={chart} hot={hot}
+          label={`${view.name}: recent history and the forecast. Latest ${view.latest}; ${view.forecast}.`}
+          onLayout={(e) => {
+            const wide = Math.round(e.nativeEvent.layout.width);
+            if (wide > 0 && Math.abs(wide - state.modelWidth) > 4) state.modelWidth = wide;
+          }}
+          onStartShouldSetResponder={() => true} onResponderTerminationRequest={() => true}
+          onResponderGrant={under} onResponderMove={under} onResponderRelease={away} onResponderTerminate={away} />
+      </View>
       <T testID="model-readout" muted small num style={{ marginTop: 2 }}>{readout}</T>
     </View>
   );
