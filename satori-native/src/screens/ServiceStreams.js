@@ -86,13 +86,14 @@ export function ServiceStreams({ a }) {
   const c = s.central;
   const failing = (c.registration && !c.registration.ok) || !!c.lastSubmit?.error || c.lastSubmit?.successful === 0;
   const names = new Map(s.streams.map((r) => [r.uuid, r.name]));
+  const mismatch = mismatchText(c.registration, s.base.signer);
   return (
     <Fold kind="card" testID="streams" summary={`Service Streams · ${s.streams.length || 'none yet'}`}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 }}>
         <T testID="network-line" error={failing} style={{ flex: 1 }}>{networkLine(c)}</T>
         <Button small testID="poll-now" disabled={!!(c.polling || c.paused)} label={c.polling ? 'Refreshing…' : 'Refresh'} onPress={() => a.pollNow()} />
       </View>
-      {mismatchText(c.registration) ? <T testID="mismatch" error small accessibilityRole="alert">{mismatchText(c.registration)}</T> : null}
+      {mismatch ? <T testID="mismatch" error small accessibilityRole="alert">{mismatch}</T> : null}
       <Fold summary="Details" testID="network-details">
         <Facts style={{ marginTop: 4 }}>
           <Fact label="Registered" test="registered">{registrationText(c.registration)}</Fact>

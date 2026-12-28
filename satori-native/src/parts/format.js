@@ -1,6 +1,7 @@
 // Small display helpers. Times are unix seconds.
 import { skipText } from '../neuron/health.js';
 import { shortHash } from '../util.js';
+import { TURN_ON_AT } from './turnOn.js';
 import { displayValueOf, directionToDisplay, orientationFor, orientationOf } from '../chain/streamOrientation.js';
 
 /** What Satori is, in one sentence: what the screen for no account on opens with. */
@@ -48,15 +49,19 @@ export function registrationText(r) {
   return `No: ${r.error}`;
 }
 
-/** Why the Satori Service does not pay this wallet (register's wallet_address), or '' (it does, or it does not say). */
-export function mismatchText(r) {
+/**
+ * Why the Satori Service does not pay this wallet (register's wallet_address), or '' (it does, or it does not say).
+ * `signer` false: nothing here can sign a link, so it says the way that does.
+ */
+export function mismatchText(r, signer) {
   if (!r?.ok || !r.walletMismatch) return '';
   const refused = r.walletLinkError ? ` It refused the wallet's link: ${r.walletLinkError}.` : '';
   if (r.walletMismatch === 'other') {
     return `Wallet mismatch: the Satori Service pays this wallet's rewards to a different Base address, ${r.wallet_address}, not this wallet's ${r.wallet}.${refused}`;
   }
   return `Wallet not linked: the Satori Service has no wallet linked to this app, so it has no Base address to pay its rewards to.${refused}`
-    + ' Link this wallet, on Home: it signs a fresh link.';
+    + (signer === false ? ` Turn Satori off for this account and on again, in the wallet's ${TURN_ON_AT}: that signs a fresh link.`
+      : ' Link this wallet, on Home: it signs a fresh link.');
 }
 
 export function pollText(p) {

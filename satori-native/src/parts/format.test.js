@@ -37,6 +37,9 @@ test('registrationText and mismatchText', () => {
   expect(mismatchText({ ok: true, wallet: ours, wallet_address: null, walletMismatch: 'none' }))
     .toBe('Wallet not linked: the Satori Service has no wallet linked to this app, so it has no Base address to pay its rewards to.'
       + ' Link this wallet, on Home: it signs a fresh link.');
+  // no signer: Home can't link it, so the way that does is said
+  expect(mismatchText({ ok: true, wallet: ours, wallet_address: null, walletMismatch: 'none' }, false))
+    .toMatch(/pay its rewards to\. Turn Satori off for this account and on again, in the wallet's Settings, then Satori: that signs a fresh link\.$/);
 });
 
 test('pollText and submitText', () => {
