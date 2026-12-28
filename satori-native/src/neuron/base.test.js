@@ -480,6 +480,12 @@ describe('createBase', () => {
     expect((await base.status()).lastBatch).toBe(null);
   });
 
+  test('status: signer says whether there is a wallet signer', async () => {
+    expect((await base.status()).signer).toBe(false);
+    wallet = walletKey;
+    expect((await base.status()).signer).toBe(true);
+  });
+
   test('another central: its config is read at once (central2 serves one, prod 404s), not an hour later', async () => {
     central.baseConfig = async () => ({ chainId: 84532, rpcUrl: 'https://sepolia.base.org' }); // as central2: the bundle's values
     expect((await base.refresh()).config).toBe('central');

@@ -662,7 +662,7 @@ export function createBase({ db, alias, walletAddress, wallet, central, defaultR
       const maxFeeSetting = (await db.get('base_max_fee_gwei')) ?? null;
       return { ...(await withLast(view())), pendingReferrer: (await db.get('referrer')) ?? null,
         inviteLink: inviteLink(origin ? new URL(origin).origin : '', walletAddress), rpcSetting: (await db.get('base_rpc_url')) || '', maxFeeSetting,
-        maxFeeGwei: maxFeeSetting ?? MAX_FEE_GWEI };
+        maxFeeGwei: maxFeeSetting ?? MAX_FEE_GWEI, signer: !!wallet() }; // false: what only the wallet signs can't be done
     },
 
     /**

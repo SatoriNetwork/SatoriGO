@@ -19,7 +19,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/central/{index.js,central.test.js}`: a timeout is told by its signal, not the error's name, as React Native's fetch ends every abort as an `AbortError`
 - `src/neuron/devfee.js` and its test: no `payeeName`, the website's naming of a wallet after its place in the dev fee
 - `src/neuron/{base,work}.js`, `src/chain/index.js` and their tests: no Send of the section's own (`send`, `quoteSend`, `checkSend`, the chain's `sendEth`, `sendSatori` and `sendFee`, the `send` task), as Send is the wallet's own screen
-- `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker
+- `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker; and `status()` says `signer`, false with no wallet signer, as in the app, where no card then tells a person to stake
 - `src/neuron/dailywallet.js`: its comment on `has` and `open` names no `hasDatabase`, as there is none: `app.js` says every account's database is there and `openOpfsDb` makes a missing one. It takes `adopt`, by which an account never opened gets its keys record in the run that holds its database, so that a switch closes it. And a wallet's run, the one in use included, ends with `db.keepHistorySpan`, which the website leaves to the relays' hourly pass: here the app is mostly closed, so an account only the day's run touches would never get that pass, its observations would grow without end, and the poll's read would outlast the time Android gives the job
 - `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`
 - `src/neuron/health.test.js`: it expects the app's words where the site's say a browser's
@@ -55,6 +55,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/session.js`: the record stored holds no secret (`src/keys/atrest.js`); the passphrase's methods (Unlock, a reset, Backup, Send) and the web push's handoff are not here
 - `src/session.test.js`: the keys are entries of a stand-in vault, made as it runs; the cases of the passphrase and of the browser's own key are gone, and earlier keys are not stored
 - `src/central/login.test.js`: a vector of a key made for this test, signed by eth_account, where the site's has central's
+- `src/neuron/base.test.js`: one case more, for `signer`
 - `src/neuron/dailywallet.test.js`: each wallet's file is a SQLite file of its own; the case of an earlier version's wallet is gone, as a phone holds none
 - `src/neuron/nostr.test.js`, `src/neuron/nostr-direct.test.js`: a Nostr key made for this test; SQLite's recursive query where DuckDB has `range()`
 - `src/neuron/history.test.js`: the chart is read with `src/parts/drill.js`; raw SQL goes through the driver
