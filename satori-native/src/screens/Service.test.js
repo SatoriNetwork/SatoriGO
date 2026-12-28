@@ -302,3 +302,25 @@ test('the Service’s address: what it is now, Save sends what is typed (empty i
   await set({ settingsError: 'https only' });
   expect(byId('central-error')).toHaveTextContent('https only');
 });
+
+test('the keyboard’s Go sends a form, as Enter does on the website; not while its button is off', async () => {
+  const a = await draw();
+  const go = (label) => fireEvent(screen.getByLabelText(label), 'submitEditing');
+  await go('New reward address');
+  await go('Pool address');
+  expect(a.saveReward).not.toHaveBeenCalled();
+  expect(a.stakeWithPool).not.toHaveBeenCalled();
+  await type('New reward address', '0xr');
+  await go('New reward address');
+  expect(a.saveReward).toHaveBeenCalledWith({ address: '0xr' });
+  await type('Pool address', '0xp');
+  await set({ poolBusy: 'leave' });
+  await go('Pool address');
+  expect(a.stakeWithPool).not.toHaveBeenCalled();
+  await set({ poolBusy: '' });
+  await go('Pool address');
+  expect(a.stakeWithPool).toHaveBeenCalledWith({ address: '0xp' });
+  await type('Satori Service address', 'https://mine.test');
+  await go('Satori Service address');
+  expect(a.saveCentral).toHaveBeenCalledWith({ url: 'https://mine.test' });
+});

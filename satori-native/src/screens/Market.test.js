@@ -146,3 +146,26 @@ test('a stopped one with something left: Take back, to the wallet or an address'
   await press('Take back');
   expect(a.takeBack).toHaveBeenLastCalledWith('c9', { amount: '0.01', to: PAYOUT });
 });
+
+test('the keyboard’s Go sends each of the page’s forms; not while its button is off', async () => {
+  state.nostr = nostr({ subscriptions: [sub(), sub({ uuid: 'u2', stream: 'sold' })],
+    market: market({ selling: [sale({ stream: 'sold_pred', buyers: [buyer()] })], bought: [bought({ status: 'stopped', refundable: '0.05' })] }) });
+  const a = await draw();
+  const go = (label) => fireEvent(screen.getByLabelText(label), 'submitEditing');
+  await set({ marketBusy: 'stop:x' });
+  await go(PRICE);
+  expect(a.sell).not.toHaveBeenCalled();
+  await set({ marketBusy: '' });
+  await go(PRICE);
+  expect(a.sell).toHaveBeenCalledWith('btc_pred', { price: '' });
+  await go('Address to send it to (the wallet if empty)');
+  expect(a.takeBack).toHaveBeenCalledWith('c9', { amount: '0.05', to: '' });
+  for (const fold of screen.getAllByRole('button', { name: /Channel details/ })) await fireEvent.press(fold);
+  await go('Address its payments go to');
+  expect(a.setPayout).not.toHaveBeenCalled();
+  await type('Address its payments go to', PAYOUT);
+  await go('Address its payments go to');
+  expect(a.setPayout).toHaveBeenCalledWith('c1', { payout: PAYOUT });
+  await fireEvent(screen.getAllByLabelText('Grace period, in days')[0], 'submitEditing');
+  expect(a.setGrace).toHaveBeenCalledWith('c1', { days: '1' });
+});

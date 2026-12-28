@@ -114,6 +114,19 @@ describe('Contract Streams', () => {
     expect(screen.queryByTestId('vote-status')).toBeNull();
   });
 
+  test('the keyboard’s Go in the amount is Burn and vote, as Enter is on the website; not with none', async () => {
+    state.votes = read();
+    state.voteOpen = 1;
+    const a = await draw();
+    await fold('Contract Streams');
+    const go = () => fireEvent(screen.getByLabelText('SATORI to burn'), 'submitEditing');
+    await go();
+    expect(a.vote).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText('SATORI to burn'), '2');
+    await go();
+    expect(a.vote).toHaveBeenCalledWith(1, { amount: '2' });
+  });
+
   test('a tap on Vote goes into the amount; burned, the amount is cleared; refused, it is kept', async () => {
     state.votes = read();
     state.voteOpen = 1;

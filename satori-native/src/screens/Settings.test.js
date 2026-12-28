@@ -161,3 +161,11 @@ test('asked for Relays or Base, as Home’s Open Settings asks, Advanced is open
     await view.unmount();
   }
 });
+
+test('the keyboard’s Go in Max fee saves the Base settings, as Enter does on the website', async () => {
+  const a = await draw();
+  await advanced();
+  await type('Max fee (gwei)', '5');
+  await fireEvent(screen.getByLabelText('Max fee (gwei)'), 'submitEditing');
+  expect(a.saveBase).toHaveBeenCalledWith({ rpc: '', maxFee: '5' });
+});

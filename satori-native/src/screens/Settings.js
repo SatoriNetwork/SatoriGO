@@ -137,7 +137,7 @@ function BaseSettings({ a }) {
       <T muted small>How the app reaches Base: the Satori contract&apos;s daily batch, Stake, Claim, Send and the Market&apos;s channels.</T>
       <Field label="Base RPC" placeholder="the default" value={rpc} onChangeText={setRpc} />
       <Note>An https:// URL. Empty: the default.</Note>
-      <Field label="Max fee (gwei)" keyboardType="decimal-pad" placeholder="2" value={maxFee} onChangeText={setMaxFee} />
+      <Field label="Max fee (gwei)" keyboardType="decimal-pad" placeholder="2" value={maxFee} onChangeText={setMaxFee} onSubmitEditing={save} />
       <Note>The most any transaction pays per gas. Above it the daily batch waits for the next check, and Stake, Claim and Send say so. Base&apos;s fees are about 0.01 gwei. Empty: 2 gwei.</Note>
       {s.baseRpcError ? <Alert testID="base-rpc-error">{s.baseRpcError}</Alert> : null}
       <Actions><Button kind="primary" label="Save Base settings" onPress={save} /></Actions>

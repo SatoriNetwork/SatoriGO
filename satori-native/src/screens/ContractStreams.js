@@ -33,9 +33,10 @@ function Composer({ a, s, id }) {
     await a.vote(id, { amount });
     if (state.voteDone) setAmount(''); // burned: the field is empty, so a second tap burns nothing
   };
+  const send = () => { if (!busy && amount) burn(); };
   return (
     <View testID="vote-panel" style={{ paddingBottom: 8 }}>
-      <Field label="SATORI to burn" autoFocus keyboardType="decimal-pad" value={amount} onChangeText={(text) => { setAmount(text); a.voteTyped(); }} />
+      <Field label="SATORI to burn" autoFocus keyboardType="decimal-pad" value={amount} onChangeText={(text) => { setAmount(text); a.voteTyped(); }} onSubmitEditing={send} />
       <T testID="vote-balance" muted small>{`Balance: ${figure(s.votes.balance)} SATORI`}</T>
       <T testID="vote-burn" small bold style={{ marginTop: 6 }}>Voting burns this SATORI for good: it is destroyed and can&apos;t be taken back.</T>
       <Actions style={{ marginTop: 10 }}>

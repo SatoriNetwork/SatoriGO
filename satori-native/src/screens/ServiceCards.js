@@ -1,6 +1,6 @@
 // The Satori Service page's cards (the site's ui/settings.js): predictions paused or running, the reward address, the
 // pool, the pool that lists this app as its worker, and the Service's address. What a form sends is the site's inputs by
-// name; a field is emptied only once its action has left no error.
+// name; a field is emptied only once its action has left no error. The keyboard's Go sends a form as its button does.
 import { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { offered } from '../neuron/pool.js';
@@ -54,6 +54,7 @@ export function RewardCard({ a }) {
     await a.saveReward({ address });
     if (!state.rewardError) setAddress('');
   };
+  const send = () => { if (!busy && address) save(); };
   return (
     <Card title="Reward address" testID="service-reward">
       <T muted small>Where the Satori Service sends this app&apos;s rewards. Not set, they go to your wallet.</T>
@@ -71,7 +72,7 @@ export function RewardCard({ a }) {
           <Button small testID="reward-retry" label="Try again" disabled={r.reading} onPress={() => a.readReward()} />
         </View>
       ) : null}
-      <Field label="New reward address" placeholder="0x…" value={address} onChangeText={setAddress} />
+      <Field label="New reward address" placeholder="0x…" value={address} onChangeText={setAddress} onSubmitEditing={send} />
       {s.rewardLine || s.rewardDone ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
           {busy ? <Spin testID="reward-saving" /> : null}
@@ -100,6 +101,7 @@ export function PoolCard({ a }) {
     await a.stakeWithPool({ address });
     if (!state.poolError) setAddress('');
   };
+  const send = () => { if (!busy && address) stake(); };
   const now = p.reading && !p.at ? 'Reading…'
     : p.address ? `${named(p, p.address)}${p.commission != null ? ` · ${feeText(p)}` : ''}` : 'No pool';
   return (
@@ -119,7 +121,7 @@ export function PoolCard({ a }) {
           {open.map((x) => <Button small key={x.address} testID="pool-pick" label={`${x.name || shortHash(x.address)} · ${feeText(x)}`} onPress={() => setAddress(x.address)} />)}
         </View>
       ) : null}
-      <Field label="Pool address" placeholder="0x… or pick one above" value={address} onChangeText={setAddress} />
+      <Field label="Pool address" placeholder="0x… or pick one above" value={address} onChangeText={setAddress} onSubmitEditing={send} />
       {s.poolDone ? <T testID="pool-done" small style={{ marginTop: 8 }}>{s.poolDone}</T> : null}
       {s.poolError ? <Alert testID="pool-error">{s.poolError}</Alert> : null}
       <Actions>
@@ -156,7 +158,7 @@ export function CentralCard({ a }) {
   return (
     <Card title="Satori Service address" testID="service-central">
       <T muted small>Where the app gets its streams and sends its predictions.</T>
-      <Field label="Satori Service address" placeholder={s.centralDefault} keyboardType="url" value={url} onChangeText={setUrl} />
+      <Field label="Satori Service address" placeholder={s.centralDefault} keyboardType="url" value={url} onChangeText={setUrl} onSubmitEditing={save} />
       <T muted small style={{ marginTop: 8 }}>Now:</T>
       <CodeBlock testID="central-url">{s.central.url}</CodeBlock>
       <T muted small style={{ marginTop: 8 }}>{`Empty: the default, ${s.centralDefault}.`}</T>
