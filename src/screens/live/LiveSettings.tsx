@@ -684,7 +684,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
   const [passwordlessAck, setPasswordlessAck] = useState(false);
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState('');
-  const [pwSuccess, setPwSuccess] = useState(false);
+  const [pwSuccess, setPwSuccess] = useState<false | 'set' | 'changed' | 'removed'>(false);
 
   // --- App password (Settings > Security) local form state ---
   const [appCurrentPw, setAppCurrentPw] = useState('');
@@ -1041,7 +1041,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
     setConfirmPw('');
     setMakePasswordless(false);
     setPasswordlessAck(false);
-    setPwSuccess(true);
+    setPwSuccess(isPasswordless ? 'set' : makePasswordless ? 'removed' : 'changed');
   };
 
   // Modals live outside the section switch so they survive navigation.
@@ -2334,7 +2334,7 @@ export function LiveSettings({ onBack, onOpenAddressBook, onImportMonero }: Live
                 data-testid="live-change-pw-success"
                 style={{ fontSize: 11.5, color: 'var(--success)', display: 'block', marginTop: 2 }}
               >
-                Password changed successfully.
+                Password {pwSuccess}.
               </span>
             )}
             <Button
