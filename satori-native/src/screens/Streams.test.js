@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { LayoutAnimation } from 'react-native';
 import { parseEther } from 'viem';
 import { DEFAULTS } from '../chain/config.js';
+import { fmtWhen, sparkPath } from '../parts/format.js';
 import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
 import Streams from './Streams.js';
@@ -42,6 +43,7 @@ test('its four folds, in the site’s order, shut', async () => {
 describe('Contract Streams', () => {
   const game = { streamId: 1, gameId: 4, name: 'ETH price', latest: '250000', display: { decimals: 2, unit: 'USD' }, approved: true, isDefault: false, votes: '0', share: 0 };
   const read = (o = {}) => votes({ loaded: 1, balance: '12.5', burned: '3', streams: [game, { ...game, streamId: 2, name: 'Default', isDefault: true }], ...o });
+  const unapproved = { ...game, streamId: 3, gameId: 5, name: 'Gold price', approved: false };
 
   test('opening it reads them; reading, then how many games', async () => {
     const a = await draw();
@@ -65,10 +67,10 @@ describe('Contract Streams', () => {
   });
 
   test('each stream with its latest value; Vote only for a game open for votes', async () => {
-    state.votes = read();
+    state.votes = read({ streams: [...read().streams, unapproved] });
     const a = await draw();
     await fold('Contract Streams');
-    expect(screen.getAllByTestId('vote-stream')).toHaveLength(2);
+    expect(screen.getAllByTestId('vote-stream')).toHaveLength(3);
     expect(screen.getAllByTestId('vote-latest')[0]).toHaveTextContent('2,500.00 USD');
     expect(screen.getAllByRole('button', { name: 'Vote' })).toHaveLength(1);
     expect(screen.queryByTestId('vote-panel')).toBeNull();
@@ -103,6 +105,8 @@ describe('Contract Streams', () => {
     const a = await draw();
     await fold('Contract Streams');
     expect(byId('vote-status')).toHaveTextContent('Burning…');
+    await fireEvent.changeText(screen.getByLabelText('SATORI to burn'), '2'); // filled: only the vote under way holds it off
+    expect(screen.getByRole('button', { name: 'Voting…' }).props.accessibilityState.disabled).toBe(true);
     await press('Voting…');
     await press('Cancel');
     await press('Vote');
@@ -283,6 +287,7 @@ describe('Published Network Streams', () => {
     expect(byId('sub')).toHaveTextContent(/101\.5/);
     expect(byId('sub')).toHaveTextContent(/102/);
     expect(byId('sub')).toHaveTextContent(/2 relays/);
+    expect(byId('sub')).toHaveTextContent(`Observed${fmtWhen(sub.observation.ts)}`, { exact: false });
     await press('Stop predicting');
     expect(a.setPredict).toHaveBeenLastCalledWith(OTHER, 'btc', false);
     await press('Unsubscribe');
@@ -327,8 +332,9 @@ describe('Prediction Streams', () => {
     expect(byId('record-detail')).toHaveTextContent(/gone/);
     await press(/^you/);
     expect(a.openRecord).toHaveBeenLastCalledWith('');
+    a.openRecord.mockClear(); // the row's own press said '' just above
     await press('Close');
-    expect(a.openRecord).toHaveBeenLastCalledWith('');
+    expect(a.openRecord).toHaveBeenCalledWith('');
   });
 
   test('a row is set in under its source, with a chevron, its cadence beside the rest', async () => {
@@ -359,7 +365,10 @@ describe('Prediction Streams', () => {
     expect(byId('record-detail')).toHaveTextContent(/Predictions for Source 0/);
     expect(byId('record-detail')).toHaveTextContent(/Right way 1 of 2/);
     expect(byId('record-source-line')).toHaveTextContent(/^Source: Source 0/);
-    expect(screen.getByLabelText('The last 2 outcomes and what was predicted for each, from 1 to 3')).toBeTruthy();
+    const two = screen.getByLabelText('The last 2 outcomes and what was predicted for each, from 1 to 3');
+    await act(async () => { fireEvent(two, 'layout', { nativeEvent: { layout: { width: 300, height: 96 } } }); });
+    const lines = two.queryAll((n) => !!n.props.d).map((n) => [n.props.d, !!n.props.strokeDasharray]);
+    expect(lines).toEqual([[sparkPath([1, 3], 300, 96, [1, 3]), false], [sparkPath([2, 2], 300, 96, [1, 3]), true]]);
     expect(screen.getByText('Actual')).toBeTruthy();
     expect(screen.getByText('Predicted')).toBeTruthy();
     expect(byId('key-predicted')).toBeTruthy();

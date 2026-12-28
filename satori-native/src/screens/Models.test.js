@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import { StyleSheet } from 'react-native';
 import { fmtWhen } from '../parts/format.js';
 import { box } from '../parts/models.js';
+import { sparkPath } from '../parts/format.js';
 import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
 import { createFrame, FrameContext, ShownContext } from '../shell/frame.js';
@@ -131,8 +132,11 @@ describe('the list', () => {
   test('a tap on a row opens its model', async () => {
     box.list = three();
     const a = await draw();
-    await fireEvent.press(screen.getAllByTestId('model-row')[0]);
+    const rows = screen.getAllByTestId('model-row');
+    await fireEvent.press(rows[0]);
     expect(a.openModel).toHaveBeenCalledWith('central:u-bitcoin');
+    await fireEvent.press(rows[2]);
+    expect(a.openModel).toHaveBeenLastCalledWith('central:u-gold');
   });
 
   test('the filters show where predictions go, and ask the action for a change', async () => {
@@ -283,6 +287,10 @@ describe('the drill-in', () => {
     expect(words(byId('model-readout'))).toBe(`Forecast for ${fmtWhen(NOW - 120 + 24 * H)} · 110`);
     expect(words(byId('model-outcomes'))).toContain('How it did');
     expect(words(byId('model-outcomes'))).toContain('the last 2 outcomes, from 100 to 102; each forecast made 24 h before');
+    const two = screen.getByLabelText(/what this model forecast/);
+    await act(async () => { fireEvent(two, 'layout', { nativeEvent: { layout: { width: 300, height: 96 } } }); });
+    const lines = two.queryAll((n) => !!n.props.d).map((n) => [n.props.d, !!n.props.strokeDasharray]);
+    expect(lines).toEqual([[sparkPath([100, 102], 300, 96, [100, 102]), false], [sparkPath([101, 101], 300, 96, [100, 102]), true]]);
     const [service, contract] = screen.getAllByTestId('model-destination').map((n) => words(n));
     expect(service).toBe(`ServiceAccepted ${fmtWhen(NOW - 60)}`);
     expect(contract).toBe('ContractRound 7 · UP · tx 0xabab…abab');

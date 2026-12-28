@@ -122,7 +122,7 @@ test('a buyer, earnings, and their channel’s payout and grace', async () => {
 });
 
 test('a channel already bought: Stop while open', async () => {
-  state.nostr = nostr({ market: market({ bought: [bought()] }) });
+  state.nostr = nostr({ market: market({ bought: [bought({ refundable: '0.1' })] }) }); // what is unspent: not yet to take back
   const a = await draw();
   expect(screen.getByTestId('market-totals')).toHaveTextContent('1 buying', { exact: false });
   expect(screen.getByTestId('bought-left')).toHaveTextContent('0.1 of 0.2 SATORI left', { exact: true });
@@ -132,6 +132,8 @@ test('a channel already bought: Stop while open', async () => {
   expect(screen.queryByRole('button', { name: 'Take back' })).toBeNull();
   await press(/Channel details/);
   expect(screen.queryByLabelText('Address its payments go to')).toBeNull();
+  await set({ marketBusy: `stop:${PUB}:eth` });
+  expect(off('…')).toBe(true);
 });
 
 test('a stopped one with something left: Take back, to the wallet or an address', async () => {

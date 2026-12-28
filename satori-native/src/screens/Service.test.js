@@ -105,6 +105,7 @@ describe('Service Streams', () => {
     expect(byId('mismatch')).toHaveTextContent(/Turn Satori off for this account and on again/);
     await set({ central: central({ registration: { ok: false, error: 'no' } }) });
     expect(byId('network-line')).toHaveTextContent('Not registered: no');
+    expect(look(byId('network-line')).color).toBe(LIGHT.bad);
     expect(screen.queryByTestId('mismatch')).toBeNull();
   });
 
@@ -156,6 +157,7 @@ describe('Service Streams', () => {
     expect(a.openStream).toHaveBeenLastCalledWith('u1');
     await set({ streamOpen: 'u1', sparks: { u1: [1, 2, 3] }, streamPreds: [{ id: 1, made_at: 1_800_000_000, model: 'last', t2: 104, status: 'pending' }] });
     expect(byId('stream-detail')).toHaveTextContent(/In 12 h/);
+    expect(byId('t1')).toHaveTextContent('102', { exact: true });
     expect(byId('stream-detail')).toHaveTextContent(/No model yet/);
     expect(byId('stream-prediction')).toHaveTextContent(/in 24 h 104/);
     expect(byId('stream-prediction')).toHaveTextContent(/Pending/);
@@ -226,6 +228,8 @@ describe('the reward address', () => {
     state.rewardBusy = 'save';
     state.rewardLine = 'Signing in…';
     const a = await draw();
+    await type('New reward address', ALIAS); // the field filled: only the run holds Save off
+    expect(off('Saving…')).toBe(true);
     expect(byId('reward-line')).toHaveTextContent('Signing in…');
     expect(byId('reward-saving')).toBeTruthy();
     await press('Saving…');
@@ -270,11 +274,12 @@ describe('the pool', () => {
     await set({ pool: pool({ address: POOL }) });
     await press('Unstake');
     expect(a.unstakeFromPool).toHaveBeenCalledTimes(1);
+    await type('Pool address', POOL); // filled: only a run holds Stake off
     await set({ poolBusy: 'unstake' });
     await press('Unstaking…');
     expect(a.unstakeFromPool).toHaveBeenCalledTimes(1);
     await set({ poolBusy: 'stake' });
-    expect(screen.getByRole('button', { name: 'Staking…' })).toBeTruthy();
+    expect(off('Staking…')).toBe(true);
   });
 
   test('a failed read with Try again, and what the last action said', async () => {

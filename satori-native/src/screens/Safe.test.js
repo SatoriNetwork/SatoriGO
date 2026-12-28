@@ -116,6 +116,12 @@ test('the waiting ones: what each does and who signed; Sign for one not signed, 
   expect(screen.getByRole('button', { name: 'Sign' }).props.accessibilityState.disabled).toBe(true);
 });
 
+test('the next to run but short of signatures has no Execute', async () => {
+  await draw();
+  await set({ safes: [{ ...safes[0], pending: [waiting({ next: true, enough: false })] }] });
+  expect(screen.queryByRole('button', { name: 'Execute' })).toBeNull();
+});
+
 test('an authority appointed: typed twice', async () => {
   const a = await draw();
   const c = await open('root', 'upgrade');

@@ -44,6 +44,17 @@ test('Share is there with an invite link, and says when it copied it', async () 
   expect(screen.getByText('Invite link copied')).toBeTruthy();
 });
 
+test('with no invite link there is no Share', async () => {
+  await show(account({ name: 'Savings' }));
+  expect(screen.queryByTestId('share')).toBeNull();
+});
+
+test('of several accounts, the one in use is named', async () => {
+  const address = '0x52908400098527886E0F7030069857D2E4169EE7';
+  await show({ wallets: { active: 2, wallets: [{ id: 1, address, name: 'Savings' }, { id: 2, active: true, address, name: 'Spare' }] } });
+  expect(screen.getByTestId('app-wallet')).toHaveTextContent('Spare', { exact: true });
+});
+
 test('before Home: the name alone, which leads nowhere', async () => {
   const a = await show({ ...account({ name: 'Savings' }), screen: 'setup', base: { ...state.base, inviteLink: 'x' } });
   expect(screen.queryByTestId('app-wallet')).toBeNull();

@@ -96,6 +96,8 @@ test('the capabilities: switches as the chain has them; Save sends the whole set
   expect(on()).toEqual([false, true, false, false, false, true, true, true]);
   await press('Save', caps());
   expect(a.admin).toHaveBeenLastCalledWith('admin-capabilities', 'capabilities', [[1, 5, 6, 7]]);
+  await act(async () => { state.adminBusy = 'capabilities'; });
+  expect(off('Save', caps())).toBe(true);
 });
 
 test('a capability that changes on the chain resets its own row alone; what was ticked in the others stays', async () => {
@@ -177,6 +179,8 @@ test('handing the admin on: both fields before anything is asked', async () => {
   expect(off('Hand it on', c)).toBe(false);
   await press('Hand it on', c);
   expect(a.admin).toHaveBeenLastCalledWith('admin-transfer', 'transfer', [NEW], `0x${'ac'.repeat(20)}`);
+  await act(async () => { state.adminBusy = 'transfer'; });
+  expect(off('Hand it on', c)).toBe(true);
 });
 
 test('what an action did shows in its own card, the logic’s refusal as it says it', async () => {
