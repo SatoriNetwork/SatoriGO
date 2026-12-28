@@ -111,10 +111,12 @@ export function linePoints(history, w = 100, h = 100) {
 }
 
 /** Nothing to play: why, calmly, with what to do (a wait is not a problem). */
-export function nothingText(streams) {
+export function nothingText(streams, signer) {
   if (!streams.length) return 'No games on the Satori contract yet.';
   const why = streams.map((s) => s.blocked);
-  if (why.every((w) => w === 'Delegated')) return "Your wallet is staked with another address, so it can't play here. Unstake on the Wallet tab to play.";
+  if (why.every((w) => w === 'Delegated')) {
+    return `Your wallet is staked with another address, so it can't play here. ${signer === false ? "Unstaking can't be done in the app yet." : 'Unstake on the Wallet tab to play.'}`;
+  }
   return 'Unable to predict right now. Come back later.';
 }
 

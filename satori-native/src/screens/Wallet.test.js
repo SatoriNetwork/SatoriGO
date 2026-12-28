@@ -221,3 +221,15 @@ test('the balances are packed to the left, as on the website', async () => {
   expect(row).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', columnGap: 28 });
   for (const column of byId('base-balance').children) expect(look(column).flex).toBeUndefined();
 });
+
+test('with no signer, nothing on the Staking card asks a person to stake or unstake; the buttons answer as before', async () => {
+  state.base = base({ signer: false });
+  const a = await draw();
+  expect(byId('base-staking')).toHaveTextContent('Not staked', { exact: true });
+  expect(screen.queryByTestId('base-play')).toBeNull();
+  await press('Stake with this app');
+  expect(a.walletAction).toHaveBeenLastCalledWith('wallet-stake', 'baseDelegate');
+  await set({ base: base({ signer: false, wallet: wallet({ staked: 'alias' }) }) });
+  expect(byId('base-play')).toHaveTextContent("so it can't also play", { exact: false });
+  expect(byId('base-play')).not.toHaveTextContent('Unstake', { exact: false });
+});

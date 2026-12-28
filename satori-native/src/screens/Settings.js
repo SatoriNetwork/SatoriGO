@@ -14,7 +14,7 @@ import { Section, useFold } from '../shell/frame.js';
 import { DailyRow } from './DailyRow.js';
 
 const DISCORD_URL = 'https://discord.gg/va6FK77R3F'; // the one satorinet.io gives
-const LOST = 'Lost a phone with this app? Its wallet stays locked behind the phone and your password, but whoever can open the app there can predict as you and change where your rewards go. If that phone had no lock, or the password is a weak one, move your SATORI to a new wallet.';
+const LOST = 'Lost a phone with this app? Its wallet stays locked behind the phone\'s lock, and your password if you set one, but whoever can open the app there can spend from it, predict as you and change where your rewards go. If that phone had no lock, or its lock or your password is easy to guess, move your SATORI to a new wallet.';
 const LEAVING = [
   ['Stop.', `To stop, turn Satori off for each account in the wallet: ${TURN_ON_AT}. While it is on, the app goes on predicting once a day, even closed, unless Daily predictions is Off.`],
   ['Off this device.', "This app's Satori data goes when you uninstall the app or clear its storage, and the phone's wallet goes with it. First save the wallet's recovery phrase or private key, in the wallet's Settings. It brings back the alias and Nostr keys too. Without it, what a wallet holds is gone."],
@@ -34,11 +34,10 @@ function Device({ a }) {
 }
 
 function Backup() {
-  const s = useAppState();
   return (
     <Card title="Backup">
       <P muted small>Back up the wallet in the wallet&apos;s Settings: its recovery phrase or private key.</P>
-      <Note testID="keys-note">{s.keysFrom === 'random' ? 'The alias and the Nostr key are random.' : 'The alias and the Nostr key are derived from your wallet: no need to back them up.'}</Note>
+      <Note testID="keys-note">The alias and the Nostr key are derived from your wallet: no need to back them up.</Note>
     </Card>
   );
 }
@@ -140,11 +139,11 @@ function BaseSettings({ a }) {
   };
   return (
     <Part title="Base">
-      <T muted small>How the app reaches Base: the Satori contract&apos;s daily batch, Stake, Claim, Send and the Market&apos;s channels.</T>
+      <T muted small>How the app reaches Base: the Satori contract&apos;s daily batch, Stake, Claim and the Market&apos;s channels.</T>
       <Field label="Base RPC" placeholder="the default" value={rpc} onChangeText={setRpc} />
       <Note>An https:// URL. Empty: the default.</Note>
       <Field label="Max fee (gwei)" keyboardType="decimal-pad" placeholder="2" value={maxFee} onChangeText={setMaxFee} onSubmitEditing={save} />
-      <Note>The most any transaction pays per gas. Above it the daily batch waits for the next check, and Stake, Claim and Send say so. Base&apos;s fees are about 0.01 gwei. Empty: 2 gwei.</Note>
+      <Note>The most any transaction pays per gas. Above it the daily batch waits for the next check, and Stake and Claim say so. Base&apos;s fees are about 0.01 gwei. Empty: 2 gwei.</Note>
       {s.baseRpcError ? <Alert testID="base-rpc-error">{s.baseRpcError}</Alert> : null}
       <Actions><Button kind="primary" label="Save Base settings" onPress={save} /></Actions>
     </Part>

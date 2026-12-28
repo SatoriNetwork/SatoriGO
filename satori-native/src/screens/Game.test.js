@@ -75,6 +75,10 @@ describe('the states', () => {
     expect(a.loadGame).toHaveBeenCalledTimes(1);
     await setGame({ streams: [stream(1, { blocked: 'StaleValue' })] });
     expect(get('game-nothing')).toHaveTextContent(/Unable to predict right now\. Come back later\./);
+    await setGame({ streams: [stream(1, { blocked: 'Delegated' })] });
+    await act(() => { state.base = { ...state.base, signer: false }; });
+    expect(get('game-nothing')).toHaveTextContent(/Unstaking can't be done in the app yet\./);
+    await act(() => { state.base = { ...state.base, signer: undefined }; });
   });
 
   test('the app plays for you: the game behind is inert, Play by hand and Keep automatic', async () => {

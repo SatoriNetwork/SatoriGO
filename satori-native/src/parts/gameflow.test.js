@@ -57,6 +57,8 @@ test('linePoints: oldest left, highest at the top, flat when level', () => {
 test('nothingText: calm, with what to do', () => {
   expect(nothingText([])).toBe('No games on the Satori contract yet.');
   expect(nothingText([s(1, 1, { blocked: 'Delegated' })])).toMatch(/staked with another address/);
+  expect(nothingText([s(1, 1, { blocked: 'Delegated' })], false))
+    .toBe("Your wallet is staked with another address, so it can't play here. Unstaking can't be done in the app yet.");
   expect(nothingText([s(1, 1, { blocked: 'StaleValue' })])).toBe('Unable to predict right now. Come back later.');
 });
 

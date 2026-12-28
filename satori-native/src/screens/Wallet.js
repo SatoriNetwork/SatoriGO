@@ -151,11 +151,11 @@ function StakeCard({ a }) {
   const b = s.base;
   const staked = b.wallet.staked === 'alias';
   const notStaked = b.wallet.staked === 'none';
-  const play = playNote(b.wallet.staked);
+  const play = playNote(b.wallet.staked, b.signer);
   const busy = !!s.baseBusy;
   return (
     <Card testID="wallet-stake-card">
-      <Fact label="Staking" test="base-staking">{notStaked ? 'Not staked: Stake with this app, below' : delegationText(b)}</Fact>
+      <Fact label="Staking" test="base-staking">{notStaked ? (b.signer === false ? 'Not staked' : 'Not staked: Stake with this app, below') : delegationText(b)}</Fact>
       <Beside style={{ marginTop: 6 }} side={staked
         ? <Button testID="base-unstake" style={STAKE} disabled={busy} label={s.baseBusy === 'unstake' ? 'Unstaking…' : 'Unstake'} onPress={() => a.walletAction('wallet-stake', 'baseUndelegate')} />
         : <Button kind="primary" testID="base-stake" style={STAKE} disabled={busy} label={s.baseBusy === 'stake' ? 'Staking…' : 'Stake with this app'} onPress={() => a.walletAction('wallet-stake', 'baseDelegate')} />}>

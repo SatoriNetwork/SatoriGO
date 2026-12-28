@@ -85,7 +85,8 @@ test('help: Discord, a lost phone, and leaving', async () => {
   await draw();
   await fireEvent.press(screen.getByRole('link', { name: "Satori's Discord" }));
   expect(open).toHaveBeenCalledWith('https://discord.gg/va6FK77R3F');
-  expect(byId('help-lost')).toHaveTextContent('Lost a phone with this app?', { exact: false });
+  // a wallet may have no password, the phone's lock alone before it
+  expect(byId('help-lost')).toHaveTextContent("behind the phone's lock, and your password if you set one, but whoever can open the app there can spend from it", { exact: false });
   expect(said()).not.toContain('What stays.');
   await press('Leaving Satori');
   for (const lead of ['Stop.', 'Off this device.', 'What stays.']) expect(said()).toContain(lead);
@@ -211,4 +212,11 @@ test('as on the website: a line between the keys and above each of Advanced’s 
   expect(base).toBeTruthy();
   expect(base).not.toBe(relays);
   expect(look(screen.getByLabelText(RELAYS)).minHeight).toBeGreaterThanOrEqual(86);
+});
+
+test('what the Base settings reach is not said to be the wallet\'s Send, which they don\'t', async () => {
+  state.section = 'base';
+  await draw();
+  expect(screen.getByText("How the app reaches Base: the Satori contract's daily batch, Stake, Claim and the Market's channels.")).toBeTruthy();
+  expect(screen.getByText('Above it the daily batch waits for the next check, and Stake and Claim say so.', { exact: false })).toBeTruthy();
 });

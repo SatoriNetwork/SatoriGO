@@ -355,11 +355,12 @@ export function claimLine(name, r) {
  * Satori Daily, never both (the engine refuses a staked wallet's own predictions). [before, after] the
  * "Satori Daily" link, or null (staked elsewhere, or not read yet).
  */
-export function playNote(staked) {
+export function playNote(staked, signer) {
+  const unsigned = signer === false; // nothing here can stake or unstake, so neither is asked for
   if (staked === 'alias') {
-    return ["Your SATORI is staked with this app, so it can't also play ", ' by hand. Unstake to play manually.'];
+    return ["Your SATORI is staked with this app, so it can't also play ", ` by hand.${unsigned ? '' : ' Unstake to play manually.'}`];
   }
-  return staked === 'none' ? ['Stake with this app to let it predict every round, or play ', ' by hand.'] : null;
+  return staked === 'none' && !unsigned ? ['Stake with this app to let it predict every round, or play ', ' by hand.'] : null;
 }
 
 /** Whether the Network Streams card's counts (`{ query, … }`) are of the search now in the box: until the next read lands they are the last one's. */

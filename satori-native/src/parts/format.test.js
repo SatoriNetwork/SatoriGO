@@ -207,6 +207,9 @@ test('playNote: the neuron plays on-chain automatically, Satori Daily by hand, n
   expect(text('none')).toBe('Stake with this app to let it predict every round, or play Satori Daily by hand.');
   expect(playNote('other')).toBe(null); // staked elsewhere: the Staking line says with whom
   expect(playNote(null)).toBe(null); // before the first chain read
+  // no signer: nothing can stake or unstake, so neither is asked for
+  expect(playNote('alias', false)?.join('Satori Daily')).toBe("Your SATORI is staked with this app, so it can't also play Satori Daily by hand.");
+  expect(playNote('none', false)).toBe(null);
 });
 
 const SPEC = JSON.stringify({ companions: ['u-eth', 'u-gold'], lambda1: 0.2, lambda2: 0.5 });

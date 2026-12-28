@@ -36,7 +36,8 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/parts/{market,streams,settings,models}.js`: only what the logic and other screens use of those screens
 - `src/parts/parts.js`: the site's `ui/parts.js` as components; the passphrase prompt, the word list and the backup panel left out
 - `src/parts/{style,text,draw,satoriMark,kit,table,clipboard,turnOn,motion,swipe}.js`: new here, the look of the site's `style.css` and the pieces the screens share
-- `src/parts/{contractflow,dailyrow,gameflow}.js`: comments only. Here and in the other files of `src/parts`, comments that named the site's docs or browser files, or were untrue of the app, are mended
+- `src/parts/{contractflow,gameflow,format}.js`: what is said of an account staked with this app names no passphrase, and with no wallet signer (`signer` false) no words send a person to stake or to unstake, on the Staking card included
+- `src/parts/{contractflow,dailyrow,gameflow}.js`: otherwise comments only. Here and in the other files of `src/parts`, comments that named the site's docs or browser files, or were untrue of the app, are mended
 - `src/screens`: new here, the pages of the site's `src/ui` as React Native screens, with their jest tests; `testApp.js` and `testLayout.js` serve those tests alone, as `src/parts/testWatch.js` does
 - `src/parts/*.test.js`: jest; where a test said a browser's words it says the app's. `phone.test.js` keeps only how Satori runs, with the daily job on and off: the site's other sentences are a browser's, or of what the app leaves out
 - `src/keys/{keys.js,keys.test.js}`: only the public key, the address, signing and a new secret, with no words and nothing typed; the test uses published secrets and ones made as it runs

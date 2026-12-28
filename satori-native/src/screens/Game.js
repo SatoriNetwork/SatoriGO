@@ -423,7 +423,7 @@ export default function Game({ a }) {
         ) : null}
         {view === 'nothing' ? (
           <Message testID="game-nothing">
-            <T center>{nothingText(g.streams)}</T>
+            <T center>{nothingText(g.streams, s.base.signer)}</T>
             <Button testID="game-again" label="Check again" onPress={() => a.loadGame()} />
           </Message>
         ) : null}

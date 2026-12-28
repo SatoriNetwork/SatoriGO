@@ -32,7 +32,7 @@ export function contractChecks(b) {
       ? { id: 'gas', state: 'bad', text: `${byAlias ? "This app's address" : 'Your wallet'} needs a little Base ETH to send predictions.`,
         ...fund(byAlias ? 'alias' : 'wallet', byAlias ? b.alias?.address : b.wallet?.address) }
       : { id: 'gas', state: 'ok', text: 'Enough Base ETH to send predictions.' });
-    if (byAlias) out.push({ id: 'stake', state: 'ok', text: 'Staked with this app: it sends your plays, no passphrase needed.' });
+    if (byAlias) out.push({ id: 'stake', state: 'ok', text: 'Staked with this app: it sends your plays.' });
     else if (staked !== 'other') out.push({ id: 'stake', state: 'wait', text: 'Not staked: each play asks for your passphrase. Stake with this app so it sends them for you.', fix: 'stake' });
     out.push(today ? { id: 'today', state: 'ok', text: 'Played today.' } : { id: 'today', state: 'wait', text: "Today's game isn't played yet.", fix: 'game' });
     return out;
