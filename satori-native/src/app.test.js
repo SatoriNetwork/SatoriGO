@@ -19,13 +19,27 @@ const hex = (byte) => byte.repeat(32);
 const address = (byte) => evmAddress(publicKey(Uint8Array.from(Buffer.from(hex(byte), 'hex'))));
 const ONE = address('11');
 const TWO = address('22');
+const THREE = address('44');
 const DEFAULTS = { central: 'https://central.test', rpc: 'https://rpc.test', relays: [], centralWrite: false, wss: {} };
 const entryOf = (a) => {
-  const n = a === ONE ? '3' : '4';
+  const n = a === ONE ? '3' : a === TWO ? '4' : '5';
   return { address: a, alias: hex(`${n}a`), nostr: hex(`${n}b`), link: { message: `link ${a}`, signature: `0x${'ab'.repeat(65)}` } };
 };
 
 let dir, on, kv, list, asked, wake, platform, keys, databases, app, held, twice, relays;
+
+// The wallet stamps an account's entry at each yes (`created`). An account a test only lists in `on` is stamped as its
+// entry is first read, the later in the list the earlier.
+let made, clock;
+const stamp = () => {
+  for (const a of [...on].reverse()) if (!made.has(a)) made.set(a, ++clock);
+};
+/** A yes in the wallet: Satori is on for `a`, turned on last. */
+const turnOn = (a) => {
+  stamp();
+  made.set(a, ++clock);
+  on = [a, ...on.filter((x) => x !== a)];
+};
 
 /** A phone: the files stay from one app to the next, as they stay over a restart. */
 const make = () => createApp({ db: databases, keys, platform, defaults: { ...DEFAULTS, relays }, store: {
@@ -36,6 +50,17 @@ const make = () => createApp({ db: databases, keys, platform, defaults: { ...DEF
 } });
 const until = (check) => vi.waitFor(check, { timeout: 4000, interval: 10 });
 const file = (path) => join(dir, path.replace('opfs://', ''));
+const restart = async () => {
+  await app.stop();
+  app = make();
+  await app.start();
+};
+const card = (a) => state.wallets.wallets.find((w) => w.address === a);
+const switchTo = async (a) => {
+  await app.actions.switchWallet(card(a).id);
+  await restart();
+};
+const inUse = () => list.wallets.find((w) => w.id === list.active).address;
 const recordIn = async (path) => {
   const db = await databases.open(path);
   try {
@@ -49,6 +74,8 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'satori-app-'));
   on = [ONE];
   relays = [];
+  made = new Map();
+  clock = 0;
   kv = new Map();
   list = null;
   asked = [];
@@ -60,7 +87,10 @@ beforeEach(() => {
   platform = { copy: vi.fn(async () => {}), share: vi.fn(async () => {}), reload: vi.fn(), onWake: (fn) => { wake = fn; return () => {}; }, version: 'android-1+abc' };
   keys = {
     accounts: async () => on.map((a) => ({ address: a, name: a === ONE ? 'Savings' : '' })),
-    read: async (a) => (on.includes(a) ? entryOf(a) : null),
+    read: async (a) => {
+      stamp();
+      return on.includes(a) ? { ...entryOf(a), created: made.get(a) } : null;
+    },
     record: ({ address: a, alias, nostr, link }) => ({ v: 1, created: 1_700_000_000, alias, nostr, from: 'wallet',
       wallet: { kind: 'connected', address: a, rdns: 'io.satorinet.go', name: 'Satori GO' }, link }),
     restKey: async () => ({ read: (a) => keys.read(a) }), // as keys/atrest.js: the wallet's vault
@@ -128,20 +158,65 @@ describe('opening the section', () => {
     expect(new Set(list.wallets.map((w) => w.file)).size).toBe(2);
   });
 
-  it('keeps the account in use over a restart, when another is turned on', async () => {
+  it('opens on the account Satori was just turned on for, the newest of several', async () => {
     await app.start();
     await app.stop();
-    on = [TWO, ONE];
+    turnOn(TWO);
+    turnOn(THREE);
     app = make();
     await app.start();
+    expect(state.wallet).toBe(THREE);
+    expect(state.wallets.wallets.map((w) => w.address)).toEqual([ONE, TWO, THREE]);
+    expect(card(THREE).active).toBe(true);
+  });
+
+  it('opens on an account turned off and on again, whether or not the off was ever seen', async () => {
+    on = [TWO, ONE];
+    await app.start();
+    on = [ONE]; // TWO turned off, its entry and file kept
+    await restart();
     expect(state.wallet).toBe(ONE);
-    expect(state.wallets.wallets.map((w) => w.address)).toEqual([ONE, TWO]);
+    turnOn(TWO);
+    await restart();
+    expect(state.wallet).toBe(TWO);
+    await switchTo(ONE);
+    turnOn(TWO); // off and on again with no look between: TWO was the newest, and is
+    await restart();
+    expect(state.wallet).toBe(TWO);
+  });
+
+  it('keeps a switch made by hand until another account is turned on', async () => {
+    on = [TWO, ONE];
+    await app.start();
+    await switchTo(ONE);
+    platform.reload.mockClear();
+    state.wallets = { active: 0, wallets: [] };
+    wake();
+    await until(() => expect(state.wallets.wallets).toHaveLength(2)); // the look is through
+    expect(platform.reload).not.toHaveBeenCalled();
+    await restart();
+    expect(state.wallet).toBe(ONE);
+    turnOn(THREE);
+    await restart();
+    expect(state.wallet).toBe(THREE);
+  });
+
+  it('starts again on an account turned on while the section is open, its saved Home dropped', async () => {
+    dropSnapshot();
+    await app.start();
+    await until(() => expect(readSnapshot()).toBeTruthy());
+    turnOn(TWO);
+    wake(); // back from the wallet's question
+    await until(() => expect(platform.reload).toHaveBeenCalled());
+    expect(readSnapshot()).toBeNull();
+    await restart();
+    expect(state.wallet).toBe(TWO);
   });
 
   it('switches account: the other is the one in use and the section starts again', async () => {
     on = [TWO, ONE];
     await app.start();
-    await app.actions.switchWallet(state.wallets.wallets.find((w) => w.address === ONE).id);
+    await app.actions.switchWallet(card(ONE).id);
     expect(state.walletsError).toBe('');
     expect(platform.reload).toHaveBeenCalled();
     await app.stop();
@@ -151,15 +226,6 @@ describe('opening the section', () => {
   });
 
   it("opens each account's own file after the stored list is lost and built again in another order", async () => {
-    const restart = async () => {
-      await app.stop();
-      app = make();
-      await app.start();
-    };
-    const switchTo = async (a) => {
-      await app.actions.switchWallet(state.wallets.wallets.find((w) => w.address === a).id);
-      await restart();
-    };
     const own = (a) => ({ wallet: a, alias: evmAddress(publicKey(Uint8Array.from(Buffer.from(entryOf(a).alias, 'hex')))) });
     on = [TWO, ONE]; // ONE turned on first
     await app.start();
@@ -188,11 +254,6 @@ describe('opening the section', () => {
     databases.open = async (path, o) => {
       painted = state.cached;
       return open(path, o);
-    };
-    const restart = async () => {
-      await app.stop();
-      app = make();
-      await app.start();
     };
     dropSnapshot();
     on = [TWO, ONE];
@@ -480,7 +541,8 @@ async function follows(relay) {
   const provider = nostrPubkey(secret);
   const uuid = relayUuid(provider, 'weather');
   const at = Math.floor(Date.now() / 1000) - 60;
-  list = { v: 1, active: 1, wallets: [{ id: 1, file: FIRST_FILE, address: ONE }] };
+  const { created } = await keys.read(on[0]); // the list as the section leaves it, having read what is on
+  list = { v: 1, active: 1, turnedOn: created, wallets: [{ id: 1, file: FIRST_FILE, address: ONE }] };
   const db = await databases.open(`opfs://${FIRST_FILE}`);
   await db.subscribeRelay({ uuid, stream_name: 'weather', provider_pubkey: provider, name: 'weather', cadence_seconds: 3600, now: at, predict: true });
   await db.close();
@@ -504,6 +566,42 @@ describe('the day\'s run', () => {
     on = [TWO, ONE];
     due();
   });
+
+  it('opens on the account turned on since the last look, the app closed', async () => {
+    on = [ONE];
+    await app.start();
+    await app.stop();
+    app = make();
+    turnOn(TWO);
+    await run();
+    expect(inUse()).toBe(TWO);
+    await app.start();
+    expect(state.wallet).toBe(TWO);
+  }, 30_000);
+
+  /** The section up on ONE with nothing due; then TWO is turned on and the job runs, before the screen looks again. */
+  const jobSeesFirst = async () => {
+    kv.set('daily', { on: true, minute: 0, day: '2999-01-01' }); // nothing due as the section opens
+    on = [ONE];
+    await app.start();
+    turnOn(TWO);
+    due();
+    await run();
+    expect([inUse(), state.wallet]).toEqual([TWO, ONE]);
+  };
+
+  it('a screen up on the other account follows at its next look, when the job read the new one first', async () => {
+    await jobSeesFirst();
+    expect(platform.reload).not.toHaveBeenCalled();
+    wake();
+    await until(() => expect(platform.reload).toHaveBeenCalled());
+  }, 30_000);
+
+  it('keeps a switch made by hand after the job read a new account, before the screen looked', async () => {
+    await jobSeesFirst();
+    await switchTo(ONE); // the card still shows ONE alone
+    expect(state.wallet).toBe(ONE);
+  }, 30_000);
 
   it('runs every account Satori is on for, one never opened too', async () => {
     const r = await run();

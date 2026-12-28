@@ -12,8 +12,9 @@
 //   await section.stop()           // everything this one runs, ended
 //
 //   db:       { open(path, { onStep }) → the database (db/index.js), made where there is none }
-//   keys:     { accounts() → [{ address, name }] Satori is on for, newest first; read(address) → its entry or null;
-//               record(entry) → the keys record of it (session.js); restKey() → what seals and opens it }
+//   keys:     { accounts() → [{ address, name }] Satori is on for, newest first; read(address) → its entry (`created`:
+//               when it was turned on) or null; record(entry) → the keys record of it (session.js); restKey() → what
+//               seals and opens it }
 //   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, version }
 //   store:    { appGet, appPut, readWallets, writeWallets } (wallets.js's)
 import './platform/globals'; // first: the day's job loads this file with no frame to install them
@@ -131,12 +132,14 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   /** An account's database, named by its address: no list, and no order the accounts came in, decides whose a file is. */
   const fileOf = (address, setAsideAt) => `satori-${address.toLowerCase()}${setAsideAt ? `-${setAsideAt}` : ''}.db`;
   /**
-   * The stored list brought up to what Satori is on for: a new entry for a new account, the newest in use when the one
-   * in use is off. An account turned off keeps its entry and its database. → { list, on }
+   * The stored list brought up to what Satori is on for: a new entry for a new account. The newest is put in use when it
+   * was turned on since the last read (`turnedOn`: when the newest then was, as its entry says), or the one in use is
+   * off; else the choice stays. An account turned off keeps its entry and its database. → { list, on, accounts }
    */
   const syncWallets = () => oneAtATime(async () => {
     const accounts = await keys.accounts();
     const on = accounts.map((a) => a.address);
+    const turnedOn = on.length ? (await keys.read(on[0]))?.created ?? 0 : 0;
     const stored = await store.readWallets();
     let list = stored;
     for (const address of [...on].reverse()) { // the oldest first, so ids follow the order they were turned on
@@ -146,11 +149,11 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
         list = { ...added, active: list.active, wallets: added.wallets.map((w) => (w.id === added.active ? { ...w, address, file: fileOf(address) } : w)) };
       }
     }
-    // a first list opens on the newest; later the one in use stays while it is on
-    if (on.length && (!stored || !on.some((a) => same(a, activeOf(list).address)))) {
+    if (on.length && (!stored || turnedOn > stored.turnedOn || !on.some((a) => same(a, activeOf(list).address)))) {
       list = withActive(list, list.wallets.find((w) => same(w.address, on[0])).id);
       dropSnapshot(); // another account is in use: the saved Home is not its own
     }
+    if (list && list.turnedOn !== turnedOn) list = { ...list, turnedOn };
     if (list !== stored) await store.writeWallets(list);
     return { list, on, accounts };
   });
@@ -501,13 +504,15 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       return void (await openAccounts());
     }
     if (state.screen !== 'home') return;
-    if (!on.some((a) => same(a, state.wallet))) { // turned off: start again with what is on
+    const { list } = await syncWallets();
+    // turned off, or the choice moved (another turned on, perhaps read first by the day's job): start again on it
+    if (!on.length || !same(activeOf(list).address, state.wallet)) {
       dropSnapshot(); // here too: the day's job may have moved the stored choice, with this account's page still saving
       return void platform.reload();
     }
     // off and on again between two looks leaves it on, with a new link: only a start reads that one
     if (why === 'visible' && (await keys.read(state.wallet))?.link.signature !== session.record.link.signature) return void platform.reload();
-    await showWallets((await syncWallets()).list);
+    await showWallets(list);
     await activity.beat();
     catchUpAll({ poll: poller.catchUp, base: base.catchUp, relays: nostr.catchUp, train: () => void trainer.run() }, why);
     runDue();
@@ -616,7 +621,8 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   }
   /** Another account opens: the list's active one set, the last visit's Home dropped, the app started again. */
   const switchWallet = (id) => exclusive('wallets', async () => {
-    const list = withActive(wallets, Number(id));
+    // the stored one: the day's job may have read a new account since `wallets`, and that must not count again
+    const list = withActive(await store.readWallets(), Number(id));
     await store.writeWallets(list);
     dropSnapshot();
     if (pathOf(activeOf(list)) !== dbPath) await closedWallets.letGo(activeOf(list).file); // the daily run may hold it
