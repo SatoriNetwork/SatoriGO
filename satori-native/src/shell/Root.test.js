@@ -1,23 +1,13 @@
 // The frame whole, with a stand-in for the app.
-jest.mock('../platform/store.js', () => {
-  const kept = new Map();
-  globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
-  globalThis.storeLoaded = !globalThis.stateLoaded;
-  return {};
-});
-jest.mock('../parts/state.js', () => {
-  globalThis.stateLoaded = true;
-  return jest.requireActual('../parts/state.js');
-});
 jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place in a test'); } }));
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { BackHandler, Dimensions, NativeModules, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Root from './Root.js';
-import { createActions } from '../actions.js'; // after Root, which brings the store before the state
+import { createActions } from '../actions.js';
 import { Fold } from '../parts/kit.js';
 import { createStart } from './start.js';
 import { PAGES } from './pages.js';
-import { Section, useDark, useFold, useSecret } from './frame.js';
+import { Section, useDark, useFold } from './frame.js';
 import { state } from '../parts/state.js';
 import { DARK, LIGHT } from '../parts/style.js';
 
@@ -33,7 +23,7 @@ const fresh = JSON.stringify(state);
 let app;
 beforeEach(() => {
   Object.assign(state, { lastCard: undefined, cached: null, section: '' }, JSON.parse(fresh));
-  NativeModules.SatoriFrame = { wallet: jest.fn(), secret: jest.fn() };
+  NativeModules.SatoriFrame = { wallet: jest.fn() };
   const actions = {
     go(where) {
       const [tab, ...id] = where.split('/');
@@ -59,10 +49,6 @@ const back = async () => {
 };
 const has = (id) => !!screen.queryByTestId(id);
 const give = (id, Screen) => { PAGES.find((p) => p.id === id).screen = () => Screen; };
-
-test('the phone\'s store is there before the state is first read', () => {
-  expect(globalThis.storeLoaded).toBe(true);
-});
 
 test('the section starts the app once, and shows Home under its header, over its bar', async () => {
   await open({ top: 24, edge: 16 });
@@ -298,16 +284,4 @@ test('Share is there with an invite link, and says what it earns', async () => {
   expect(app.actions.share).toHaveBeenCalled();
   await act(() => { state.shareSaid = true; });
   expect(screen.getByTestId('share-said')).toBeTruthy();
-});
-
-test('a secret on a page keeps the window from screenshots while it shows', async () => {
-  give('settings', () => {
-    useSecret(true);
-    return <Section id="backup"><Text>secret</Text></Section>;
-  });
-  await open();
-  await act(() => app.actions.go('settings'));
-  expect(NativeModules.SatoriFrame.secret).toHaveBeenLastCalledWith(true);
-  await act(() => app.actions.go('home'));
-  expect(NativeModules.SatoriFrame.secret).toHaveBeenLastCalledWith(false);
 });

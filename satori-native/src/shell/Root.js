@@ -1,8 +1,7 @@
 // The whole Satori section: its header, the page or the screen before Home, the menu and the one bar. The Kotlin that
 // shows it says whether the wallet is dark and how much of the window the phone's own bars take.
-import '../platform/store.js'; // first: the state reads this device's choices as it is made
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, NativeModules, useWindowDimensions, View } from 'react-native';
+import { BackHandler, useWindowDimensions, View } from 'react-native';
 import { app } from '../app.js';
 import { INVITE_EARNS } from '../parts/format.js';
 import { Notice } from '../parts/kit.js';
@@ -24,7 +23,7 @@ function Frame({ top, edge, section }) {
   const s = useAppState();
   const c = useColors();
   const { scale } = useWindowDimensions();
-  const frame = useMemo(() => createFrame({ onSecret: (on) => NativeModules.SatoriFrame?.secret(on) }), []);
+  const frame = useMemo(() => createFrame(), []);
   const { actions: a } = section.app();
   const [failed, setFailed] = useState(null);
   const [opened, setOpened] = useState([]); // the pages drawn so far

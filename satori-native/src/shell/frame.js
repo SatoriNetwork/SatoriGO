@@ -6,10 +6,9 @@ import { subscribe } from '../parts/reactive.js';
 import { state } from '../parts/state.js';
 import { createTrail, goBack } from './back.js';
 
-/** One section's frame. `onSecret(on)` is told as a secret comes on the screen and leaves it. */
-export function createFrame({ onSecret = () => {} } = {}) {
+/** One section's frame. */
+export function createFrame() {
   const open = []; // what closes each thing a page has open, the latest last
-  let secrets = 0;
   let returned = false; // the page coming onto the screen is one Back returned to
   const trail = createTrail();
   return {
@@ -28,12 +27,6 @@ export function createFrame({ onSecret = () => {} } = {}) {
       const taken = goBack(open, trail, state, a);
       returned = state.tab !== from;
       return taken;
-    },
-    claimSecret() {
-      if (++secrets === 1) onSecret(true);
-      return () => {
-        if (--secrets === 0) onSecret(false);
-      };
     },
     /** Whether the page now coming onto the screen starts at its top: all do but one Back returns to. */
     fresh() {
@@ -64,13 +57,6 @@ export function useBack(open, close) {
   const latest = useRef(close);
   useEffect(() => void (latest.current = close));
   useEffect(() => (open && shown ? frame.closes(() => latest.current()) : undefined), [frame, open, shown]);
-}
-
-/** While `on`, a secret is on the page: the window is kept from screenshots. */
-export function useSecret(on) {
-  const frame = useContext(FrameContext);
-  const shown = useContext(ShownContext);
-  useEffect(() => (on && shown ? frame.claimSecret() : undefined), [frame, on, shown]);
 }
 
 // The section of a page asked for is `state.section`, written by the app's `go` whoever called it: a screen, or the

@@ -2,7 +2,7 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import { Text } from 'react-native';
 import { Fold } from '../parts/kit.js';
 import { state } from '../parts/state.js';
-import { createFrame, DarkContext, FrameContext, ScrollContext, Section, ShownContext, useBack, useDark, useFold, useSecret } from './frame.js';
+import { createFrame, DarkContext, FrameContext, ScrollContext, Section, ShownContext, useBack, useDark, useFold } from './frame.js';
 
 beforeEach(() => void (state.section = ''));
 
@@ -25,7 +25,6 @@ const takes = (frame) => frame.back(home, {});
 test('a page drawn alone has all it asks for', async () => {
   const { result } = await renderHook(() => {
     useBack(true, () => {});
-    useSecret(true);
     return useDark();
   });
   expect(result.current).toBe(false);
@@ -56,25 +55,6 @@ test('a page not on the screen has no say in Back', async () => {
   const frame = createFrame();
   await renderHook(() => useBack(true, () => {}), { wrapper: within(frame, { shown: false }) });
   expect(takes(frame)).toBe(false);
-});
-
-test('a secret is on the screen while any part of the page says so', async () => {
-  const told = [];
-  const frame = createFrame({ onSecret: (on) => told.push(on) });
-  const one = await renderHook(({ on }) => useSecret(on), { wrapper: within(frame), initialProps: { on: true } });
-  const two = await renderHook(() => useSecret(true), { wrapper: within(frame) });
-  expect(told).toEqual([true]);
-  await one.rerender({ on: false });
-  expect(told).toEqual([true]);
-  await two.unmount();
-  expect(told).toEqual([true, false]);
-});
-
-test('a page not on the screen shows no secret', async () => {
-  const told = [];
-  const frame = createFrame({ onSecret: (on) => told.push(on) });
-  await renderHook(() => useSecret(true), { wrapper: within(frame, { shown: false }) });
-  expect(told).toEqual([]);
 });
 
 // The app's `go`, as far as the frame sees it: the page, and the part of it asked for.

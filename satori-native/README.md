@@ -122,7 +122,6 @@ A page gets the prop `a`, the app's actions: `a.go('models')` opens a page, `a.g
 - `useBack(open, close)`: while `open`, Android's Back calls `close` (a list, a question). An open model or stream needs none
 - `useDark()`: whether the section is dark
 - `HEADING_FONT`: a heading's face, the logo's (Zen Maru Gothic), spread into its style
-- `useSecret(shown)`: say while a secret is on the page, so that screenshots are blocked
 
 Back closes the menu, then what the page has open, then an open stream; then it returns along the pages been to, as the site's history does, a model being a page of its own. At the first page it is the wallet's.
 
@@ -151,7 +150,7 @@ It carries native libraries for `arm64-v8a` (phones) and `x86_64` (emulators), t
 - `babel.config.js` writes the version the section shows, `android-<package version>+<commit>`
 - `platforms/android/app/react.gradle` and `react.settings.gradle` are the switch
 - `satorinative/SatoriReact.kt` starts React Native, once a process, when the tab is first shown or the day's task is due; a Kotlin module of our own is one line there. A crash of the section's takes its view down and leaves the app running
-- on the tab, `satorinative/SatoriNativeView.kt` shows the section over the whole window, its own bar alone; `satorinative/SatoriFrameModule.kt` is what it asks of the app (copy, back to the wallet, a secret on the screen, start again)
+- on the tab, `satorinative/SatoriNativeView.kt` shows the section over the whole window, its own bar alone; `satorinative/SatoriFrameModule.kt` is what it asks of the app (copy, back to the wallet, a touch of the keyboard's, start again)
 - the day's run: where `daily/Daily.kt` asked the site's hidden page it starts the task `SatoriDaily` (`daily/DailyNative.kt`, `satorinative/SatoriDaily*.kt`; `src/dailytask.js` says what passes)
 - `patches/` mends React Native's Gradle plugin, which does not compile on this Gradle as published
 

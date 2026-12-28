@@ -93,9 +93,6 @@ class SatoriNativeView(
     /** The phone's settings changed under the activity: React Native reads the screen's density again. */
     fun configured() = host.onConfigurationChanged(activity)
 
-    /** A secret came on the section's screen, or left it. */
-    fun secret(on: Boolean) = see(sight.copy(secret = on))
-
     /** The Wallet button in the section's bar. */
     fun walletAsked() = app.walletAsked()
 
@@ -117,7 +114,6 @@ class SatoriNativeView(
 
     fun destroy() {
         up = null
-        app.secret(false)
         app.covers(false)
         press.remove()
         surface.stop()
@@ -130,7 +126,6 @@ class SatoriNativeView(
         sight = next
         holder.visibility = if (next.visible) View.VISIBLE else View.INVISIBLE
         if (next.visible != was.visible) app.covers(next.visible)
-        if (next.secure != was.secure) app.secret(next.secure)
         if (next.load != was.load) app.stands(next.load)
         // Heard by src/platform/phone.native.js.
         if (SatoriSectionRules.comesIntoSight(was, next)) host.currentReactContext?.emitDeviceEvent("satoriShown")

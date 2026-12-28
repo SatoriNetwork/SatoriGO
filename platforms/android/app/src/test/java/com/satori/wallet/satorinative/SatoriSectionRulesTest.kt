@@ -24,11 +24,10 @@ class SatoriSectionRulesTest {
     }
 
     @Test
-    fun `what the wallet asks over the tab takes the section off it, its secret and its Back with it`() {
-        val covered = up.copy(secret = true, covered = true)
+    fun `what the wallet asks over the tab takes the section off it, its Back with it`() {
+        val covered = up.copy(covered = true)
         assertFalse(covered.visible)
-        assertFalse(covered.secure)
-        assertTrue(covered.copy(covered = false).secure)
+        assertTrue(covered.copy(covered = false).visible)
         val phone = Phone()
         phone.back.stands(covered)
         assertFalse(phone.sections)
@@ -39,7 +38,7 @@ class SatoriSectionRulesTest {
         for (was in listOf(Sight(tab = true), up.copy(tab = false), up.copy(covered = true))) {
             assertTrue("$was", SatoriSectionRules.comesIntoSight(was, up))
         }
-        for ((was, now) in listOf(up to up, up to up.copy(secret = true), up to up.copy(covered = true), up.copy(tab = false) to up.copy(covered = true))) {
+        for ((was, now) in listOf(up to up, up to up.copy(covered = true), up.copy(tab = false) to up.copy(covered = true))) {
             assertFalse("$was to $now", SatoriSectionRules.comesIntoSight(was, now))
         }
     }
@@ -52,17 +51,6 @@ class SatoriSectionRulesTest {
         assertEquals(Load.LOADING, failed.after(Event.ASKED).load)
         // It can fail with its screen up, too.
         assertFalse(up.after(Event.FAILED).visible)
-    }
-
-    @Test
-    fun `the window is secure for a secret only while the section is seen`() {
-        assertFalse(up.secure)
-        assertTrue(up.copy(secret = true).secure)
-        assertFalse(up.copy(secret = true, tab = false).secure)
-        // Its word is kept for the way back.
-        assertTrue(up.copy(secret = true, tab = false).copy(tab = true).secure)
-        // A section started anew shows none yet.
-        assertFalse(up.copy(secret = true).after(Event.ASKED).after(Event.ARRIVED).secure)
     }
 
     @Test

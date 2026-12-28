@@ -1,6 +1,5 @@
 // The picture screen: one page of the section, on a stand-in for the app, for pictures.mjs to photograph. It starts
 // nothing of the logic and holds no real account or data. Only the picture build has it (pictureEntry.js).
-import '../platform/store.js'; // first, as in Root.js: the state reads this device's choices as it is made
 import { useEffect, useMemo } from 'react';
 import { state } from '../parts/state.js';
 import { PAGES } from './pages.js';

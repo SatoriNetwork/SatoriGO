@@ -163,7 +163,7 @@ export function standUp({ arrange = () => {}, down = false, at = { eth: { [me]: 
     restKey: async () => ({ read: (a) => keys.read(a) }),
   };
   const databases = { open: async (path) => openDb(openNodeDb(join(dir, path.replace('opfs://', '')))) };
-  NativeModules.SatoriFrame = { wallet: jest.fn(), secret: jest.fn(), reload: jest.fn(), touched: jest.fn() };
+  NativeModules.SatoriFrame = { wallet: jest.fn(), reload: jest.fn(), touched: jest.fn() };
   const app = createApp({ db: databases, keys, platform, defaults: DEFAULTS, store: {
     appGet: async (k) => kv.get(k),
     appPut: async (k, v) => void kv.set(k, v),

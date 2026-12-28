@@ -7,27 +7,22 @@ import com.satori.wallet.satoripage.SatoriPageRules.Load
 
 /**
  * The native Satori section's rules, apart from React Native's classes so they are tested as they are:
- * when it is seen, what that asks of the window, whose Back is, and what counts for the idle lock.
+ * when it is seen, whose Back is, and what counts for the idle lock.
  */
 object SatoriSectionRules {
     /**
      * [tab]: the app is on its tab (not on another, and not at its lock screen); [load]: how its first
-     * screen stands (ARRIVED once drawn, ASKED when started anew); [secret]: it says a secret is on it;
-     * [covered]: the wallet asks the person something over it.
+     * screen stands (ARRIVED once drawn, ASKED when started anew); [covered]: the wallet asks the person
+     * something over it.
      */
     data class Sight(
         val tab: Boolean = false,
         val load: Load = Load.LOADING,
-        val secret: Boolean = false,
         val covered: Boolean = false,
     ) {
         val visible get() = tab && !covered && load == Load.SHOWN
 
-        /** Whether the window is to be secure for it. One not seen asks nothing, and its word is kept. */
-        val secure get() = secret && visible
-
-        fun after(event: Event) =
-            copy(load = SatoriPageRules.after(load, event), secret = secret && event != Event.ASKED)
+        fun after(event: Event) = copy(load = SatoriPageRules.after(load, event))
     }
 
     /** Whether the section comes into sight from [was] to [now]: it is told so, and looks at its accounts again. */

@@ -22,9 +22,6 @@ class SatoriFrameModule(context: ReactApplicationContext) : ReactContextBaseJava
     fun wallet() = onScreen { it.walletAsked() }
 
     @ReactMethod
-    fun secret(on: Boolean) = onScreen { it.secret(on) }
-
-    @ReactMethod
     fun touched() = onScreen { it.touched() }
 
     @ReactMethod

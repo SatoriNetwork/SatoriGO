@@ -1,8 +1,4 @@
 // The picture screen: one page of the section at a time, on a stand-in for the app, for pictures.mjs to photograph.
-jest.mock('../platform/store.js', () => {
-  globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-  return {};
-});
 jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place on the picture screen'); } }));
 import { act, render, screen } from '@testing-library/react-native';
 import { NativeModules, Text } from 'react-native';

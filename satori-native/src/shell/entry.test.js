@@ -12,10 +12,11 @@ jest.mock('react-native-get-random-values', () => ({}));
 jest.mock('../platform/store', () => ({}));
 jest.mock('./Root.js', () => { mockLoaded(); return { __esModule: true, default: 'the section' }; });
 
-// @noble reads globalThis.crypto once, as it loads: the screens and the job with no screen both start at index.js.
-test('the secure random is installed before anything else loads', () => {
+// @noble reads globalThis.crypto once, as it loads, and the state reads this device's choices as it is made: the screens
+// and the job with no screen both start at index.js.
+test('the secure random, then the phone\'s store, are installed before anything else loads', () => {
   const entry = readFileSync(join(ROOT, 'index.js'), 'utf8');
-  expect(entry.match(/^import .*$/m)[0]).toBe("import 'react-native-get-random-values';");
+  expect(entry.match(/^import .*$/gm).slice(0, 2)).toEqual(["import 'react-native-get-random-values';", "import './src/platform/store';"]);
 });
 
 test("Kotlin's 'SatoriNative' is the whole section, its code asked for only when that is started", () => {
