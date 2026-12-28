@@ -97,6 +97,19 @@ describe('an account leaving the wallet', () => {
     expect(atWrite).toEqual([0]);
   }, 30_000);
 
+  it('keeps the keys of a wallet whose removal fails, as it is still there', async () => {
+    const { first, second } = await two();
+    const set = storage.set.bind(storage);
+    storage.set = async (key, value) => {
+      if (key === 'liveWallets') throw new Error('the disk would not');
+      await set(key, value);
+    };
+    await remove('First');
+    await settled();
+    expect((await liveService().listWallets()).map((w) => w.name).sort()).toEqual(['Coins', 'First', 'Second']);
+    expect(on()).toEqual([first, second].sort());
+  }, 30_000);
+
   it('names a kept account as the wallet does: after a rename, and after its other wallet is removed', async () => {
     await liveService().import(ABANDON, PW, 'mainnet', 'First', '', evm);
     const [account] = await addresses();
