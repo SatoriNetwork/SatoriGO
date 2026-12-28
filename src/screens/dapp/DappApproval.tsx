@@ -215,7 +215,7 @@ export function hostedFrame(requestId: string, children: ReactNode): ReactNode {
     <div
       data-testid="dapp-host-overlay"
       data-request-id={requestId}
-      style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'var(--bg)', overflow: 'auto' }}
+      style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 1000, background: 'var(--bg)', overflow: 'auto' }}
     >
       {children}
     </div>
