@@ -1,4 +1,4 @@
-import { describe, test, expect, vi } from 'vitest';
+import { afterEach, describe, test, expect, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
   predictionItem, normalizeObservation, createCentral, CentralError, TIMEOUT_MS, OFFCHAIN, ONCHAIN,
@@ -313,14 +313,19 @@ describe('transport', () => {
     await client(fetch).observations();
     expect(calls[0].signal).toBeInstanceOf(AbortSignal);
   });
+  /** The time is up: the signal says so, and React Native's fetch (whatwg-fetch) ends every abort as an AbortError. */
+  const timesOut = () => {
+    vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    return async () => { throw new DOMException('Aborted', 'AbortError'); };
+  };
+  afterEach(() => vi.restoreAllMocks());
   test('a timeout is a CentralError saying so, after one resend', async () => {
-    const fetch = vi.fn(async () => { throw new DOMException('signal timed out', 'TimeoutError'); });
+    const fetch = vi.fn(timesOut());
     await expect(client(fetch).observations()).rejects.toMatchObject({ status: 0, message: 'Satori Service timed out (15 s)' });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
   test('a body that stalls past the timeout is a timeout too', async () => {
-    const fetch = async () => ({ ok: true, status: 200,
-      text: async () => { throw new DOMException('signal timed out', 'TimeoutError'); } });
+    const fetch = async () => ({ ok: true, status: 200, text: timesOut() });
     await expect(client(fetch).observations()).rejects.toMatchObject({ status: 0, message: 'Satori Service timed out (15 s)' });
   });
   test('a network TypeError (offline, or an nginx 429/502 with no CORS header) is wrapped, after one resend', async () => {

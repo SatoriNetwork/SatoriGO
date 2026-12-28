@@ -95,13 +95,15 @@ export function createCentral({ url, alias, version, fetch: fetchFn = globalThis
   async function once(method, path, headers, body) {
     let res;
     let text;
+    const signal = AbortSignal.timeout(TIMEOUT_MS);
     try {
       onTraffic();
-      res = await fetchFn(base + path, { method, headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      res = await fetchFn(base + path, { method, headers, body, signal });
       text = await res.text();
       onTraffic();
     } catch (err) {
-      if (err?.name === 'TimeoutError') throw new CentralError(0, 'timeout', `Satori Service timed out (${TIMEOUT_MS / 1000} s)`);
+      // told by the signal: React Native's fetch ends every abort as an AbortError
+      if (signal.aborted) throw new CentralError(0, 'timeout', `Satori Service timed out (${TIMEOUT_MS / 1000} s)`);
       // nginx's 429/502 pages have no CORS header: the browser shows them as this TypeError too.
       throw new CentralError(0, 'network', `Satori Service unreachable: ${err?.message ?? err}`);
     }
