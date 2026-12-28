@@ -39,7 +39,7 @@ import { backfillHistory } from './neuron/history.js';
 import { createNostr, networkStreams, contractCalls } from './neuron/nostr.js';
 import { createDirect } from './neuron/direct.js';
 import { callResult, dayOf, dayRange, networkMark } from './neuron/day.js';
-import { createBase, checkSend } from './neuron/base.js';
+import { createBase, checkSend, NO_SIGNER } from './neuron/base.js';
 import { sendsToday } from './neuron/play.js';
 import { ROLE_IDS, roleOf, doneText } from './neuron/roles.js';
 import { payeeName } from './neuron/devfee.js';
@@ -57,8 +57,7 @@ import { isHttps, serial } from './util.js';
 import { defaultsFrom, BUILD_DEFAULTS } from './config.js';
 import { phone } from './platform/phone';
 
-/** What an action says where only the wallet's signature would do, as the logic itself says it (neuron/base.js). */
-export const NO_SIGNER = 'Unlock the wallet first';
+export { NO_SIGNER }; // the screens' tests'
 /** The section holds no wallet signer. */
 const wallet = () => null;
 

@@ -15,6 +15,8 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/chain/fork.test.js`: the testnet wallets' file of the Safe's test is looked for beside `SATORI_CONTRACTS`, not at a fixed path
 - `src/wallets.js`: the list is kept by `src/platform/store.js`, not IndexedDB; `setAsideWalletFile` is not here, as removing a wallet is done in the wallet
 - `src/neuron/daily.js`: of a wallet's entries in the run's record the latest is its own, as a database set aside here takes a new file name and leaves the old file's entry
+- `src/neuron/{base,market}.js` and their tests: where only the wallet's signature would do they say `NO_SIGNER`, "This can't be done in the app yet.", once in `base.js`; the site's "Unlock the wallet first" is untrue on a phone, which has nothing to unlock
+- `src/central/{index.js,central.test.js}`: a timeout is told by its signal, not the error's name, as React Native's fetch ends every abort as an `AbortError`
 - `src/neuron/base.js`: what it takes from the site's `src/pwa/handoff.js` is `src/platform/handoff.js`, as the app has no service worker
 - `src/neuron/dailywallet.js`: its comment on `has` and `open` names no `hasDatabase`, as there is none: `app.js` says every account's database is there, `openOpfsDb` makes a missing one, and `setUpClosed` gives it its keys. And a wallet's run, the one in use included, ends with `db.keepHistorySpan`, which the website leaves to the relays' hourly pass: here the app is mostly closed, so an account only the day's run touches would never get that pass, its observations would grow without end, and the poll's read would outlast the time Android gives the job
 - `src/neuron/health.js`: the phone's words come from `src/parts/phone.js`

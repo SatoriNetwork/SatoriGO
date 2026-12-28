@@ -140,6 +140,8 @@ export const NEED_SAFE_GAS = 'To execute, this wallet needs a little Base ETH fo
 export const NEED_WALLET_GAS = 'This wallet needs a little Base ETH for gas. Add some (Wallet › Show address and QR code), then try again.';
 /** Stake's two alias steps and its wallet step need gas on each (said before trying, as Claim). */
 /** Said with a Preload now button beside it (the owner, 2026-10-30: say what to do, not what is wrong). */
+/** What an action says where only the wallet's signature would do: the app has no signer of the wallet's. */
+export const NO_SIGNER = "This can't be done in the app yet.";
 export const NEED_ALIAS_GAS = 'Before you can stake with this app, you must preload some gas.';
 export const NEED_STAKE_GAS = 'The wallet needs a little Base ETH for gas to stake.';
 export const ZERO_ADDRESS = 'The zero address (0x000…000) burns what is sent to it: refused.';
@@ -460,7 +462,7 @@ export function createBase({ db, alias, walletAddress, wallet, central, defaultR
 
   function needWallet() {
     const v = wallet();
-    if (!v) throw new Error('Unlock the wallet first');
+    if (!v) throw new Error(NO_SIGNER);
     return v;
   }
 

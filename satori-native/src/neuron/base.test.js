@@ -15,7 +15,7 @@ import {
   PLAYED_BY_HAND,
   createBase, runBatch, stepFor, horizonFor, directionOf, directionFor, nextCheckAt, toPoints, stakeSync, proofState, dropClaimable,
   checkSend, checkVoteAmount, FIRST_CHECK_S, CHECK_EVERY_S, MAX_FEE_GWEI, PROOF_TTL_S, ZERO_ADDRESS, STUCK_S, NEED_WALLET_GAS,
-  streamTitle } from './base.js';
+  streamTitle, NO_SIGNER } from './base.js';
 
 const signerOf = (hex) => {
   const secret = Uint8Array.from(hex.match(/../g), (b) => parseInt(b, 16));
@@ -609,13 +609,13 @@ describe('createBase', () => {
     rpc.state.down = false;
   });
 
-  test('playHand reads whom the wallet stakes with at Submit: unstaked elsewhere since, the wallet plays (it asks for Unlock)', async () => {
+  test('playHand reads whom the wallet stakes with at Submit: unstaked elsewhere since, the wallet plays (it asks for a signature)', async () => {
     await staked();
     await base.refresh();
     expect((await base.status()).wallet.staked).toBe('alias');
     await chainOf().undelegate({ wallet: walletKey }); // in Satori Daily, say: this app's last read still says staked
     rpc.sent.length = 0;
-    await expect(base.playHand([{ gameId: 1, direction: UP }])).rejects.toThrow(/Unlock/);
+    await expect(base.playHand([{ gameId: 1, direction: UP }])).rejects.toThrow(NO_SIGNER);
     expect(rpc.sent).toHaveLength(0); // nothing sent from the alias
   });
 
@@ -644,7 +644,7 @@ describe('createBase', () => {
     test('vote: the amount checked, Unlock, gas; the stream by id or name; the steps said as work', async () => {
       await expect(base.vote({ stream: 2, amount: '0' })).rejects.toThrow('Enter how much SATORI to burn: more than 0.');
       await expect(base.vote({ stream: 2, amount: 'lots' })).rejects.toThrow('Enter how much SATORI to burn');
-      await expect(base.vote({ stream: 2, amount: '1' })).rejects.toThrow('Unlock the wallet first');
+      await expect(base.vote({ stream: 2, amount: '1' })).rejects.toThrow(NO_SIGNER);
       wallet = walletKey;
       rpc.eth[V] = 0n;
       await expect(base.vote({ stream: 2, amount: '1' })).rejects.toThrow(NEED_WALLET_GAS);
@@ -720,10 +720,10 @@ describe('createBase', () => {
   });
 
   test('wallet actions need Unlock (a send, the wallet opened for it: docs/design/keys.md#backup)', async () => {
-    await expect(base.delegate()).rejects.toThrow('Unlock the wallet first');
+    await expect(base.delegate()).rejects.toThrow(NO_SIGNER);
     s.rewards[V] = E18; // as deployed, only the wallet claims its rewards
-    await expect(base.claim()).rejects.toThrow('Unlock the wallet first');
-    await expect(base.send({ asset: 'ETH', to: '0x' + '33'.repeat(20), amount: '1' })).rejects.toThrow('Unlock the wallet first');
+    await expect(base.claim()).rejects.toThrow(NO_SIGNER);
+    await expect(base.send({ asset: 'ETH', to: '0x' + '33'.repeat(20), amount: '1' })).rejects.toThrow(NO_SIGNER);
     // the app opens the wallet from the passphrase for each send (keys' withPassphrase) and hands it over: locked is fine
     expect(await base.send({ asset: 'ETH', to: '0x' + '33'.repeat(20), amount: '0.01' }, walletKey)).toEqual({ hash: expect.any(String) });
   });
@@ -915,7 +915,7 @@ describe('createBase', () => {
       s.merkle.drop[V] = { amount: 5n * E18, proof };
       s.merkle.forAccountMissing = true;
       expect(await base.claimNeedsWallet()).toBe(true);
-      await expect(base.claim()).rejects.toThrow('Unlock the wallet first');
+      await expect(base.claim()).rejects.toThrow(NO_SIGNER);
       expect(rpc.sent).toHaveLength(0);
       wallet = walletKey;
       expect(await base.claim()).toMatchObject({ rewards: { by: 'alias' }, merkle: { amount: '5', by: 'wallet' } });

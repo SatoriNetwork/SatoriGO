@@ -11,6 +11,7 @@ import { publicKey, evmAddress, signDigest } from '../keys/keys.js';
 import { nostrPubkey, signEvent, verifyEvent } from '../nostr/event.js';
 import { nip04Decrypt } from '../nostr/nip04.js';
 import { KIND, announceEvent, catalog, predMetadata, paymentEvent, subscriptionEvent } from '../nostr/satori.js';
+import { NO_SIGNER } from './base.js';
 import {
   amountOf, bindingSigner, bindingText, createMarket, deliverable, listingOf, priceOf, signBinding, DEPOSIT_OBS, SAT, SETTLE_EVERY_S,
 } from './market.js';
@@ -352,7 +353,7 @@ describe('selling and buying', () => {
     const stopped = buyer.status().bought[0];
     expect(stopped).toMatchObject({ status: 'stopped', refundable: '0.00003' }); // 5 prices deposited − 2 settled
     walletOpen = false;
-    await expect(buyer.takeBack(v.channel)).rejects.toThrow('Unlock the wallet first');
+    await expect(buyer.takeBack(v.channel)).rejects.toThrow(NO_SIGNER);
     walletOpen = true;
     await expect(buyer.takeBack(v.channel, 4n * PRICE)).rejects.toThrow('Only 0.00003 SATORI is left in the channel.');
     await expect(buyer.takeBack(v.channel, PRICE, 'nope')).rejects.toThrow('That is not a Base address.');
@@ -404,7 +405,7 @@ describe('selling and buying', () => {
   test("what can't buy: locked wallet, a stream not listed, a deposit under one price, too little SATORI (in plain words, nothing kept)", async () => {
     await seller.sell(STREAM, PRICE);
     walletOpen = false;
-    await expect(buyer.buy(entryOf(), 5n * PRICE)).rejects.toThrow('Unlock the wallet first');
+    await expect(buyer.buy(entryOf(), 5n * PRICE)).rejects.toThrow(NO_SIGNER);
     walletOpen = true;
     await expect(buyer.buy(entryOf(null), 5n * PRICE)).rejects.toThrow('not for sale on the Satori contract');
     await expect(buyer.buy(entryOf(), PRICE - 1n)).rejects.toThrow('at least one observation');

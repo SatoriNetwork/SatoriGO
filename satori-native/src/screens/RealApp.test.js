@@ -290,7 +290,7 @@ test('Satori Contract and Wallet', async () => {
   expect(screen.getAllByTestId('wallet-row')).toHaveLength(1);
   await says('wallets', 'Savings');
   await press(id('base-stake'));
-  await says('base-action-error', 'Unlock the wallet first');
+  await says('base-action-error', "This can't be done in the app yet.");
 });
 
 test('Streams and Market: a stream followed, predicted and sold, a buyer and what was bought', async () => {
@@ -351,12 +351,12 @@ test('Streams and Market: a stream followed, predicted and sold, a buyer and wha
   await press(details);
   await type(screen.getByLabelText('Address its payments go to'), TWO);
   await press(screen.getByText('Set'));
-  await says('market-error', 'Unlock the wallet first');
+  await says('market-error', "This can't be done in the app yet.");
   expect(screen.getByLabelText('Address its payments go to').props.value).toBe(TWO);
   await press(screen.getByText('Set days'));
-  await says('market-error', 'Unlock the wallet first');
+  await says('market-error', "This can't be done in the app yet.");
   await press(screen.getByText('Take back'));
-  await says('market-error', 'Unlock the wallet first');
+  await says('market-error', "This can't be done in the app yet.");
 
   // Stop is the alias's to sign: the channel is asked to close
   await press(screen.getByText('Stop'));
