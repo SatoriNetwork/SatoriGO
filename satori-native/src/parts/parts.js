@@ -7,7 +7,7 @@ import { Icon } from './draw.js';
 import { Actions, Button } from './kit.js';
 import { useAppState } from './state.js';
 import { T } from './text.js';
-import { toneOf, useColors } from './style.js';
+import { SIZE, toneOf, useColors } from './style.js';
 
 /**
  * A row of a long list, drawn again only when what it is given says something else, so a tick does not draw a hundred
@@ -21,6 +21,8 @@ export const Note = ({ children, testID }) => <T testID={testID} muted small sty
 
 /** What went wrong, under what it is about. */
 export const Alert = ({ children, testID }) => <T testID={testID} error small accessibilityRole="alert" style={{ marginTop: 8 }}>{children}</T>;
+
+Note.below = Alert.below = () => SIZE.small; // paragraphs both, as P
 
 export function Spin({ testID }) {
   const c = useColors();

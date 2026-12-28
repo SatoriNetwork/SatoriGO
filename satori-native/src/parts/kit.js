@@ -1,5 +1,5 @@
 // The pieces both halves' screens repeat: buttons, cards, tiles, choices, folds, notices, checklists and fields.
-import { useContext, useState } from 'react';
+import { Children, useContext, useState } from 'react';
 import { NativeModules, Pressable, Switch, TextInput, View } from 'react-native';
 import { CheckMark, Chevron } from './draw.js';
 import { ShownContext } from '../shell/frame.js';
@@ -41,8 +41,10 @@ export const Actions = ({ children, style }) => <View style={[{ flexDirection: '
 /** A card. `title` is its heading; `right` sits across from it. */
 export function Card({ title, right, children, style, testID }) {
   const c = useColors();
+  const last = Children.toArray(children).at(-1);
+  const below = last?.type?.below?.(last.props) ?? 0; // a paragraph's own room, as the site's <p> keeps it
   return (
-    <View testID={testID} style={[{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: RADIUS, padding: 14, marginBottom: 14 }, style]}>
+    <View testID={testID} style={[{ backgroundColor: c.card, borderColor: c.line, borderWidth: 1, borderRadius: RADIUS, padding: 14, paddingBottom: 14 + below, marginBottom: 14 }, style]}>
       {right ? <CardHead title={title}>{right}</CardHead> : title ? <Heading>{title}</Heading> : null}
       {children}
     </View>

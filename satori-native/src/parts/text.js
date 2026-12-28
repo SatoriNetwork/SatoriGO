@@ -49,3 +49,4 @@ export function Heading({ level = 2, style, children, ...rest }) {
  * leaves 8.
  */
 export const P = ({ small, style, ...rest }) => <T small={small} style={[{ marginTop: (small ? SIZE.small : SIZE.text) - 8 }, style]} {...rest} />;
+P.below = ({ small }) => (small ? SIZE.small : SIZE.text); // what stands under one that ends a card (kit.js)

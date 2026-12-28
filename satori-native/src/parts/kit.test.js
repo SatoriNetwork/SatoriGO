@@ -4,7 +4,8 @@ import { NativeModules, StyleSheet, Text } from 'react-native';
 import { Badge, Button, Card, Checks, CodeBlock, Field, Fold, Notice, Segmented, Tile } from './kit.js';
 import { DarkContext, HEADING_FONT, ScrollContext, Section } from '../shell/frame.js';
 import { state } from './state.js';
-import { Heading, T } from './text.js';
+import { Alert, Note } from './parts.js';
+import { Heading, P, T } from './text.js';
 import { DARK, LIGHT } from './style.js';
 
 const dark = ({ children }) => <DarkContext.Provider value>{children}</DarkContext.Provider>;
@@ -161,4 +162,20 @@ test('typing in a field is told to the app as use', async () => {
   await fireEvent.changeText(screen.getByLabelText('Base RPC'), 'h');
   expect(NativeModules.SatoriFrame.touched).toHaveBeenCalledTimes(1);
   expect(typed).toHaveBeenCalledWith('h');
+});
+
+// The site's <p> keeps its own font size under itself, inside a card's padding too.
+test.each([
+  ['a paragraph', <P>words</P>, 16],
+  ['a small one', <P muted small>words</P>, 13.6],
+  ['a note', <Note>words</Note>, 13.6],
+  ['an alert', <Alert>words</Alert>, 13.6],
+])('a card that ends in %s leaves the room under it that the site does', async (what, last, room) => {
+  await render(<Card testID="c" title="Title">{last}{null}{false}</Card>);
+  expect(flat(screen.getByTestId('c')).paddingBottom).toBe(14 + room);
+});
+
+test('a card that ends in anything else keeps its own padding', async () => {
+  await render(<Card testID="c" title="Title"><P>words</P><Button label="Save" /></Card>);
+  expect(flat(screen.getByTestId('c')).paddingBottom ?? 14).toBe(14);
 });
