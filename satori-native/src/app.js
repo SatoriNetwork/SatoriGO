@@ -41,8 +41,7 @@ import { createDirect } from './neuron/direct.js';
 import { callResult, dayOf, dayRange, networkMark } from './neuron/day.js';
 import { createBase, NO_SIGNER } from './neuron/base.js';
 import { sendsToday } from './neuron/play.js';
-import { ROLE_IDS, roleOf, doneText } from './neuron/roles.js';
-import { payeeName } from './neuron/devfee.js';
+import { ROLE_IDS, doneText } from './neuron/roles.js';
 import { createReward } from './neuron/reward.js';
 import { createPool } from './neuron/pool.js';
 import { createActivity } from './neuron/activity.js';
@@ -50,7 +49,7 @@ import { healthOf, toneOf } from './neuron/health.js';
 import { createWork, workText, leading, HERO } from './neuron/work.js';
 import { createDaily } from './neuron/daily.js';
 import { createClosedWallets, sendOwn, walletRunner } from './neuron/dailywallet.js';
-import { activeOf, pathOf, withAdded, withActive, withName, walletsView, appGet, appPut, readWallets, writeWallets } from './wallets.js';
+import { activeOf, pathOf, withAdded, withActive, walletsView, appGet, appPut, readWallets, writeWallets } from './wallets.js';
 import { createSession } from './session.js';
 import { createActions } from './actions.js';
 import { isHttps, serial } from './util.js';
@@ -161,7 +160,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     const view = walletsView(list);
     return { ...view, wallets: view.wallets.filter(isOn(accounts.map((a) => a.address))).map((w) => {
       const name = accounts.find((a) => same(a.address, w.address)).name;
-      return name ? { ...w, name, nameAuto: false } : w;
+      return name ? { ...w, name } : w;
     }) };
   };
   async function showWallets(list) {
@@ -618,14 +617,6 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     await store.writeWallets(list);
     await showWallets(list);
   }
-  /** The account in use named: a person's name, or (`auto`) its special key's; '' clears. */
-  async function nameWallet(name, { auto = false } = {}) {
-    if (!state.wallet) throw new Error('Set up a wallet first.');
-    await keepWallets(withName(wallets, name, { auto, address: state.wallet }));
-  }
-  const NAMED = ['appoint', 'wiring', 'schedule', 'split', 'publisher'];
-  const roleName = () => (state.admin.shown ? 'Admin' : roleOf(NAMED.find((id) => state.roles.of?.[id]?.isHolder) ?? '')?.name
-    ?? (state.safe.safes?.length ? 'Safe owner' : payeeName(state.devFee.tree)));
   /** Another account opens: the list's active one set, the last visit's Home dropped, the app started again. */
   const switchWallet = (id) => exclusive('wallets', async () => {
     const list = withActive(wallets, Number(id));
@@ -923,15 +914,6 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     const { tab, devFee, roles, safe, admin } = state;
     if ((tab === 'devfee' && devFee.tree && !devFee.shown) || (ROLE_IDS.includes(tab) && roles.of && !roles.of[tab]?.held)
       || (tab === 'safe' && safe.safes && !safe.safes.length) || (tab === 'admin' && admin.address && !admin.shown)) state.tab = 'home';
-  });
-  /** A wallet with no name of its own takes its special key's ("Admin"); one that no longer holds it loses that name. */
-  watch(() => [state.wallets, state.admin.address, state.admin.shown, state.roles.of, state.safe.safes, state.devFee.tree], () => {
-    const me = state.wallets.wallets.find((w) => w.active);
-    if (!me || !state.wallet || !state.admin.address || !state.roles.of || !state.safe.safes || !state.devFee.tree) return;
-    if (me.name && !me.nameAuto) return; // the person's own name wins
-    const role = roleName();
-    if (role && me.name !== role) nameWallet(role, { auto: true }).catch((err) => console.warn('[satori] wallet name', err));
-    else if (!role && me.nameAuto) nameWallet('').catch((err) => console.warn('[satori] wallet name', err));
   });
   /** The last visit's Home, painted at once on the next one until the neuron's own arrives; kept at most every 10 s. */
   let snapshotAt = 0;
