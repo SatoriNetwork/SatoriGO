@@ -54,12 +54,14 @@ export function parseDump(xml) {
 }
 
 /**
- * The screen's nodes. A screen that never rests (a turning ring) is asked for again. The wake before each look also keeps
- * the screen from sleeping through a long wait, with no setting of the phone changed.
+ * The screen's nodes, or null where the lock screen is up (a dump of it only hangs). A screen that never rests (a turning
+ * ring) is asked for again. The wake before each look also keeps the screen from sleeping through a long wait, with no
+ * setting of the phone changed. The lock is read from the activity manager: `dumpsys window` has a line that stays true.
  */
 export async function screen() {
   for (let i = 0; i < 6; i++) {
-    const xml = sh('input keyevent 224; uiautomator dump /sdcard/main-paths.xml >/dev/null 2>&1; cat /sdcard/main-paths.xml 2>/dev/null; rm -f /sdcard/main-paths.xml');
+    const xml = sh('input keyevent 224; if dumpsys activity activities | grep -q mKeyguardShowing=true; then echo LOCKED; else uiautomator dump /sdcard/main-paths.xml >/dev/null 2>&1; cat /sdcard/main-paths.xml 2>/dev/null; rm -f /sdcard/main-paths.xml; fi');
+    if (xml.startsWith('LOCKED')) return null;
     if (xml.includes('<node')) return parseDump(xml);
     await sleep(1);
   }

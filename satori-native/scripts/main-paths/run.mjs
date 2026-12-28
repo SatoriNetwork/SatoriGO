@@ -4,7 +4,8 @@
 //
 // ADB= and INSTALL= say how adb and the install are run where `adb` and `adb install -r` are not it. It removes the app
 // of that package first. One line a row, PASS or FAIL with what it read, and a picture each; exit 1 when a row failed.
-// It changes no setting of the phone, unless MAIN_PATHS_DUE=1 asks for the last row.
+// It changes no setting of the phone, unless MAIN_PATHS_DUE=1 asks for the last row. MAIN_PATHS_PIN=<pin> opens a lock
+// screen that comes up in a run, and the phone is locked again at its end.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { adbBytes, key, picture, root, screen, scroll, sh, sleep, tap } from './phone.mjs';
@@ -21,6 +22,7 @@ if (!apk || !PKG || words.split(' ').length < 12) {
 const OUT = resolve(folder);
 mkdirSync(OUT, { recursive: true });
 const JOB = 7303; // daily/DailyPhone.kt's
+const PIN = process.env.MAIN_PATHS_PIN; // of the phone's lock screen, where it has one: from here alone, written nowhere
 // The day's run that predicts needs a run day that began after the last prediction: the first is made in one time zone
 // and the run asked for in another, 23 h 45 min ahead of it, so the run day began 15 minutes after the first one did.
 // That changes the whole phone's time zone, so it is done only where asked, on a phone that is this script's own.
@@ -41,13 +43,15 @@ function keep(name, ns, { shot = true } = {}) {
   return got;
 }
 
-let blocked; // the row without which the rest cannot be tried
+let blocked; // why the rest cannot be tried
+const systemUi = () => sh('pidof com.android.systemui').trim();
+let firstSystemUi;
 /** One row: `body` returns what it read, or throws it. A picture of where it ended is kept either way. */
 async function row(name, title, body, { needed = false } = {}) {
   let line;
   if (blocked) {
     failures++;
-    line = `FAIL ${title}: not reached: ${blocked} failed`;
+    line = `FAIL ${title}: not reached: ${blocked}`;
     console.log(line);
     writeFileSync(join(OUT, 'rows.txt'), `${line}\n`, { flag: 'a' });
     return;
@@ -57,25 +61,51 @@ async function row(name, title, body, { needed = false } = {}) {
   } catch (err) {
     failures++;
     line = `FAIL ${title}: ${err.message}`;
-    if (needed) blocked = `row ${title.split(' ')[0]}`;
+    if (needed) blocked = `row ${title.split(' ')[0]} failed`;
   }
   try {
     const ns = await look();
     // with the recovery phrase on the screen, no picture; nor of another app
-    if (!keep(name, ns, { shot: ns.length > 0 && !ns.some((n) => n.cls.includes('EditText') && n.text.split(' ').length > 6) })) line += ' (no picture: the screen refuses it)';
+    const shot = ns.length > 0 && !ns.some((n) => n.cls.includes('EditText') && n.text.split(' ').length > 6);
+    if (!keep(name, ns, { shot })) line += ` (no picture: ${ns.length ? 'the screen refuses it' : 'the app is not in front'})`;
   } catch (err) {
     line += ` (no picture: ${err.message})`;
   }
   console.log(`${line} [at ${stamp()}]`);
   writeFileSync(join(OUT, 'rows.txt'), `${line} [at ${stamp()}]\n`, { flag: 'a' });
+  // the phone's own screen code restarted: what a row reads after it says nothing of the app
+  if (systemUi() !== firstSystemUi) blocked = "the phone's SystemUI restarted";
 }
 
 // ── reading the screen ──
+const ours = (ns) => ns.filter((n) => n.app === PKG || n.app === 'android' || /permissioncontroller/.test(n.app));
+let refused = 0; // unlocks that left the phone locked: a wrong PIN is not typed for ever
+/** The PIN typed at the lock screen, in one call of the shell: it sleeps again within seconds. */
+function unlock() {
+  if (!PIN) throw new Error("the phone's lock screen is up: MAIN_PATHS_PIN=<pin> opens it");
+  if (refused >= 3) throw new Error('the lock screen did not open for MAIN_PATHS_PIN, three times');
+  sh(`input keyevent 224; wm dismiss-keyguard; sleep 2; input text ${PIN}; input keyevent 66`);
+}
 /**
  * The nodes of the app and of the phone's own dialogs, and no other app's: nothing of another one is read, tapped or
- * swiped, even where the app under test dies and leaves one in front.
+ * swiped, even where the app under test dies and leaves one in front. A lock screen that came up is opened, and the app
+ * brought to the front over whatever was under it.
  */
-const look = async () => (await screen()).filter((n) => n.app === PKG || n.app === 'android' || /permissioncontroller/.test(n.app));
+async function look() {
+  let ns = await screen();
+  if (ns) return ours(ns);
+  unlock();
+  await sleep(3);
+  ns = await screen();
+  if (!ns) {
+    refused++;
+    return [];
+  }
+  if (ns.some((n) => n.app === PKG)) return ours(ns);
+  openApp();
+  await sleep(3);
+  return ours((await screen()) ?? []);
+}
 async function swipe(way, times) {
   if (!(await look()).some((n) => n.app === PKG)) throw new Error('the app is not in front');
   scroll(way, times);
@@ -543,6 +573,7 @@ const auto = DUE && sh('settings get global auto_time_zone').trim();
 writeFileSync(join(OUT, 'rows.txt'), `${PKG} ${apk.split('/').at(-1)} account ${wallet.address} started ${new Date(started).toISOString()}\n`);
 console.log(`account ${wallet.address}, out ${OUT}`);
 try {
+  firstSystemUi = systemUi();
   await row('1-setup', '1 install and the wallet', setUp, { needed: true });
   await row('2-turn-on', '2 the tab, the sheet, the section', turnOn, { needed: true });
   await row('3-connected', '3 registered and connected', connected);
@@ -555,6 +586,7 @@ try {
   if (DUE) await row('9-due', '9 a run that is due predicts', due);
 } finally {
   if (DUE) sh(`cmd alarm set-timezone ${zone}; settings put global auto_time_zone ${auto === 'null' ? 1 : auto}`);
+  if (PIN) key(223); // to sleep, which locks it
 }
 console.log(`${failures ? `${failures} rows FAILED` : 'every row passed'} in ${stamp()}`);
 process.exit(failures ? 1 : 0);
