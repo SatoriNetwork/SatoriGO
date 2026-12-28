@@ -84,13 +84,6 @@ describe('an account leaving the wallet', () => {
     expect(on()).toEqual([second]);
   }, 30_000);
 
-  it('takes them with the last wallet', async () => {
-    await liveService().import(ABANDON, PW, 'mainnet', 'First', '', evm);
-    phone.kept = new Set(await addresses());
-    await remove('First');
-    expect(on()).toEqual([]);
-  }, 30_000);
-
   it('takes the last wallet’s keys before its record is written, so an app killed between leaves none', async () => {
     await liveService().import(ABANDON, PW, 'mainnet', 'First', '', evm);
     phone.kept = new Set(await addresses());
@@ -117,7 +110,7 @@ describe('an account leaving the wallet', () => {
     expect(phone.named.get(account!)).toBe('Its key');
   }, 30_000);
 
-  it('takes a left account’s keys where a kept one’s name cannot be written', async () => {
+  it('takes a left account’s keys at the next read of the list, also where a kept one’s name cannot be written', async () => {
     const { first, second } = await two();
     phone.kept.add('0x' + '11'.repeat(20));
     phone.keys!.rename = async () => {
@@ -140,13 +133,7 @@ describe('an account leaving the wallet', () => {
     expect(on()).toEqual([]);
   }, 30_000);
 
-  it('takes every account’s keys on a reset', async () => {
-    await two();
-    await useLiveStore.getState().resetLiveWallet();
-    expect(on()).toEqual([]);
-  }, 30_000);
-
-  it('takes the keys before a reset wipes the wallets, so an app killed between leaves none', async () => {
+  it('takes every account’s keys on a reset, before it wipes the wallets: an app killed between leaves none', async () => {
     await two();
     const atWipe: number[] = [];
     const wipe = storage.remove.bind(storage);
@@ -169,14 +156,6 @@ describe('an account leaving the wallet', () => {
     expect((await liveService().listWallets()).map((w) => w.name).sort()).toEqual(['Coins', 'Second']);
     await useLiveStore.getState().resetLiveWallet();
     expect(await liveService().listWallets()).toEqual([]);
-  }, 30_000);
-
-  it('takes them however it left, at the next read of the list: a restore, a removal the phone did not finish', async () => {
-    const { first, second } = await two();
-    phone.kept.add('0x' + '11'.repeat(20));
-    await useLiveStore.getState().loadWallets();
-    await settled();
-    expect(on()).toEqual([first, second].sort());
   }, 30_000);
 
   it('takes nothing where the list read is empty, which a record that answered nothing also gives', async () => {

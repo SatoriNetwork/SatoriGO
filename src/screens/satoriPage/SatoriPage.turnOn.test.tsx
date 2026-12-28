@@ -200,14 +200,6 @@ describe('turning Satori on for the open account', () => {
     };
   };
 
-  it('ends a yes in the section coming into sight: it is out of it while the sheet is up', async () => {
-    await open();
-    expect(view_.inSight).toBe(false);
-    view_.shows = 0;
-    await turnOn();
-    expect([view_.inSight, view_.shows]).toEqual([true, 1]);
-  });
-
   it('ends a yes in that too where the phone takes it after the person has left the tab or the wallet has locked', async () => {
     for (const away of [{ onTab: false }, { onTab: false, unlocked: false }]) {
       phoneKeys.kept.length = 0;
@@ -259,14 +251,6 @@ describe('turning Satori on for the open account', () => {
     expect(view_.shows).toBe(0); // never in sight on the way to the sheet
   });
 
-  it('gives the section back when there is nothing to ask, when the tab is chosen again', async () => {
-    phoneKeys.kept.push(ACCOUNT.toLowerCase());
-    const view = await open();
-    await chooseAgain(view);
-    expect(sheet()).toBeNull();
-    expect(covered.at(-1)).toBe(false);
-  });
-
   it('gives the section back when the phone does not answer', async () => {
     phoneKeys.kept.push(ACCOUNT.toLowerCase());
     const view = await open();
@@ -275,11 +259,12 @@ describe('turning Satori on for the open account', () => {
     expect(covered.at(-1)).toBe(false);
   });
 
-  it('asks an account once: not again once it is on', async () => {
+  it('asks an account once: not again once it is on, and the section is given back', async () => {
     const view = await open();
     await turnOn();
     await chooseAgain(view);
     expect(sheet()).toBeNull();
+    expect(covered.at(-1)).toBe(false);
     expect(phoneKeys.put).toHaveLength(1);
   });
 

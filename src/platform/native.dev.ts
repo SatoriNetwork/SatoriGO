@@ -13,7 +13,6 @@ import type {
   NativeHaptic,
   NativePhoneData,
   NativePhoneLock,
-  NativeSatoriKeys,
   NativeSatoriPage,
   NativeScanQr,
   PermissionAnswer,
@@ -200,9 +199,6 @@ export const nativeCamera: NativeCamera = {
 export const nativeHaptic: NativeHaptic = () => undefined;
 const LOCK: PhoneLockAnswer[] = ['none', 'cancelled', 'failed'];
 export const nativePhoneLock: NativePhoneLock | null = fake && (async () => LOCK.find((answer) => answer === said('lock')) ?? 'passed');
-
-// The stand-in phone's Satori section is the site's page (below): it keeps no keys of React Native's section.
-export const nativeSatoriKeys: NativeSatoriKeys | null = null;
 
 // The Satori page's stand-in, for a test that drives it (scripts/satori-page-smoke.mjs): while the wallet
 // listens, `window.satoriPageSays(text, origin)` is the page speaking, and what the wallet answers goes
