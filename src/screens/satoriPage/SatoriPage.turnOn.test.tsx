@@ -226,6 +226,17 @@ describe('turning Satori on for the open account', () => {
     }
   });
 
+  // Shown before the keys are kept, it would find no account and ask for Satori to be set up.
+  it('keeps it out of sight after a yes until the phone has the keys', async () => {
+    await open();
+    const take = slowPhone();
+    await turnOn();
+    expect(view_.inSight).toBe(false);
+    view_.shows = 0;
+    await take();
+    expect([sheet(), view_.inSight, view_.shows]).toEqual([null, true, 1]);
+  });
+
   it('keeps it out of sight until the phone has the keys, where the tab is come back to first', async () => {
     const view = await open();
     const take = slowPhone();
