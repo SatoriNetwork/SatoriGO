@@ -155,7 +155,6 @@ export function createActions(app) {
       state.nextStepDismissed = nowS();
       writePref(NEXT_STEP_KEY, String(state.nextStepDismissed));
     },
-    dismissNotice() { state.noticeDismissed = true; },
     setAside: () => setAsideDb().catch((err) => console.error('[satori] set aside', err)),
     /**
      * Streams › Network Streams: the relays read again, and the first CATALOG_SHOWN streams for the search (prediction
