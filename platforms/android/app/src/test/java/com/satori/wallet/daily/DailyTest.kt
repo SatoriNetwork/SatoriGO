@@ -31,13 +31,6 @@ private class Phone {
     fun ran(minutes: Long?) = """{"ran":true,"left":0,"wallets":2,${next(minutes).drop(1)}"""
 }
 
-/** The tab's view: on the screen with the app in front, unless said otherwise. */
-private class View(private val asked: (String) -> Unit = {}, private val gone: (Tab) -> Unit = {}) : Tab {
-    override var running = true
-    override fun ask(run: Boolean) = asked(if (run) "run" else "status")
-    override fun close() = gone(this)
-}
-
 /** A process of the app. */
 private class Process(phone: Phone, private val able: Boolean = true) {
     /** The main thread: what was posted, waiting to be run. */
@@ -47,28 +40,14 @@ private class Process(phone: Phone, private val able: Boolean = true) {
     var made = 0
     var closed = 0
 
-    /** What the tab's view was asked: a run, or what stands. */
-    val tabAsked = mutableListOf<String>()
-
-    /** What became of the views, in order, and what was logged. */
-    val views = mutableListOf<String>()
-    val logged = mutableListOf<String>()
-
-    // Closed, the view tells that it is gone, as it is destroyed.
-    val tab: View = View({ tabAsked.add(it) }) {
-        views.add("tab closed")
-        daily.closed(it)
-    }
-
     /** The jobs Android was told are done, and whether each is to be run again. */
     val finished = mutableListOf<Boolean>()
     val daily: Daily = Daily(
         phone.jobs,
         phone.box,
         { after, what -> posted.add(after to what) },
-        { _ -> if (able) Page { closed++ }.also { made++; views.add("page made") } else null },
+        { _ -> if (able) Page { closed++ }.also { made++ } else null },
         { phone.time },
-        { logged.add(it) },
     )
 
     fun start() = daily.start { finished.add(it) }
@@ -88,16 +67,6 @@ class DailyTest {
     private val app = Process(phone)
 
     // The job from a status.
-
-    @Test
-    fun theTabLeftReadsWhenTheNextRunWouldStartAndSetsTheJobThen() {
-        app.daily.opened(app.tab)
-        app.daily.left()
-        assertEquals(listOf("status"), app.tabAsked)
-        app.daily.said(phone.next(600))
-        assertEquals(listOf("set 600"), phone.asked)
-        assertEquals(phone.time + 600 * MINUTE, phone.kept)
-    }
 
     @Test
     fun aRunDueAlreadyIsSetForNow() {
@@ -127,16 +96,6 @@ class DailyTest {
         assertEquals(listOf("set 600"), phone.asked)
     }
 
-    @Test
-    fun withNoViewOfTheTabNothingIsReadAsTheAppIsLeft() {
-        app.daily.left()
-        app.daily.opened(app.tab)
-        app.daily.closed(app.tab)
-        app.daily.left()
-        assertEquals(emptyList<String>(), app.tabAsked)
-        assertEquals(0, app.made)
-    }
-
     // The phone's clock put back since the start was written down, say.
     @Test
     fun aStartMoreThanADayAndAnHourAheadIsSetNoLaterThanThat() {
@@ -146,67 +105,7 @@ class DailyTest {
         assertEquals(listOf("set 1500", "set 1500"), phone.asked)
     }
 
-    // Which view is asked.
-
-    @Test
-    fun whileTheTabsViewIsOnTheScreenTheRunIsAskedOfItAndNoSecondViewIsMade() {
-        app.daily.opened(app.tab)
-        app.start()
-        app.next()
-        assertEquals(listOf("run"), app.tabAsked)
-        assertEquals("neither closed nor made", emptyList<String>(), app.views)
-    }
-
-    // A page out of sight is stopped by Chromium after some minutes, its storage and timers with it, and
-    // says nothing: the job would wait its eight minutes for no answer.
-
-    @Test
-    fun aTabsViewNotOnTheScreenAtTheStartIsClosedAndAHiddenPageMadeInItsPlace() {
-        app.daily.opened(app.tab)
-        app.tab.running = false
-        app.start()
-        assertEquals("gone before the task is made", listOf("tab closed"), app.views)
-        app.next()
-        assertEquals(listOf("tab closed", "page made"), app.views)
-        assertEquals(emptyList<String>(), app.tabAsked)
-        assertTrue("tab closed for the run" in app.logged)
-        assertEquals("closing it ended nothing", emptyList<Boolean>(), app.finished)
-        app.daily.said(phone.ran(600))
-        assertEquals(listOf(false), app.finished)
-    }
-
-    @Test
-    fun whetherTheTabsViewIsOnTheScreenIsReadAsTheRunStarts() {
-        app.daily.opened(app.tab)
-        app.tab.running = false
-        app.daily.left()
-        app.tab.running = true
-        app.start()
-        assertEquals("back since it was left: asked as it stands", emptyList<String>(), app.views)
-        app.daily.said(phone.ran(600))
-        app.tab.running = false // and no word of it to the run
-        app.start()
-        assertEquals(listOf("tab closed"), app.views)
-    }
-
-    // To the wallet's part and back must not load the tab anew.
-    @Test
-    fun aRunGoingInTheTabsPageIsLeftToItWhenThePersonStepsOffAndTheNextStartClosesIt() {
-        for (end in listOf<() -> Unit>({ app.next(Daily.LIMIT_MS) }, { app.daily.stop() })) {
-            app.tab.running = true
-            app.daily.opened(app.tab)
-            app.start()
-            app.tab.running = false
-            app.daily.left()
-            end()
-            assertEquals("nothing is closed as it is left, at the bound or at Android's stop", emptyList<String>(), app.views)
-            app.start()
-            app.next()
-            assertEquals(listOf("tab closed", "page made"), app.views)
-            app.daily.said(phone.ran(600))
-            app.views.clear()
-        }
-    }
+    // The run.
 
     // A process started by Android for the job, as after the phone's restart: nothing of the tab's is there.
     @Test
@@ -215,27 +114,6 @@ class DailyTest {
         assertEquals("nothing is built inside the job's answer", 0, app.made)
         app.next()
         assertEquals(1, app.made)
-    }
-
-    @Test
-    fun theTabsViewMadeWhileAHiddenPageRunsTakesTheRunOverAndTheHiddenOneGoes() {
-        app.start()
-        app.next()
-        app.daily.opened(app.tab)
-        assertEquals(1, app.closed)
-        assertEquals(listOf("run"), app.tabAsked)
-        assertEquals(emptyList<Boolean>(), app.finished)
-        app.daily.said(phone.ran(600))
-        assertEquals(listOf(false), app.finished)
-    }
-
-    @Test
-    fun theTabsViewMadeBeforeTheHiddenPageIsBuiltLeavesItUnbuilt() {
-        app.start()
-        app.daily.opened(app.tab)
-        app.next()
-        assertEquals(0, app.made)
-        assertEquals(listOf("run"), app.tabAsked)
     }
 
     @Test
@@ -258,15 +136,6 @@ class DailyTest {
         assertEquals(listOf("set 1440"), phone.asked)
         app.next(Daily.LIMIT_MS)
         assertEquals(listOf(false), app.finished)
-    }
-
-    @Test
-    fun aRunOfTheTabsViewSetsTheNextJobToo() {
-        app.daily.opened(app.tab)
-        app.start()
-        app.daily.said(phone.ran(2))
-        assertEquals(listOf(false), app.finished)
-        assertEquals(listOf("set 2"), phone.asked)
     }
 
     @Test
@@ -372,40 +241,7 @@ class DailyTest {
     }
 
     @Test
-    fun theTabsViewGoneInARunEndsItToBeRunAgain() {
-        app.daily.opened(app.tab)
-        app.start()
-        app.daily.closed(app.tab)
-        assertEquals(listOf(true), app.finished)
-    }
-
-    // An activity's view can be destroyed after the next activity's is made: Android promises no order.
-    @Test
-    fun anotherViewClosingLeavesTheTabsViewAskedAndItsRunGoing() {
-        app.daily.opened(app.tab)
-        app.start()
-        app.daily.closed(View())
-        assertEquals(emptyList<Boolean>(), app.finished)
-        app.daily.said(phone.ran(600))
-        app.start()
-        app.next()
-        assertEquals(listOf("run", "run"), app.tabAsked)
-        assertEquals(0, app.made)
-    }
-
-    // A read set now would stop the run going: its own end sets the job.
-    @Test
-    fun whileARunGoesTheTabLeftReadsNothing() {
-        app.daily.opened(app.tab)
-        app.start()
-        app.daily.left()
-        assertEquals(listOf("run"), app.tabAsked)
-    }
-
-    @Test
     fun aReadAnsweredOnceARunHasStartedSetsNothingAndEndsNothing() {
-        app.daily.opened(app.tab)
-        app.daily.left()
         app.start()
         app.daily.said(phone.next(600))
         assertEquals(emptyList<String>(), phone.asked)

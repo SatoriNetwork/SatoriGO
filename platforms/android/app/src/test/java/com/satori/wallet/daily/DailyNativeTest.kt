@@ -266,7 +266,7 @@ class DailyNativeTest {
         assertEquals(listOf("start 1 run=true"), did())
     }
 
-    // What stands, read where Daily.left asks the web view.
+    // What stands, read as the section or the app is left.
 
     @Test
     fun theSectionLeftReadsWhenTheNextRunWouldStart() {

@@ -17,8 +17,8 @@ interface TaskEngine {
 
 /**
  * The day's run, as React Native's headless task. The task is what [Daily] makes for a run and closes, with the section
- * on the screen too, so that Daily's cut-off always has it to close. Daily has no tab here: what stands is read as the
- * section or the app is left.
+ * on the screen too, so that Daily's cut-off always has it to close. What stands is read as the section or the app is
+ * left.
  */
 class DailyNative(private val daily: Daily, private val engine: TaskEngine, private val log: (String) -> Unit = {}) {
     private class Task {
@@ -65,7 +65,7 @@ class DailyNative(private val daily: Daily, private val engine: TaskEngine, priv
         daily.failed()
     }
 
-    // As Daily.left: nothing is read while a run goes, whose own end sets the job.
+    // Nothing is read while a run goes: to set the job would stop it, and the run's own end sets it.
     private fun left() {
         if (true !in tasks) ask(false)
     }

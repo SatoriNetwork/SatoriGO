@@ -3,18 +3,6 @@ package com.satori.wallet.daily
 import org.json.JSONException
 import org.json.JSONObject
 
-/** The Satori tab's web view, while it is alive. */
-interface Tab {
-    /** Whether it is on the screen with the app in front. */
-    val running: Boolean
-
-    /** Ask its page for the day's [run], or only when the next would start. It answers by [Daily.said] or [Daily.failed]. */
-    fun ask(run: Boolean)
-
-    /** Be done with the view: its page is gone as this returns. */
-    fun close()
-}
-
 /** What is made for one run with no screen, and asks for it as it comes up (DailyNative's task). */
 fun interface Page {
     fun close()
@@ -56,50 +44,14 @@ class Daily(
         var page: Page? = null
     }
 
-    private var tab: Tab? = null
     private var going: Run? = null
-
-    /** The tab's view is made: a run going in a hidden page goes on in it. */
-    fun opened(view: Tab) {
-        tab = view
-        val run = going ?: return
-        run.page?.close()
-        run.page = null
-        view.ask(true)
-    }
-
-    fun closed(view: Tab) {
-        if (tab !== view) return
-        tab = null
-        if (going != null) failed()
-    }
-
-    /**
-     * The tab, or the app, was left: what the person did there may have moved the next start. Not asked
-     * while a run goes: to set the job would stop it, and the run's own end sets it.
-     */
-    fun left() {
-        if (going == null) tab?.ask(false)
-    }
 
     /** Android started the job. [finished] tells it the job is done: true where Android is to run it again. */
     fun start(finished: (Boolean) -> Unit) {
-        // A page out of sight is stopped by Chromium after some minutes, storage and timers with it, and
-        // nothing says so: such a view of the tab's is closed, so that the hidden page is the only one.
-        tab?.takeUnless { it.running }?.let {
-            log("tab closed for the run")
-            it.close()
-        }
         val run = Run(finished)
         going = run
-        val view = tab
-        // The job is answered first: making a web view can take longer than Android waits for that.
-        if (view != null) {
-            log("asked of the tab's page")
-            view.ask(true)
-        } else {
-            main(0) { if (going === run && tab == null) hidden(run) }
-        }
+        // The job is answered first: making the task can take longer than Android waits for that.
+        main(0) { if (going === run) hidden(run) }
         main(LIMIT_MS) {
             if (going === run) {
                 log("cut off at the bound")
@@ -136,7 +88,7 @@ class Daily(
             return
         }
         if (going == null) {
-            // What stands, or the answer of a run that was cut off here and went on in the tab's page.
+            // What stands, or the answer of a run that was cut off here.
             if (word.has("next")) follow(word)
         } else if (word.has("failed")) {
             log("the run failed")
