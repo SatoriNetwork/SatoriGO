@@ -215,6 +215,18 @@ describe('opening the section', () => {
     expect(painted).toBeNull();
   });
 
+  it('starts again when Satori was turned off and on again between two looks, so that the new link is read', async () => {
+    await app.start();
+    on = [ONE, TWO]; // a look that finds the account in use as it was
+    wake();
+    await until(() => expect(state.wallets.wallets).toHaveLength(2));
+    expect(platform.reload).not.toHaveBeenCalled();
+    const read = keys.read;
+    keys.read = async (a) => ({ ...(await read(a)), link: { message: `link ${a} anew`, signature: `0x${'cd'.repeat(65)}` } });
+    wake();
+    await until(() => expect(platform.reload).toHaveBeenCalled());
+  });
+
   it('says why when the keys cannot be read, and starts at the next try', async () => {
     const read = keys.read;
     keys.read = async () => { throw new Error('the key store is locked'); };

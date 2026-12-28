@@ -522,6 +522,8 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       dropSnapshot(); // here too: the day's job may have moved the stored choice, with this account's page still saving
       return void platform.reload();
     }
+    // off and on again between two looks leaves it on, with a new link: only a start reads that one
+    if (why === 'visible' && (await keys.read(state.wallet))?.link.signature !== session.record.link.signature) return void platform.reload();
     await showWallets((await syncWallets()).list);
     await activity.beat();
     catchUpAll({ poll: poller.catchUp, base: base.catchUp, relays: nostr.catchUp, train: () => void trainer.run() }, why);
