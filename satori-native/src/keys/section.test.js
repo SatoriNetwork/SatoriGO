@@ -1,5 +1,6 @@
-// The section as it runs, where the keys cannot be read: that is never taken for "off". The wallet's vault and the phone
-// are stood in for; the database is a real file. (That the keys go nowhere is ../secrets.test.js.)
+// The section as it runs: it is handed no signer of the wallet's, and where the keys cannot be read that is never taken
+// for "off". The wallet's vault and the phone are stood in for; the database is a real file. (That the keys go nowhere is
+// ../secrets.test.js.)
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,17 @@ import { state } from '../parts/state.js';
 import { restKey } from './atrest.js';
 import { generateSecret, publicKey, evmAddress } from './keys.js';
 import { recordFromEntry } from './index.js';
+
+/** The `wallet` each part of the logic that signs with one is made with: what it asks for a signer. */
+const signers = vi.hoisted(() => new Map());
+vi.mock('../neuron/base.js', async (orig) => {
+  const real = await orig();
+  return { ...real, createBase: (o) => (signers.set('base', o.wallet), real.createBase(o)) };
+});
+vi.mock('../neuron/nostr.js', async (orig) => {
+  const real = await orig();
+  return { ...real, createNostr: (o) => (signers.set('nostr', o.wallet), real.createNostr(o)) };
+});
 
 const hex = () => Buffer.from(generateSecret()).toString('hex');
 const address = evmAddress(publicKey(generateSecret()));
@@ -42,6 +54,12 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
+});
+
+it('gives the logic no signer of the wallet’s: nothing here can move its money', async () => {
+  await app.start();
+  expect([...signers.keys()].sort()).toEqual(['base', 'nostr']);
+  for (const wallet of signers.values()) expect(wallet()).toBeNull();
 });
 
 it('takes a heartbeat whose read of the accounts fails for nothing: the section stays, on its account', async () => {
