@@ -23,7 +23,7 @@ async function redraws(show, write) {
 
 test('the fields are the site\'s, from the start', () => {
   expect(state).toMatchObject({ screen: 'loading', tab: 'home', modelSort: 'quality',
-    installDismissed: false, nextStepDismissed: null, game: { screen: 'play', picks: {} }, base: { alias: { address: '' } } });
+    nextStepDismissed: null, game: { screen: 'play', picks: {} }, base: { alias: { address: '' } } });
 });
 
 test('a property written', async () => {
@@ -51,9 +51,9 @@ test('a field of an object in the state (state.devFee.actionError)', async () =>
   expect(await redraws((s) => s.devFee.actionError, () => { state.devFee.actionError = 'x'; })).toEqual(['', 'x']);
 });
 
-test("Object.assign into one (state.devFee, state.scan)", async () => {
-  expect(await redraws((s) => [s.scan.open, s.scan.note], () => { Object.assign(state.scan, { open: true, note: 'point' }); }))
-    .toEqual([[false, ''], [true, 'point']]);
+test('Object.assign into one (state.devFee)', async () => {
+  expect(await redraws((s) => [s.devFee.shown, s.devFee.result], () => { Object.assign(state.devFee, { shown: true, result: 'sent' }); }))
+    .toEqual([[false, ''], [true, 'sent']]);
 });
 
 test('by two names (state[slot].error)', async () => {

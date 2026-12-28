@@ -1,7 +1,5 @@
 // Small display helpers. Times are unix seconds.
 import { skipText } from '../neuron/health.js';
-import { here } from './phone.js';
-import { state, keysFromPhone } from './state.js';
 import { shortHash } from '../util.js';
 import { displayValueOf, directionToDisplay, orientationFor, orientationOf } from '../chain/streamOrientation.js';
 
@@ -136,13 +134,6 @@ export function historyText(h) {
   return wait ? `${done} · ${wait}` : done;
 }
 
-/** n distinct sorted random indexes in [0, max). */
-export function pickIndexes(n, max, rand = Math.random) {
-  const s = new Set();
-  while (s.size < n) s.add(Math.floor(rand() * max));
-  return [...s].sort((a, b) => a - b);
-}
-
 /** A stream's cadence in a word or two. */
 export function fmtCadence(s) {
   if (!(s > 0)) return 'irregular';
@@ -155,13 +146,6 @@ export function saleText(sale) {
   if (!sale) return 'Free';
   const n = sale.buyers.filter((b) => !b.closing).length;
   return `${sale.price} SATORI each${n ? ` · ${n} buying` : ''}`;
-}
-
-/** Market › Find streams for sale: the line over the list, from what the relays were asked and gave. */
-export function forSaleText({ discovering, count, read }) {
-  if (discovering) return 'Asking the relays…';
-  if (count) return `${count} for sale on the relays`;
-  return read ? 'No one is selling a stream yet. The free ones are on the Streams tab, under Prediction Streams.' : 'Refresh to see what the relays offer.';
 }
 
 /** A channel's grace period (seconds) in days, or hours under a day. */
@@ -204,13 +188,6 @@ export function relayText(r) {
 /** Under the relays, once, when one is blocked (docs/design/nostr.md#relays-and-the-read-only-flag). */
 export const BLOCKED_NOTE = "A ws:// relay can't be reached from this page (only wss:// can), so it is left out: it doesn't count as down.";
 
-/** The relays in a few words: those that count (not blocked), connected of them. */
-export function relaysText(relays) {
-  const usable = relays.filter((r) => r.state !== 'blocked');
-  const up = usable.filter((r) => r.state === 'open').length;
-  return usable.length ? `${up} of ${usable.length} relay${usable.length === 1 ? '' : 's'} connected` : 'no relay';
-}
-
 /** A relay observation's value as sent (a dict as JSON): the hover title of obsText. */
 export const rawText = (o) => (!o ? '' : typeof o.raw === 'string' ? o.raw : JSON.stringify(o.raw));
 
@@ -235,9 +212,6 @@ export function rpcText(b) {
   const hosts = b.rpc.map((u) => { try { return new URL(u).host; } catch { return u; } });
   return `${hosts.join(', then ')}${b.rpcSetting ? '' : ' (the default)'}`;
 }
-
-/** …and in full, for its hover title. */
-export const rpcTitle = (b) => `${b.rpc.join(', ')}${b.localFork ? ' → 127.0.0.1:8545 (node scripts/fork.mjs start)' : ''}`;
 
 const STEPS = {
   'setPredictorFee(0)': 'Alias: fee to 0',
@@ -305,9 +279,6 @@ export function referralText(b) {
 /** What Stake also does when an invite is held, said before it does it. */
 export const referralNote = (ref) => `Invited by ${ref}. Staking, or your first prediction in the Game tab, registers them as your referral, once and for good: ${REFERRAL_PCT}% of the rewards the Satori contract pays your wallet goes to them instead of to the project, and you earn the same either way.`;
 
-/** Set up's line when the app was opened from an invite link (`ref`): who invited, and what that means for them. */
-export const invitedNote = (ref) => `You were invited by ${shortHash(ref)}. When the Satori contract pays you, they earn a ${REFERRAL_PCT}% bonus, and it costs you nothing.`;
-
 /** The alias's gas: its ETH and about how many daily batches it pays for. */
 export function gasText(id) {
   if (id?.eth == null) return '–';
@@ -328,7 +299,6 @@ export function batchText(b) {
   return `Round ${b.round} · ${fmtWhen(b.at)} · ${games}${out}`;
 }
 
-/** The last check of the batch and when the next one runs. */
 /** A balance's figure for a big number: '1,000.00', '0.002' (a decimal string; '–' while not read). */
 export const figure = (x) => (x == null ? '–' : fmtNum(Number(x)));
 
@@ -356,24 +326,12 @@ export function votesText(s) {
   return Number(s.weight) > 0 ? `Votes: ${figure(s.weight)} SATORI${share}` : 'No votes yet';
 }
 
+/** The last check of the batch and when the next one runs. */
 export function checkText(c, next) {
   const when = next ? `next ${fmtWhen(next)}` : '';
   if (!c) return when || 'Not yet';
   const what = c.sent ? `sent round ${c.round}` : c.skipped ? skipText(c) : c.error ? `failed: ${c.error}` : '';
   return [what, when].filter(Boolean).join(' · ');
-}
-
-/** A fee in ETH (a decimal string): two significant digits, never an exponent ('0.00000013 ETH'). */
-export function ethFeeText(x) {
-  if (x == null) return '–';
-  return `${Number(x).toLocaleString('en-US', { maximumSignificantDigits: 2, maximumFractionDigits: 20 })} ETH`;
-}
-
-/** When the wallet locks on its own (ms; null: it is locked), said by Lock: 'Locks in 4 min' (whole minutes, up). */
-export function lockInText(lockAt, now) {
-  if (lockAt == null) return '';
-  const s = (lockAt - now) / 1000;
-  return s < 60 ? 'Locks in under a minute' : `Locks in ${Math.ceil(s / 60)} min`;
 }
 
 /** What a revisit waits for (the last visit's Home, or "Opening…"): the database, then the neuron's start. */
@@ -387,36 +345,6 @@ export function claimLine(name, r) {
   return `${name}: failed: ${r.error}`;
 }
 
-const bytes = (n) => (n >= 1e9 ? `${short(n / 1e9, n >= 1e10 ? 0 : 1)} GB` : `${short(n / 1e6, n >= 1e7 ? 0 : 1)} MB`);
-
-/**
- * The Wallets card's question before a wallet leaves the list (docs/design/wallets.md#several-wallets), by the kind of
- * the wallet being removed (keys' removalKind; '' while its file is read): each its own way back.
- */
-const WAY_BACK = {
-  passphrase: ', and its 24 words are the way back: back them up first (switch to it, then Settings › Backup)',
-  wallet: ', and connecting it again brings back its alias and Nostr keys',
-  random: ', and connecting it again does not bring back its alias and Nostr keys. To keep them, with any ETH on the alias, save them first (switch to it, then Settings › Backup); Settings › Restore keys puts them back',
-};
-export const removeWalletText = (address, kind) => {
-  const ask = `Remove ${address ? shortHash(address) : 'this wallet'}? It leaves this list`;
-  if (kind === 'unset') return `${ask}: this app holds no keys for it.`;
-  const where = here('in this browser', 'on this phone');
-  return `${ask}${WAY_BACK[kind] ?? ''}. Its file stays set aside ${where}, never deleted.${kind === 'passphrase' ? " Enter that wallet's passphrase to remove it." : ''}`;
-};
-
-/** In the phone app, what to keep should the storage be cleared, by the wallet in use: what would not come back. */
-const keepInApp = () => (keysFromPhone() ? 'your alias and Nostr keys come back with your wallet'
-  : state.connected ? 'save your alias and Nostr keys' : 'back up your words');
-
-/** Home's storage line (docs/design/pwa.md): kept (persistent) or not, and how much is used. */
-export function storageText(s) {
-  if (!s) return 'Storage: …';
-  const kept = s.persisted ? 'Storage: kept' : here('Storage: the browser may clear it; install Satori or back up your words',
-    `Storage: the phone may clear it; ${keepInApp()}`);
-  return s.usage == null ? kept : `${kept} · ${bytes(s.usage)} of ${bytes(s.quota)} used`;
-}
-
 /**
  * The Base card's note on who plays (docs/design/base.md): the neuron automatically, or the wallet by hand in
  * Satori Daily, never both (the engine refuses a staked wallet's own predictions). [before, after] the
@@ -428,9 +356,6 @@ export function playNote(staked) {
   }
   return staked === 'none' ? ['Stake with this app to let it predict every round, or play ', ' by hand.'] : null;
 }
-
-/** "9:41 AM": a minute of the day, in this browser's own way of saying a time. */
-export const timeOfDay = (minute) => new Date(2000, 0, 1, Math.floor(minute / 60), minute % 60).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 /** Whether the Network Streams card's counts (`{ query, … }`) are of the search now in the box: until the next read lands they are the last one's. */
 export const countsFresh = (k, query) => !!k && String(k.query ?? '').trim() === String(query ?? '').trim();

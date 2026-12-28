@@ -23,12 +23,6 @@ export const numText = (n) => (Number.isFinite(n) && n !== 0 && (Math.abs(n) >= 
 const dec = (x, d = 3) => (x == null ? '–' : minus(String(Number(Number(x).toFixed(d)))));
 const pct2 = (x) => `${Number((x * 100).toFixed(2))}%`;
 
-/** A ratio to no change's error as a short signed number: '−3%', '+8%', '0%'. */
-export function pctText(ratio) {
-  const n = Math.round((ratio - 1) * 100);
-  return n < 0 ? `−${-n}%` : n > 0 ? `+${n}%` : '0%';
-}
-
 const isNaive = (q) => q.mark === 'tie' && q.ratio === 1 && q.error == null;
 
 /** A model's quality in words (qualityOf's). */

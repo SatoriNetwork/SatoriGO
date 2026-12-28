@@ -2,7 +2,7 @@
 // No Appearance (the section wears the wallet's theme), and no key's secret: the wallet's own backup brings the keys back.
 import { useEffect, useState } from 'react';
 import { Linking, View } from 'react-native';
-import { BLOCKED_NOTE, relayText, storageText } from '../parts/format.js';
+import { BLOCKED_NOTE, relayText } from '../parts/format.js';
 import { Actions, Badge, Button, Card, Field, Fold, Toggle } from '../parts/kit.js';
 import { IdRow } from '../parts/parts.js';
 import { runsText } from '../parts/settings.js';
@@ -28,7 +28,7 @@ function Device({ a }) {
   const s = useAppState();
   return (
     <Card title="This device">
-      {s.storage ? <P testID="storage" muted={!!s.storage.persisted} small>{storageText(s.storage)}</P> : null}
+      {s.storage ? <P testID="storage" muted small>Storage: kept</P> : null}
       <P small testID="runs-while-open" style={s.storage ? { marginTop: SIZE.small } : null}>{runsText()}</P>
       <DailyRow a={a} />
       {s.version ? <Note testID="version">{`Version ${s.version}`}</Note> : null}

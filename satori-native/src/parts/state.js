@@ -6,7 +6,7 @@
 // memo() and a list's rows are not drawn by their parent's change when given an object of the state (it stays the same
 // object): they call useAppState() too, or a FlatList is given extraData. Outside React: subscribe() in ./reactive.js.
 import { reactive, useChanges } from './reactive.js';
-import { readPref, readTime, SORT_KEY, INSTALL_KEY, NEXT_STEP_KEY } from './prefs.js';
+import { readPref, readTime, SORT_KEY, NEXT_STEP_KEY } from './prefs.js';
 
 export const state = reactive({
   screen: 'loading', // loading | elsewhere | fatal | damaged (the database file won't open) | setup | finish (an earlier version's wallet: Unlock once) | home
@@ -18,15 +18,6 @@ export const state = reactive({
   now: Date.now() / 1000, // ticks every 30 s: relative times and the health's thresholds
   fatal: '',
   busy: '', // what is running: '' | 'setup' | 'unlock'
-  error: '',
-  // setup
-  step: 'choose', // choose | words | confirm | restore | docker | passphrase
-  words: [],
-  confirmAt: [],
-  passNote: '', // the passphrase step's note (an import whose password can't be reused)
-  passFrom: 'choose', // the step the passphrase step was reached from: its Back
-  already: 0, // Setup refused a wallet already in the app: its id, for the button that opens it, else 0
-  alreadyConnected: false, // that one is a connected wallet: the button only switches to it
   // the keys
   alias: '', // the alias's Base address
   serviceAlias: '', // the alias the Satori Service knows this app by (docs/design/wallets.md#an-alias-for-each-job)
@@ -36,36 +27,8 @@ export const state = reactive({
   retiredKeys: 0, // the earlier aliases and Nostr keys the record keeps (keepRetired): Backup's "Earlier keys"
   keysFrom: '', // where the alias and the Nostr key came from: 'wallet' (derived) | 'random' (docs/design/wallets.md#derived-keys)
   wallet: '', // the wallet's Base address (shown while locked)
-  connected: null, // a connected wallet (docs/design/wallets.md#a-connected-wallet): { name, found }, else null
-  connectFound: null, // Setup's Connect: [{ rdns, name }] found in this browser; null while looking
-  connecting: '', // the wallet whose app is being asked to connect
-  walletConnectReady: false, // this build has a WalletConnect project id: Connect offers "Other wallet"
   wallets: { active: 1, wallets: [] }, // this app's wallets (src/wallets.js walletsView): the Wallets card, Setup's switch back
-  walletRemove: 0, // the wallet whose Remove asks to confirm (its id), or 0
-  walletRemoveNeeds: '', // that wallet's kind (keys' removalKind): '' (being read), 'passphrase' (asked), 'wallet', 'random', 'unset'
-  subWallets: null, // a wallet imported from words: its sub-wallets (src/keys/hd.js subWallets), else null
-  subSwitch: -1, // the sub-wallet row whose switch asks to confirm, or -1
-  subWalletsError: '', // the Sub-wallets card's Derive or Switch failed
-  unlocked: false,
-  lockAt: null, // when the wallet locks on its own (ms), or null (src/keys/autolock.js)
-  lockNow: 0, // the clock "Locks in 4 min" is counted from (ms; moves every 15 s while unlocked)
-  walletError: '',
-  resetOpen: false, // Settings › Keys: the form for a forgotten passphrase
-  resetError: '',
-  resetDone: '', // what the last one did
-  unlockFor: '', // the inline Unlock prompt that is open: '' | 'card' | 'claim' | 'wallet' | 'buy'
-  unlockError: '',
-  backupAsk: '', // the key whose backup asks for the passphrase (each time): '' | 'alias' | 'wallet' | 'nostr'
-  backupError: '',
-  revealing: false, // a backup's passphrase is being checked (~0.3 s)
-  backup: '', // '' | 'alias' | 'wallet' | 'nostr' | 'retired': which key's backup is shown
-  backupWords: '', // alias, wallet: the 24 words
-  backupKey: '', // alias, wallet: the private key (0x hex); nostr: the nsec
-  backupHex: '', // nostr: the secret (hex)
-  backupAt: null, // when the wallet's backup was confirmed (meta.backup_at), or null
-  backupSkipped: false, // Create's word check was skipped (meta.backup_skipped_at): Home asks for the backup until it is confirmed
   copied: '',
-  invitedBy: null, // the ?ref= this page was opened with (main.js): Set up's card says who invited
   shareSaid: false, // Share copied the invite link: the line saying what it earns (view.js)
   // health (docs/design/health.md): the activity log's revision, and Home's answer
   activityRev: 0,
@@ -127,9 +90,7 @@ export const state = reactive({
   rewardLine: '',
   rewardDone: '',
   rewardError: '',
-  restoreError: '', // Settings › Restore keys failed
   walletsError: '', // the Wallets card's Add, Switch or Remove failed
-  walletNameSaid: '', walletNameError: '', // the Name card's outcome (docs/design/wallets.md#names)
   // Nostr (docs/design/nostr.md): the flow's status, the last catalog
   nostr: { pubkey: '', npub: '', maxStreams: 0, centralWrite: false, userRelays: [], relays: [], subscriptions: [],
     watching: { streams: 0, sources: 0, found: 0, left: 0, at: null, error: null }, market: { selling: [], bought: [], error: null } },
@@ -165,7 +126,6 @@ export const state = reactive({
   catalogCounts: null, // the Network Streams card's: { announced, hidden, matching } as the relays announce them, before any check; whole: of every relay's catalog, else of its newest pages
   sale: [], // Market › Find streams for sale: the announcements with a listing, checked
   saleRead: false,
-  forSaleOpen: false, // Market › Buying › Find streams for sale: the streams for sale shown
   discovering: false,
   subscribing: '', // `${pubkey}:${stream}` in flight
   networkError: '',
@@ -185,24 +145,18 @@ export const state = reactive({
   baseTxs: [], // the last action's transactions: [{ label, hash }]
   sendReview: null, // Send's review step: base.quoteSend()'s { asset, to, amount, fee: { gas, about, max } }, or null
   sendQuoting: false, // the review is being read (the fee's estimate)
-  scan: { open: false, camera: false, note: '' }, // Send's Scan (src/ui/scan.js): the panel open, its camera wanted, what it says
   baseRpcError: '',
-  // the installed app (docs/design/pwa.md): status().app (addTo: how this browser adds Satori without a prompt, or
-  // null), status().storage; the Install card put away on this device (Not now, Got it)
+  // the installed app (docs/design/pwa.md): status().app, status().storage
   app: { installed: false, canInstall: false, update: false, addTo: null },
-  installDismissed: readPref(INSTALL_KEY, ['dismissed'], '') === 'dismissed',
   nextStepDismissed: readTime(NEXT_STEP_KEY), // Home's next-step card put away (Not now), s
   phone: false, // a phone (a coarse pointer, or a small screen): Home's hero says "Keep Satori open · " while it works
   storage: null, // { persisted, usage, quota }
   daily: null, // the phone app's daily run (src/neuron/daily.js status()), read where that app runs it: Settings' row
-  reminder: { supported: false, on: false, minute: null, note: '', busy: false, error: '', once: null }, // the daily reminder (src/pwa/push.js); once: the Game's Remind me (unix s)
   version: '', // browser-<package version>+<git short sha> (main.js; Settings › This device)
   // the database (docs/design/storage.md#recovery): the name a WAL DuckDB could not replay was set aside under
-  recovered: null,
   setAside: null, // the name a database file that would not open was set aside under ("Set aside and start again"), this page load
   setAsideError: '',
   keyGone: null, // this browser's own key gone, its keys sealed with it ("Import the wallet again"): { wallet, connected, unlock, from }, this page load
-  noticeDismissed: false,
 });
 
 /** The state, for a screen: it is drawn again on every change. A part held by memo() or a list's rows needs its own. */
@@ -210,17 +164,3 @@ export const useAppState = () => {
   useChanges();
   return state;
 };
-
-/** The wallet in use is the phone's, connected, its alias and Nostr key made from it (src/keys/connect.js derivedKeys):
- * what comes back with that wallet is said of it alone. Not so once Restore keys has put others in their place. */
-export const keysFromPhone = () => !!state.connected && state.keysFrom === 'wallet';
-
-/** The app's other wallets that were set up: Setup's way back to them, and what else goes with this page's data. */
-export const otherWallets = () => state.wallets.wallets.filter((w) => !w.active && w.address);
-
-/**
- * How a page load starts what a wallet's Setup, or one that did not open, leaves on screen: another wallet opened without a
- * reload (main.js openWalletHere) starts from these, as a reload would.
- */
-export const atLoad = Object.fromEntries(['step', 'error', 'already', 'alreadyConnected', 'walletError', 'fatal', 'keyGone',
-  'setAside', 'setAsideError', 'recovered', 'noticeDismissed'].map((k) => [k, state[k]]));

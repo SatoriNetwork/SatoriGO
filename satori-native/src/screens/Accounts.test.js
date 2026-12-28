@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 import { SERVICE_STAKE } from '../central/index.js';
-import { invitedNote, WHAT_IS } from '../parts/format.js';
+import { WHAT_IS } from '../parts/format.js';
 import { state } from '../parts/state.js';
 import { Accounts } from './Accounts.js';
 import FirstAccount from './FirstAccount.js';
@@ -10,7 +10,7 @@ import FirstAccount from './FirstAccount.js';
 const ONE = '0x1111111111111111111111111111111111111111';
 const TWO = '0x2222222222222222222222222222222222222222';
 const wallets = { active: 1, wallets: [{ id: 1, address: ONE, name: 'Main', active: true }, { id: 2, address: TWO, name: null, active: false }] };
-beforeEach(() => Object.assign(state, { wallets, copied: '', walletsError: '', invitedBy: null, daily: null }));
+beforeEach(() => Object.assign(state, { wallets, copied: '', walletsError: '', daily: null }));
 const set = (o) => act(async () => { Object.assign(state, o); });
 
 test('each account by name and short address, the one in use marked; a tap on another switches', async () => {
@@ -55,9 +55,6 @@ test('with none on: what Satori is, where to turn one on, and what earning takes
   expect(screen.getByText('Turn Satori on for an account in the wallet: Settings, then Satori.')).toBeTruthy();
   expect(screen.getByTestId('runs-while-open')).toHaveTextContent(/Satori/);
   expect(screen.getByTestId('create-free')).toHaveTextContent(`${SERVICE_STAKE} or more for the Satori Service`, { exact: false });
-  expect(screen.queryByTestId('setup-invited')).toBeNull();
-  await set({ invitedBy: ONE });
-  expect(screen.getByTestId('setup-invited')).toHaveTextContent(invitedNote(ONE), { exact: true });
 });
 
 test('a wallet’s address is above its name, as on the website', async () => {

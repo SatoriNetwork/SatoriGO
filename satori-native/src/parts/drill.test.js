@@ -1,6 +1,6 @@
 // The Models tab's views (src/ui/drill.js): what each row, the status and the drill-in show, from models() and
 // model(id) data. A fabricated model with two outputs proves the drill-in draws every output and its destinations.
-import { drillView, rowView, outcomesView, statusView, chartOf, pctText, qualityText, destinationView, numText, retrainView, ratioWords } from './drill.js';
+import { drillView, rowView, outcomesView, statusView, chartOf, qualityText, destinationView, numText, retrainView, ratioWords } from './drill.js';
 import { summaryOf, qualityOf, baseModels } from '../neuron/models.js';
 import { rememberOrientation } from '../chain/streamOrientation.js';
 
@@ -99,9 +99,6 @@ describe('the drill-in', () => {
   });
 
   test('quality in words and as a short number', () => {
-    expect(pctText(0.97)).toBe('−3%');
-    expect(pctText(1.084)).toBe('+8%');
-    expect(pctText(1)).toBe('0%');
     expect(qualityText(q(0.009))).toBe('10% less error than no change');
     expect(qualityText(q(0.012))).toBe('20% more error than no change');
     expect(qualityText(q(0.0101))).toBe('about the same as no change (1% more error)');

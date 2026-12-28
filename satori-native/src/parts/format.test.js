@@ -1,9 +1,9 @@
 import {
-  fmtNum, fmtWhen, pickIndexes, registrationText, networkLine, mismatchText, pollText, submitText, modelTitle,
-  fmtCadence, shortKey, catalogTitle, relayText, relaysText, BLOCKED_NOTE, obsText, catalogMatch, predText,
-  shortHash, amountText, delegationText, claimableText, gasText, batchText, checkText, claimLine, rpcText, rpcTitle, stepText, referralText, referralNote,
-  storageText, playNote, modelText, historyText, daysText, lockInText, ethFeeText, openingText,
-  saleText, forSaleText, countsFresh, boughtText, graceText, buyerText, valueText, unitText, shareText, votesText, INVITE_EARNS, invitedNote,
+  fmtNum, fmtWhen, registrationText, networkLine, mismatchText, pollText, submitText, modelTitle,
+  fmtCadence, shortKey, catalogTitle, relayText, BLOCKED_NOTE, obsText, catalogMatch, predText,
+  shortHash, amountText, delegationText, claimableText, gasText, batchText, checkText, claimLine, rpcText, stepText, referralText, referralNote,
+  playNote, modelText, historyText, daysText, openingText,
+  saleText, countsFresh, boughtText, graceText, buyerText, valueText, unitText, shareText, votesText, INVITE_EARNS,
 } from './format.js';
 import { rememberOrientation } from '../chain/streamOrientation.js';
 
@@ -68,14 +68,6 @@ test('networkLine: the Satori Service card in one line; its facts are under Deta
     .toBe('Sent 2 predictions Oct 15, 14:03, none accepted; kept for the next poll');
 });
 
-test('pickIndexes', () => {
-  const ix = pickIndexes(3, 24);
-  expect(ix).toHaveLength(3);
-  expect(new Set(ix).size).toBe(3);
-  expect(ix.every((i) => i >= 0 && i < 24)).toBe(true);
-  expect([...ix].sort((a, b) => a - b)).toEqual(ix);
-});
-
 test('modelTitle: the engine model in a few words (the Streams table hover)', () => {
   expect(modelTitle({ model: 'bar1', phi: -0.12345, weight: 0.8 })).toBe('Bayesian AR(1) on 12 h returns · φ −0.123 · weight 0.8');
   expect(modelTitle({ model: 'bar1', phi: 0, weight: 1 })).toBe('Bayesian AR(1) on 12 h returns · φ 0 · weight 1');
@@ -110,15 +102,6 @@ test('relayText: the state in a word, and read only', () => {
   expect(relayText({ state: 'connecting', write: true })).toBe('Connecting…');
   expect(relayText({ state: 'closed', write: true, error: 'closed (1006)' })).toBe('Disconnected (closed (1006)); retrying');
   expect(relayText({ state: 'blocked', write: false, error: 'ws:// cannot be opened from an https page' })).toBe('Not reachable here');
-});
-
-test('relaysText: the relays that count (a blocked one is left out), connected of them', () => {
-  const r = (state) => ({ state });
-  expect(relaysText([r('open'), r('blocked')])).toBe('1 of 1 relay connected');
-  expect(relaysText([r('open'), r('closed'), r('blocked')])).toBe('1 of 2 relays connected');
-  expect(relaysText([r('blocked')])).toBe('no relay');
-  expect(relaysText([])).toBe('no relay');
-  expect(BLOCKED_NOTE).toBe("A ws:// relay can't be reached from this page (only wss:// can), so it is left out: it doesn't count as down.");
 });
 
 test('obsText: a relay value as a number when it has one, as predText; else as sent (a dict as JSON)', () => {
@@ -197,10 +180,9 @@ test('modelTitle: bar1d, the AR(1) on changes', () => {
   expect(modelTitle({ model: 'bar1d', phi: 0.51234, weight: 0.75 })).toBe('Bayesian AR(1) on 12 h changes (a series with values ≤ 0) · φ 0.512 · weight 0.75');
 });
 
-test('rpcText, rpcTitle, stepText: plain words on the card, the detail in the hover', () => {
+test('rpcText, stepText: plain words on the card, the detail in the hover', () => {
   const fork = { rpc: ['/rpc'], rpcSetting: '', localFork: true };
   expect(rpcText(fork)).toBe('Local test chain (a fork of Base Sepolia)');
-  expect(rpcTitle(fork)).toBe('/rpc → 127.0.0.1:8545 (node scripts/fork.mjs start)');
   const build = { rpc: ['https://sepolia.base.org', 'https://base-sepolia-rpc.publicnode.com'], rpcSetting: '', localFork: false };
   expect(rpcText(build)).toBe('sepolia.base.org, then base-sepolia-rpc.publicnode.com (the default)');
   expect(rpcText({ rpc: ['https://mine.example/rpc'], rpcSetting: 'https://mine.example/rpc', localFork: false })).toBe('mine.example');
@@ -209,14 +191,6 @@ test('rpcText, rpcTitle, stepText: plain words on the card, the detail in the ho
   expect(stepText('delegatePredictionPower(alias)')).toBe('Wallet: stakes with this app');
   expect(stepText('delegatePredictionPower(0x0)')).toBe('Wallet: unstakes');
   expect(stepText('somethingNew()')).toBe('somethingNew()');
-});
-
-test('storageText: kept or not (docs/design/pwa.md), and the usage of the quota when the browser says', () => {
-  expect(storageText(null)).toBe('Storage: …');
-  expect(storageText({ persisted: true, usage: 41_234_567, quota: 299_000_000_000 })).toBe('Storage: kept · 41 MB of 299 GB used');
-  expect(storageText({ persisted: false, usage: 512_000, quota: 1_200_000_000 }))
-    .toBe('Storage: the phone may clear it; back up your words · 0.5 MB of 1.2 GB used');
-  expect(storageText({ persisted: true, usage: null, quota: null })).toBe('Storage: kept');
 });
 
 test('playNote: the neuron plays on-chain automatically, Satori Daily by hand, never both with one wallet (docs/design/base.md)', () => {
@@ -261,38 +235,10 @@ test('historyText: the Satori Service\'s history for our streams (its card on St
   expect(historyText({ needed: 5 })).toBe('5 streams wait for the next poll');
 });
 
-test('lockInText: the wallet locks on its own, said by Lock (docs/design/keys.md#the-wallet-locks-on-its-own)', () => {
-  const now = 1_800_000_000_000;
-  expect(lockInText(null, now)).toBe('');
-  expect(lockInText(now + 5 * 60_000, now)).toBe('Locks in 5 min');
-  expect(lockInText(now + 4 * 60_000 + 1, now)).toBe('Locks in 5 min'); // whole minutes, up
-  expect(lockInText(now + 4 * 60_000, now)).toBe('Locks in 4 min');
-  expect(lockInText(now + 61_000, now)).toBe('Locks in 2 min');
-  expect(lockInText(now + 60_000, now)).toBe('Locks in 1 min');
-  expect(lockInText(now + 59_000, now)).toBe('Locks in under a minute');
-  expect(lockInText(now - 1, now)).toBe('Locks in under a minute'); // due: the catch-up locks it
-});
-
-test('ethFeeText: a fee in ETH, two significant digits, never an exponent', () => {
-  expect(ethFeeText('0.000000196608196608')).toBe('0.0000002 ETH');
-  expect(ethFeeText('0.000000126')).toBe('0.00000013 ETH');
-  expect(ethFeeText('0.0021')).toBe('0.0021 ETH');
-  expect(ethFeeText('0')).toBe('0 ETH');
-  expect(ethFeeText(null)).toBe('–');
-});
-
 test('openingText: a revisit\'s wait, step by step', () => {
   expect(openingText(null)).toBe('Opening…');
   expect(openingText({ step: 'open' })).toBe('Opening… opening the database…');
   expect(openingText({ step: 'ready' })).toBe('Opening… starting the app…'); // the database is open; the neuron starts
-});
-
-test('forSaleText: the line over Market › Find streams for sale; with none, that no one sells yet and where the free ones are', () => {
-  expect(forSaleText({ discovering: true, count: 0, read: false })).toBe('Asking the relays…');
-  expect(forSaleText({ discovering: true, count: 3, read: true })).toBe('Asking the relays…');
-  expect(forSaleText({ discovering: false, count: 3, read: true })).toBe('3 for sale on the relays');
-  expect(forSaleText({ discovering: false, count: 0, read: false })).toBe('Refresh to see what the relays offer.');
-  expect(forSaleText({ discovering: false, count: 0, read: true })).toBe('No one is selling a stream yet. The free ones are on the Streams tab, under Prediction Streams.');
 });
 
 test('paid streams (docs/design/market.md): a sale and a buy in words', () => {
@@ -373,8 +319,4 @@ test('countsFresh: the card\'s counts are those of the search in the box, not th
 
 test('what an invite link earns: one sentence, said by Share and by the Referral card', () => {
   expect(INVITE_EARNS).toBe('Whoever opens it and stakes with their own app becomes your referral: you earn 5% of what the Satori contract pays them, and it costs them nothing.');
-});
-
-test('invitedNote: who invited, the address short, and what it costs', () => {
-  expect(invitedNote(`0x${'ab'.repeat(20)}`)).toBe('You were invited by 0xabab…abab. When the Satori contract pays you, they earn a 5% bonus, and it costs you nothing.');
 });

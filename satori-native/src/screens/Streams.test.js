@@ -15,7 +15,7 @@ const nostr = (o = {}) => ({ ...state.nostr, subscriptions: [], watching: { stre
 const votes = (o = {}) => ({ loading: false, loaded: 0, error: '', balance: null, burned: null, streams: [], ...o });
 beforeEach(() => Object.assign(state, {
   baseBusy: '', votes: votes(), voteOpen: 0, voteLine: '', voteDone: '', voteError: '', catalog: [], catalogQuery: '', catalogCounts: null,
-  discovering: false, subscribing: '', networkLine: '', networkError: '', forSaleOpen: false, nostr: nostr(), records: [], watchLine: '',
+  discovering: false, subscribing: '', networkLine: '', networkError: '', nostr: nostr(), records: [], watchLine: '',
   recordOpen: '', recordDetail: null, recordError: '', recordsAll: false,
 }));
 
