@@ -111,8 +111,8 @@ function SortMenu({ a }) {
 const Chip = ({ children }) => {
   const c = useColors();
   return (
-    <View style={{ borderColor: c.line, borderWidth: 1, borderRadius: 99, paddingHorizontal: 7, backgroundColor: c.bg }}>
-      <T muted style={{ fontSize: 11.5, lineHeight: 18 }}>{children}</T>
+    <View style={{ maxWidth: '100%', borderColor: c.line, borderWidth: 1, borderRadius: 99, paddingHorizontal: 7, backgroundColor: c.bg }}>
+      <T muted numberOfLines={1} style={{ fontSize: 11.5, lineHeight: 18 }}>{children}</T>
     </View>
   );
 };

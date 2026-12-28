@@ -145,6 +145,12 @@ describe('the list', () => {
     expect(screen.queryByTestId('models-empty')).toBeNull();
   });
 
+  test('a long input name keeps to one line in its chip, as on the website', async () => {
+    box.list = [model('gold', { others: ['rain '.repeat(40)] })];
+    await draw();
+    expect(screen.getByText(/^\+rain/).props.numberOfLines).toBe(1);
+  });
+
   test('a tap on a row opens its model', async () => {
     box.list = three();
     const a = await draw();
