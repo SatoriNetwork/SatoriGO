@@ -153,7 +153,6 @@ export const state = reactive({
   version: '', // android-<package version>+<commit> (Settings › This device)
   setAside: null, // the database file that would not open, left under this name by "Set aside and start again"
   setAsideError: '',
-  keyGone: null, // why this account's keys can't be read, for shell/Before.js; nothing sets it
 });
 
 /** The state, for a screen: it is drawn again on every change. A part held by memo() or a list's rows needs its own. */

@@ -299,15 +299,18 @@ describe("the section's two secrets go nowhere", () => {
 
   it('when the vault cannot be read, or an account is off', async () => {
     const vaultOf = { ...NativeModules.SatoriKeys };
+    const said = 'The app did not start: The Satori keys on this phone could not be read. Try again. If that keeps happening, '
+      + 'turn Satori off for every account in the wallet (Settings, then Satori), and only then on again: the same keys come back.';
     NativeModules.SatoriKeys.read = async () => { throw new Error('The Satori keys could not be read (KeyStoreException).'); };
     app = make();
     await app.start();
-    expect(state.fatal).toContain('could not be read');
+    expect(state.fatal).toBe(said);
     await job(true);
     await app.stop();
     NativeModules.SatoriKeys = { ...vaultOf, accounts: async () => { throw new Error('keystore'); } };
     app = make();
     await app.start();
+    expect(state.fatal).toBe(said);
     await job(true);
     await app.stop();
     NativeModules.SatoriKeys = { ...vaultOf, read: async () => null };

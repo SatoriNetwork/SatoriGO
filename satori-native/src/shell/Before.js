@@ -5,7 +5,6 @@ import { openingText } from '../parts/format.js';
 import { Button } from '../parts/kit.js';
 import { useAppState } from '../parts/state.js';
 import { T } from '../parts/text.js';
-import { TURN_ON_AT } from '../parts/turnOn.js';
 import { Failed } from './Failed.js';
 import { FIRST } from './pages.js';
 
@@ -14,8 +13,7 @@ export function Before({ a, onAgain }) {
   if (s.screen === 'fatal') {
     return (
       <Failed message={s.fatal} onAgain={onAgain}
-        note={s.keyGone ? `Turn Satori off and on again for this account (${TURN_ON_AT}): the same keys come back.`
-          : 'Nothing was deleted: your data stays in this app on this phone, and your keys come back with the wallet.'} />
+        note="Nothing was deleted: your data stays in this app on this phone, and your keys come back with the wallet." />
     );
   }
   if (s.screen === 'damaged') {
