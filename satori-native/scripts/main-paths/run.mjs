@@ -46,9 +46,11 @@ function keep(name, ns, { shot = true } = {}) {
 let blocked; // why the rest cannot be tried
 const systemUi = () => sh('pidof com.android.systemui').trim();
 let firstSystemUi;
+let waited = []; // the words of the "isn't responding" dialog, once for each tap of its Wait in the row now running
 /** One row: `body` returns what it read, or throws it. A picture of where it ended is kept either way. */
 async function row(name, title, body, { needed = false } = {}) {
   let line;
+  waited = [];
   if (blocked) {
     failures++;
     line = `FAIL ${title}: not reached: ${blocked}`;
@@ -71,8 +73,11 @@ async function row(name, title, body, { needed = false } = {}) {
   } catch (err) {
     line += ` (no picture: ${err.message})`;
   }
-  console.log(`${line} [at ${stamp()}]`);
-  writeFileSync(join(OUT, 'rows.txt'), `${line} [at ${stamp()}]\n`, { flag: 'a' });
+  line += ` [at ${stamp()}]`;
+  // a freeze the row got past: PASS or FAIL stays by what it read
+  if (waited.length) line += ` (Wait tapped ${waited.length} ${waited.length > 1 ? 'times' : 'time'}: ${[...new Set(waited)].join(' | ')})`;
+  console.log(line);
+  writeFileSync(join(OUT, 'rows.txt'), `${line}\n`, { flag: 'a' });
   // the phone's own screen code restarted: what a row reads after it says nothing of the app
   if (systemUi() !== firstSystemUi) blocked = "the phone's SystemUI restarted";
 }
@@ -130,9 +135,11 @@ async function until(what, find, seconds = 90) {
     ns = await look();
     const hit = find(ns);
     if (hit) return hit === true ? ns : hit;
-    if (holds(ns, "isn't responding")) {
-      const wait = byText(ns, 'Wait');
-      if (wait) tap(wait);
+    const frozen = holds(ns, "isn't responding");
+    const wait = frozen && byText(ns, 'Wait');
+    if (wait) {
+      tap(wait);
+      waited.push(frozen.text);
     }
     await sleep(1);
   } while (Date.now() < end);
