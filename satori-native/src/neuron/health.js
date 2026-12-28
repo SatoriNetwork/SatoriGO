@@ -387,7 +387,7 @@ export const toneOf = (status, work) => (status === 'warn' || status === 'bad' ?
  * central's poll; the batch and the wallet's actions; discover and subscribe. TRAFFIC: each one's traffic channel
  * (src/traffic.js keeps the code's names).
  */
-const CHANNEL_WORK = { network: ['central'], contract: ['base', 'stake', 'unstake', 'claim', 'send'], relays: ['discover', 'subscribe', 'watch'] };
+const CHANNEL_WORK = { network: ['central'], contract: ['base', 'stake', 'unstake', 'claim'], relays: ['discover', 'subscribe', 'watch'] };
 export const TRAFFIC = { network: 'central', contract: 'base', relays: 'network' };
 /** A traffic channel's chip (src/traffic.js's name → the channel's). */
 export const CHIP_OF = Object.fromEntries(Object.entries(TRAFFIC).map(([chip, t]) => [t, chip]));

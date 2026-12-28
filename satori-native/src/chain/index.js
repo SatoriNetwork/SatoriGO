@@ -191,7 +191,6 @@ export function createChain({ config, transport, pollingInterval = 1000, settle 
     ...Object.fromEntries(UPGRADEABLE.map((n) => [`uups.${n}`, c(n, uupsAbi)])) };
   const read = (call) => client.readContract(call);
   const many = (contracts) => client.multicall({ contracts, allowFailure: false });
-  /** A SATORI send within `from`'s balance, else said in a line before anything is asked (vote's words), not viem's revert. */
   /** The hub's no to `wallet` staking with `to` this round, its error's name, or null (C/next/SatoriHub.sol:767-781). */
   async function stakeRefusal(wallet, to, current) {
     const round = await read(token('getCurrentRound'));
