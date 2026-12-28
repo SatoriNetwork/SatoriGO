@@ -25,6 +25,15 @@ test('its screen is the one the script starts, open to adb, and mounts what the 
   for (const extra of ['"page"', '"dark"']) expect(screen).toContain(extra);
 });
 
+test('its screen wears the theme the section is drawn under in the app', () => {
+  // Capacitor puts AppTheme.NoActionBar on MainActivity. Under a theme that is not AppCompat's, React Native's Switch
+  // throws as it is mounted, and the whole section goes with it: an empty window, on Admin and on the relays.
+  expect(read('app/src/pictures/AndroidManifest.xml')).toContain('android:theme="@style/AppTheme.NoActionBar"');
+  const styles = read('app/src/main/res/values/styles.xml');
+  expect(styles).toContain('<style name="AppTheme.NoActionBar" parent="AppTheme">');
+  expect(styles).toContain('<style name="AppTheme" parent="Theme.AppCompat.NoActionBar">');
+});
+
 test('that build alone has the screen and its JavaScript: no release or test build a person installs', () => {
   expect(read('app/src/main/AndroidManifest.xml')).not.toContain('PictureActivity');
   expect(read('app/src/reactOn/AndroidManifest.xml')).not.toContain('PictureActivity');

@@ -22,6 +22,8 @@ if (said === 'shell wm size' || said === 'shell wm density') {
 } else if (said.includes('logcat -d')) {
   const [page, theme] = fs.readFileSync(at, 'utf8').split(' ');
   if (page === process.env.FAKE_DEAD) console.log('E AndroidRuntime: FATAL EXCEPTION: main');
+  // what SatoriReact logs when React Native ends on a crash: heard only where its tag is asked for
+  else if (page === process.env.FAKE_CRASHED) console.log(said.includes('Satori:E') ? 'E Satori  : the section crashed' : '');
   else {
     if (page === process.env.FAKE_BROKEN) console.log("E ReactNativeJS: '[satori]', [Error: no such thing]");
     console.log('I ReactNativeJS: satori-picture ready ' + page + ' ' + theme);
@@ -99,6 +101,13 @@ test('a page that does not come up, or breaks, is said and fails the run; the ot
   expect(broken.status).toBe(1);
   expect(broken.stdout).toContain('dark wallet: broken');
   expect(broken.stdout).toContain('no such thing');
+});
+
+test('a crash React Native ends on is said at once, with what the phone logged of it', () => {
+  const crashed = run(['wallet'], { FAKE_CRASHED: 'wallet' });
+  expect(crashed.status).toBe(1);
+  expect(crashed.stdout).toContain('dark wallet: not drawn\n');
+  expect(crashed.stdout).toContain('the section crashed');
 });
 
 test('a phone that refuses a command ends the run, its screen put back', () => {

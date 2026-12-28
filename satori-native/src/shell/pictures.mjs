@@ -32,8 +32,8 @@ function open(page, theme) {
   const ready = `satori-picture ready ${page} ${theme}`;
   const until = Date.now() + WAIT_S * 1000;
   for (;;) {
-    const log = String(adb('logcat', '-d', '-s', 'ReactNativeJS:*', 'AndroidRuntime:E'));
-    const broke = log.split('\n').find((line) => /\[satori\]|FATAL EXCEPTION|satori-picture error/.test(line));
+    const log = String(adb('logcat', '-d', '-s', 'ReactNativeJS:*', 'AndroidRuntime:E', 'Satori:E'));
+    const broke = log.split('\n').find((line) => /\[satori\]|\bE Satori *:|FATAL EXCEPTION|satori-picture error/.test(line));
     if (broke) return `${log.includes(ready) ? 'broken' : 'not drawn'}\n${log.slice(log.indexOf(broke)).slice(0, 1500)}`;
     if (log.includes(ready)) return null;
     if (Date.now() >= until) return `not drawn in ${WAIT_S} s\n${log.slice(-1500)}`;
