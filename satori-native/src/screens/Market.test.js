@@ -1,9 +1,11 @@
 // The Market page (the site's ui/market.js marketTab), in each state the site has, each control calling the action it
 // calls there. Buying a stream is not here (it opens a payment channel from the wallet): a channel already bought keeps
 // its row.
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { state } from '../parts/state.js';
+import { LIGHT } from '../parts/style.js';
 import Market from './Market.js';
+import { look } from './testLayout.js';
 
 const PUB = `02${'ab'.repeat(32)}`;
 const SHORT = `${PUB.slice(0, 8)}…${PUB.slice(-4)}`;
@@ -168,4 +170,16 @@ test('the keyboard’s Go sends each of the page’s forms; not while its button
   expect(a.setPayout).toHaveBeenCalledWith('c1', { payout: PAYOUT });
   await fireEvent(screen.getAllByLabelText('Grace period, in days')[0], 'submitEditing');
   expect(a.setGrace).toHaveBeenCalledWith('c1', { days: '1' });
+});
+
+test('laid out as on the website: a total’s number larger than its muted label; Make free and Stop on the left; a bought stream on one line', async () => {
+  state.nostr = nostr({ subscriptions: [sub()], market: market({ selling: [sale()], bought: [bought()] }) });
+  await draw();
+  const label = screen.getByText('1 selling');
+  const number = within(label).getByText('1');
+  expect(look(label).color).toBe(LIGHT.muted);
+  expect(look(number).color).toBe(LIGHT.text);
+  expect(look(number).fontSize).toBeGreaterThan(look(label).fontSize);
+  for (const name of ['Make free', 'Stop']) expect(look(screen.getByRole('button', { name })).alignSelf).toBe('flex-start');
+  expect(screen.getByText(`ETH price ${SHORT} · 0.002 SATORI each`)).toBeTruthy();
 });

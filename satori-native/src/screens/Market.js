@@ -71,7 +71,7 @@ function SellingRow({ a, sub }) {
     <Row testID="selling-row">
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <T style={{ fontWeight: '500', flexShrink: 1 }}>{`Predictions for ${sub.name || sub.stream}`}</T>
-        <Badge testID="sell-state" kind={sale ? 'on' : ''}>{saleText(sale)}</Badge>
+        <Badge testID="sell-state" kind={sale ? 'on' : ''} style={{ alignSelf: 'center' }}>{saleText(sale)}</Badge>
       </View>
       {sale && !buyers.length ? <T muted small>No buyers yet</T> : null}
       {buyers.map((x) => (
@@ -81,7 +81,7 @@ function SellingRow({ a, sub }) {
         </View>
       ))}
       {sale ? (
-        <Button small disabled={busy} style={{ alignSelf: 'flex-end' }} label={running ? '…' : 'Make free'} onPress={() => a.unsell(stream)} />
+        <Button small disabled={busy} style={{ alignSelf: 'flex-start', marginTop: 8 }} label={running ? '…' : 'Make free'} onPress={() => a.unsell(stream)} />
       ) : (
         <Line>
           <Input accessibilityLabel={`Price per value of ${stream}, in SATORI (empty: ${DEFAULT_PRICE})`} placeholder={DEFAULT_PRICE} keyboardType="decimal-pad" value={price} onChangeText={setPrice} onSubmitEditing={() => { if (!busy) sell(); }} />
@@ -117,20 +117,26 @@ function BoughtRow({ a, b }) {
   const s = useAppState();
   return (
     <Row testID="bought-row">
-      <T style={{ fontWeight: '500' }}>{b.name || b.stream}</T>
-      <T muted small>{`${shortKey(b.pubkey)} · ${b.price} SATORI each`}</T>
+      <T>
+        <T style={{ fontWeight: '500' }}>{b.name || b.stream}</T>{' '}
+        <T muted small>{`${shortKey(b.pubkey)} · ${b.price} SATORI each`}</T>
+      </T>
       <T testID="bought-left" small>{boughtText(b)}</T>
       {b.status === 'stopped' && Number(b.refundable) > 0 ? <TakeBack key={b.refundable} a={a} b={b} /> : null}
       <ChannelDetails key={b.grace} a={a} channel={b.channel} grace={b.grace} />
       {b.status === 'open' ? (
-        <Button small disabled={!!s.marketBusy} style={{ alignSelf: 'flex-end' }}
+        <Button small disabled={!!s.marketBusy} style={{ alignSelf: 'flex-start', marginTop: 8 }}
           label={s.marketBusy === `stop:${b.pubkey}:${b.stream}` ? '…' : 'Stop'} onPress={() => a.stop(b.pubkey, b.stream)} />
       ) : null}
     </Row>
   );
 }
 
-const Total = ({ n, what }) => <T small><T small bold num>{String(n)}</T>{` ${what}`}</T>;
+/** A total: its number larger than the words for it, which are muted. */
+function Total({ n, what }) {
+  const c = useColors();
+  return <T muted style={{ fontSize: 14.4 }}><T num color={c.text} style={{ fontSize: 17.6, fontWeight: '700' }}>{String(n)}</T>{` ${what}`}</T>;
+}
 
 export default function Market({ a }) {
   const s = useAppState();
@@ -142,7 +148,7 @@ export default function Market({ a }) {
     <View testID="market-tab">
       <Card title="Market">
         <T muted small>The Satori marketplace allows agents to make instantaneous microtransactions in order to buy and sell data streams.</T>
-        <View testID="market-totals" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 2, marginTop: 10 }}>
+        <View testID="market-totals" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 6, marginTop: 10 }}>
           <Total n={fmt(sum(buyers.map((b) => b.paid)))} what="SATORI earned" />
           <Total n={fmt(sum(buyers.map((b) => b.settled)))} what="collected" />
           <Total n={m.selling.length} what="selling" />
