@@ -1,14 +1,9 @@
-// The picture screen: one page of the section at a time, on a stand-in for the app, for shots.sh to photograph.
+// The picture screen: one page of the section at a time, on a stand-in for the app, for pictures.mjs to photograph.
 jest.mock('../platform/store.js', () => {
   globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
   return {};
-}, { virtual: true });
-jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place on the picture screen'); } }), { virtual: true });
-jest.mock('../util.js', () => require('../parts/testStandIns.js').util, { virtual: true });
-jest.mock('../neuron/health.js', () => require('../parts/testStandIns.js').health, { virtual: true });
-jest.mock('../nostr/satori.js', () => require('../parts/testStandIns.js').satori, { virtual: true });
-jest.mock('../chain/streamOrientation.js', () => require('../parts/testStandIns.js').orientation, { virtual: true });
-
+});
+jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place on the picture screen'); } }));
 import { act, render, screen } from '@testing-library/react-native';
 import { NativeModules, Text } from 'react-native';
 import { PAGES } from './pages.js';

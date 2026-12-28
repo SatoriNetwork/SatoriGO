@@ -4,10 +4,9 @@ import { AppRegistry } from 'react-native';
 jest.mock('../platform/store.js', () => {
   globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
   return {};
-}, { virtual: true });
+});
 jest.mock('react-native-url-polyfill/auto', () => ({})); // published as import syntax, which jest does not transform here
-jest.mock('../app.js', () => ({ app: () => null }), { virtual: true });
-jest.mock('./picture.js', () => ({ Picture: () => null }), { virtual: true });
+jest.mock('./picture.js', () => ({ Picture: () => null }));
 
 test('the picture build registers the picture screen', () => {
   const registered = jest.spyOn(AppRegistry, 'registerComponent').mockImplementation(() => '');

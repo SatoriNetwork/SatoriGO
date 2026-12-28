@@ -7,8 +7,7 @@ import com.satori.wallet.satoripage.SatoriPageRules.Load
 
 /**
  * The native Satori section's rules, apart from React Native's classes so they are tested as they are:
- * when it is seen, what that asks of the window, whose Back is, and what counts for the idle lock. It
- * stands over the whole of the app's page, the bottom bar with it: its own bar is the one shown.
+ * when it is seen, what that asks of the window, whose Back is, and what counts for the idle lock.
  */
 object SatoriSectionRules {
     /**

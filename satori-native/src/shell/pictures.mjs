@@ -12,7 +12,7 @@ import { PAGES } from './pages.js';
 
 const PICTURE_APP = 'com.satori.wallet.pictures';
 const SCREEN = `${PICTURE_APP}/com.satori.wallet.satorinative.PictureActivity`;
-const SIZE = process.env.PICTURE_SIZE ?? '720x4800'; // the emulator's width, tall enough for a whole page
+const SIZE = '720x4800'; // the emulator's width, tall enough for a whole page
 const DENSITY = '280'; // at which that width is a phone's, 411 dp
 const WAIT_S = Number(process.env.PICTURE_WAIT_S ?? 60);
 const [adbName, ...adbArgs] = (process.env.ADB ?? 'adb').split(' ');
@@ -33,11 +33,9 @@ function open(page, theme) {
   const until = Date.now() + WAIT_S * 1000;
   for (;;) {
     const log = String(adb('logcat', '-d', '-s', 'ReactNativeJS:*', 'AndroidRuntime:E'));
-    const broke = log.split('\n').filter((line) => /\[satori\]|FATAL EXCEPTION|satori-picture error/.test(line));
-    if (log.includes(ready) || broke.length) {
-      const why = broke.length ? log.slice(log.indexOf(broke[0])).slice(0, 1500) : '';
-      return broke.length ? `${log.includes(ready) ? 'broken' : 'not drawn'}\n${why}` : null;
-    }
+    const broke = log.split('\n').find((line) => /\[satori\]|FATAL EXCEPTION|satori-picture error/.test(line));
+    if (broke) return `${log.includes(ready) ? 'broken' : 'not drawn'}\n${log.slice(log.indexOf(broke)).slice(0, 1500)}`;
+    if (log.includes(ready)) return null;
     if (Date.now() >= until) return `not drawn in ${WAIT_S} s\n${log.slice(-1500)}`;
     sleep(500);
   }

@@ -45,14 +45,13 @@ export function createFrame({ onSecret = () => {} } = {}) {
 }
 
 export const FrameContext = createContext(createFrame());
-/** null outside a frame. */
-export const DarkContext = createContext(null);
+export const DarkContext = createContext(false);
 /** Whether the page is the one on the screen: a page left is kept, hidden, with what was typed in it. */
 export const ShownContext = createContext(true);
 /** Scrolls the page to one of its views. */
 export const ScrollContext = createContext(() => {});
 
-export const useDark = () => useContext(DarkContext) ?? false;
+export const useDark = () => useContext(DarkContext);
 
 /** A heading's face, the logo's, spread into its style. Android finds it by both: at a weight under 700 it takes the
  *  phone's own face. The file is in the app's assets/fonts, the site's 900 as TrueType, its licence beside it. */

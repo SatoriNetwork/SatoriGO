@@ -1,20 +1,15 @@
-// The frame whole, with a stand-in for the app. What of the logic is not here yet is stood in for by name.
+// The frame whole, with a stand-in for the app.
 jest.mock('../platform/store.js', () => {
-  const kept = new Map([['satori-theme', 'system']]);
+  const kept = new Map();
   globalThis.localStorage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v), removeItem: (k) => kept.delete(k) };
   globalThis.storeLoaded = !globalThis.stateLoaded;
   return {};
-}, { virtual: true });
+});
 jest.mock('../parts/state.js', () => {
   globalThis.stateLoaded = true;
   return jest.requireActual('../parts/state.js');
 });
-jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place in a test'); } }), { virtual: true });
-jest.mock('../util.js', () => require('../parts/testStandIns.js').util, { virtual: true });
-jest.mock('../neuron/health.js', () => require('../parts/testStandIns.js').health, { virtual: true });
-jest.mock('../nostr/satori.js', () => require('../parts/testStandIns.js').satori, { virtual: true });
-jest.mock('../chain/streamOrientation.js', () => require('../parts/testStandIns.js').orientation, { virtual: true });
-
+jest.mock('../app.js', () => ({ app: () => { throw new Error('the real app has no place in a test'); } }));
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { BackHandler, NativeModules, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Root from './Root.js';
