@@ -1,6 +1,7 @@
 // The Streams page (the site's ui/streams.js streamsTab): its four folds, in each state the site has, each control calling
 // the action it calls there.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { LayoutAnimation } from 'react-native';
 import { parseEther } from 'viem';
 import { DEFAULTS } from '../chain/config.js';
 import { state } from '../parts/state.js';
@@ -111,6 +112,38 @@ describe('Contract Streams', () => {
     expect(byId('vote-status')).toHaveTextContent('Not enough');
     await set({ voteError: '' });
     expect(screen.queryByTestId('vote-status')).toBeNull();
+  });
+
+  test('a tap on Vote goes into the amount; burned, the amount is cleared; refused, it is kept', async () => {
+    state.votes = read();
+    state.voteOpen = 1;
+    const a = await draw();
+    await fold('Contract Streams');
+    const amount = () => screen.getByLabelText('SATORI to burn');
+    expect(amount().props.autoFocus).toBe(true);
+    a.vote.mockImplementation(async () => { state.voteError = 'Not enough'; });
+    await fireEvent.changeText(amount(), '2');
+    await press('Burn and vote');
+    expect(amount().props.value).toBe('2');
+    a.vote.mockImplementation(async () => { Object.assign(state, { voteError: '', voteDone: 'Voted: 2 SATORI burned for ETH price.' }); });
+    await press('Burn and vote');
+    expect(amount().props.value).toBe(''); // a second tap burns nothing
+    expect(screen.getByRole('button', { name: 'Burn and vote' }).props.accessibilityState.disabled).toBe(true);
+  });
+
+  test('the composer and its line ease open and shut', async () => {
+    const eased = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => {});
+    state.votes = read();
+    await draw();
+    await fold('Contract Streams');
+    expect(eased).not.toHaveBeenCalled();
+    await set({ voteOpen: 1 });
+    expect(eased).toHaveBeenCalledTimes(1);
+    await set({ voteLine: 'Burning…' });
+    expect(eased).toHaveBeenCalledTimes(2);
+    await set({ voteOpen: 0 });
+    expect(eased).toHaveBeenCalledTimes(3);
+    eased.mockRestore();
   });
 });
 

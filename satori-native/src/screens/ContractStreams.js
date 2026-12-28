@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { figure, unitText, valueText, votesText } from '../parts/format.js';
 import { Actions, Button, Field, Fold } from '../parts/kit.js';
-import { useAppState } from '../parts/state.js';
+import { useEase } from '../parts/motion.js';
+import { state, useAppState } from '../parts/state.js';
 import { useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
 
@@ -27,13 +28,18 @@ function Composer({ a, s, id }) {
   const [amount, setAmount] = useState('');
   const busy = s.baseBusy === 'vote';
   const line = s.voteLine || s.voteDone || s.voteError;
+  useEase(!!line);
+  const burn = async () => {
+    await a.vote(id, { amount });
+    if (state.voteDone) setAmount(''); // burned: the field is empty, so a second tap burns nothing
+  };
   return (
     <View testID="vote-panel" style={{ paddingBottom: 8 }}>
-      <Field label="SATORI to burn" keyboardType="decimal-pad" value={amount} onChangeText={(text) => { setAmount(text); a.voteTyped(); }} />
+      <Field label="SATORI to burn" autoFocus keyboardType="decimal-pad" value={amount} onChangeText={(text) => { setAmount(text); a.voteTyped(); }} />
       <T testID="vote-balance" muted small>{`Balance: ${figure(s.votes.balance)} SATORI`}</T>
       <T testID="vote-burn" small bold style={{ marginTop: 6 }}>Voting burns this SATORI for good: it is destroyed and can&apos;t be taken back.</T>
       <Actions style={{ marginTop: 10 }}>
-        <Button kind="primary" testID="vote-send" disabled={busy} needs={[amount]} label={busy ? 'Voting…' : 'Burn and vote'} onPress={() => a.vote(id, { amount })} />
+        <Button kind="primary" testID="vote-send" disabled={busy} needs={[amount]} label={busy ? 'Voting…' : 'Burn and vote'} onPress={burn} />
         <Button testID="vote-cancel" disabled={busy} label="Cancel" onPress={() => a.openVote(0)} />
       </Actions>
       {line ? (
@@ -50,6 +56,7 @@ function VoteRow({ a, s, stream }) {
   const c = useColors();
   const open = s.voteOpen === stream.streamId;
   const votable = stream.approved && !stream.isDefault;
+  useEase(open); // the composer, in place under its row
   return (
     <View testID="vote-stream" style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

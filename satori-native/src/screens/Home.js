@@ -1,15 +1,15 @@
 // Home (the site's ui/home.js at phone width): the health, the one action card, the last 14 days, the three
 // connections, the wallet and the claimable rewards, How Satori Works and the activity. The desktop's streams tile,
 // headers and legend are not the phone's.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, Easing, LayoutAnimation, Pressable, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Pressable, View } from 'react-native';
 import { fmtAgo, CHIP_OF } from '../neuron/health.js';
 import { subscribe } from '../traffic.js';
 import { Chevron, Icon } from '../parts/draw.js';
 import { fmtNum, figure, amountText, daysText, claimParts, claimableText, openingText } from '../parts/format.js';
 import { createGlow } from '../parts/glow.js';
 import { Button, Fold, Tile } from '../parts/kit.js';
-import { useReducedMotion } from '../parts/motion.js';
+import { useEase, useReducedMotion } from '../parts/motion.js';
 import { Mark, PreloadNow } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
 import { toneOf, useColors } from '../parts/style.js';
@@ -47,15 +47,6 @@ const liveLevel = (s) => healthNow(s).reasons.find((r) => r.id === healthNow(s).
 /** The card is the last visit's, its buttons waiting, until Base has answers for its own, unless that one is a warning. */
 const held = (s) => s.lastCard !== undefined
   && (cachedNow(s) || !(s.base.round != null || !!s.base.error || ['bad', 'warn'].includes(liveLevel(s))));
-
-/** A change of height eases rather than snapping the page under it. */
-function useEase(key, reduced) {
-  const first = useRef(true);
-  useLayoutEffect(() => {
-    if (first.current) first.current = false;
-    else if (!reduced) LayoutAnimation.configureNext(LayoutAnimation.create(250, 'easeInEaseOut', 'opacity'));
-  }, [key, reduced]);
-}
 
 /** A short arc of light turning around the ring while the neuron works. */
 function Turning({ color }) {
@@ -97,7 +88,7 @@ function Hero({ a, s }) {
     return () => run.stop();
   }, [from, v.tone, rest]);
   const fade = (x, y) => (from ? rest.interpolate({ inputRange: [0, 1], outputRange: [x, y] }) : y);
-  useEase(`${v.title}|${v.line}|${stale}|${notices.length}`, reduced);
+  useEase(`${v.title}|${v.line}|${stale}|${notices.length}`);
   const ink = fade(before.ink, look.ink);
   return (
     <Animated.View testID="health" accessibilityState={{ busy: !!v.working }} style={{
@@ -217,8 +208,7 @@ function Cell({ a, s, d }) {
 function Days({ a, s }) {
   const days = healthNow(s).days.slice(-14);
   const day = s.dayOpen && s.day ? s.day : null;
-  const reduced = useReducedMotion();
-  useEase(day ? day.date : '', reduced);
+  useEase(day ? day.date : '');
   return (
     <Tile title="Last 14 days" aside={daysText(days)}>
       <View testID="days" style={{ flexDirection: 'row', gap: 8 }}>
@@ -297,7 +287,7 @@ function Chip({ a, s, id, name, live, reduced }) {
 
 function Chips({ a, s }) {
   const reduced = useReducedMotion();
-  useEase(s.chipOpen, reduced);
+  useEase(s.chipOpen);
   const live = useGlow(reduced);
   const chip = (id, name) => <Chip a={a} s={s} id={id} name={name} live={live[id]} reduced={reduced} />;
   return (
