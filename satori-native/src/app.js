@@ -14,20 +14,17 @@
 //   db:       { open(path, { onStep }) → the database (db/index.js), made where there is none }
 //   keys:     { accounts() → [{ address, name }] Satori is on for, newest first; read(address) → its entry or null;
 //               record(entry) → the keys record of it (session.js); restKey() → what seals and opens it }
-//   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, version? }
+//   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, version }
 //   store:    { appGet, appPut, readWallets, writeWallets } (wallets.js's)
 import './platform/globals'; // first: the day's job loads this file with no frame to install them
-import { version } from '../package.json';
 import { formatEther, getAddress, isAddress, zeroAddress } from 'viem';
 import { state } from './parts/state.js';
 import { subscribe } from './parts/reactive.js';
 import { box as modelBox } from './parts/models.js';
 import { played } from './parts/gameflow.js';
 import { createHold } from './parts/hold.js';
-import { runsDaily } from './parts/phone.js';
 import { shortHash, fmtNum } from './parts/format.js';
 import { readPref, writePref, GAME_KEY, snapshotOf, readSnapshot, writeSnapshot, dropSnapshot } from './parts/prefs.js';
-import { PAGES } from './shell/pages.js';
 import { env } from './platform/env.js';
 import { DEFAULTS as CHAIN } from './chain/config.js';
 import { same } from './chain/index.js';
@@ -65,17 +62,10 @@ export const NO_SIGNER = 'Unlock the wallet first';
 /** The section holds no wallet signer. */
 const wallet = () => null;
 
-const TABS = PAGES.map((p) => p.id);
 const WALLET_TASKS = ['stake', 'unstake', 'claim', 'send'];
 /** The website: what an invite link opens. */
 const ORIGIN = 'https://app.satorinet.io';
 const NOT_SAFE = "The Safe tab is only for an owner of the Safe that holds the token's keys (docs/design/safe.md).";
-const NOT_ADMIN = "The Admin tab is only for the Satori contract's admin (docs/design/admin.md).";
-const NOT_DEV_FEE = "The Dev Fee tab is only for a wallet in the dev fee's splitters (docs/design/devfee.md).";
-const notHeld = (id) => {
-  const r = roleOf(id);
-  return `The ${r.label} tab is only for the wallet that holds the ${r.name.toLowerCase()} key (docs/design/roles.md).`;
-};
 const nowS = () => Date.now() / 1000;
 const fixAddress = (a) => (isAddress(String(a ?? '').trim()) ? getAddress(String(a).trim()) : '');
 
@@ -97,7 +87,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   const DEFAULTS = defaults ?? defaultsFrom(env, BUILD_DEFAULTS);
   const DEFAULT_CENTRAL = DEFAULTS.central;
   /** android-<package version>+<build>: register's neuron-version and Settings. */
-  const VERSION = platform.version ?? `android-${version}`;
+  const VERSION = platform.version;
 
   let db = null;
   let wallets = null; // the accounts' databases as stored (wallets.js), one an account Satori was ever on for
@@ -217,15 +207,15 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   });
   /** The daily run as it is now, for Settings' row. */
   function readDaily() {
-    if (runsDaily()) daily.status().then((s) => { state.daily = s; }).catch((err) => console.warn('[satori] daily run: reading it', err));
+    daily.status().then((s) => { state.daily = s; }).catch((err) => console.warn('[satori] daily run: reading it', err));
   }
   /** The daily run, if it is due. */
   function runDue() {
-    if (runsDaily()) daily.run().catch((err) => console.error('[satori] daily run', err));
+    daily.run().catch((err) => console.error('[satori] daily run', err));
   }
   /** A prediction was sent: the first one saves the time of day the run keeps. */
   function predicted() {
-    if (runsDaily()) daily.predicted().catch((err) => console.warn('[satori] daily run: saving its time', err));
+    daily.predicted().catch((err) => console.warn('[satori] daily run: saving its time', err));
   }
   let job = null; // the day's job under way
   /**
@@ -245,7 +235,6 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       await open();
       await begun;
       const r = await daily.run();
-      await Promise.all(sends); // the account in use's, whether this call made the run or the start did
       await settle().catch((err) => console.warn('[satori] daily run: what the account follows', err));
       return r;
     } finally {
@@ -426,7 +415,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   const sends = new Set();
   /** Our own streams to the relays, never failing what made them; once a relay is open (sendOwn). */
   function publishMine(list) {
-    const sent = Promise.resolve(list).then((l) => (runsDaily() ? sendOwn(nostr, l) : nostr?.publishOwn(l)))
+    const sent = Promise.resolve(list).then((l) => sendOwn(nostr, l))
       .catch((err) => console.warn('[satori] publishing to the relays', err))
       .finally(() => sends.delete(sent));
     sends.add(sent);
@@ -785,12 +774,6 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   };
 
   // ── where the person is ──
-  /** 'models/<id>' → { tab, model } (tab null: none such; model '': the list). */
-  function routeOf(where) {
-    const [t, ...rest] = String(where ?? '').replace(/^#/, '').split('/');
-    const model = t === 'models' && rest.length ? decodeURIComponent(rest.join('/')) : '';
-    return { tab: TABS.includes(t) ? t : null, model };
-  }
   /** Open a model's drill-in ('' closes it), computed now. */
   function showModel(id) {
     if (id === state.modelOpen) return;
@@ -801,18 +784,12 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
   }
   /** Show a page; 'models/<id>' opens a model's drill-in. The frame draws it, and scrolls to `state.section`. */
   function go(where, section = '') {
-    const { tab, model } = routeOf(where);
-    if (!tab) throw new Error(`No such tab: ${where}. One of ${TABS.join(', ')}, or models/<id>.`);
-    if (tab === 'devfee' && state.devFee.tree && !state.devFee.shown) throw new Error(NOT_DEV_FEE);
-    if (tab === 'admin' && state.admin.address && !state.admin.shown) throw new Error(NOT_ADMIN);
-    if (ROLE_IDS.includes(tab) && state.roles.of && !state.roles.of[tab].held) throw new Error(notHeld(tab));
-    if (tab === 'safe' && state.safe.safes && !state.safe.safes.length) throw new Error(NOT_SAFE);
+    const [tab, ...id] = where.split('/');
     if (state.tab !== tab && tab === 'models') state.modelTo = [...DESTS]; // a visit to the page: every filter on
     state.tab = tab;
     state.section = section;
     state.menuOpen = false;
-    if (tab === 'models') showModel(model);
-    return model ? `models/${model}` : tab;
+    if (tab === 'models') showModel(id.join('/'));
   }
 
   /** What needs the wallet goes on, and the logic refuses it where it asks for the signer. */

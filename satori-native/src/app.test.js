@@ -284,16 +284,13 @@ describe('what a person does', () => {
     expect(state.baseError).toBe(NO_SIGNER);
   });
 
-  it('goes where it is told, and refuses a page this wallet does not have', () => {
+  it('goes where it is told', () => {
     app.actions.go('models');
     expect(state.tab).toBe('models');
     app.actions.openModel('central:abc');
     expect(state.modelOpen).toBe('central:abc');
     app.actions.closeModel();
     expect(state.modelOpen).toBe('');
-    state.admin.address = ONE;
-    expect(() => app.actions.go('admin')).toThrow(/only for the Satori contract's admin/);
-    expect(() => app.actions.go('nowhere')).toThrow(/No such tab/);
   });
 
   it('keeps the section it is sent to, for the frame to scroll to', () => {
