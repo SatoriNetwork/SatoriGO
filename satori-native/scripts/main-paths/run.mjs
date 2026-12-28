@@ -5,7 +5,7 @@
 // ADB= and INSTALL= say how adb and the install are run where `adb` and `adb install -r` are not it. It removes the app
 // of that package first. One line a row, PASS or FAIL with what it read, and a picture each; exit 1 when a row failed.
 // It changes no setting of the phone, unless MAIN_PATHS_DUE=1 asks for the last row. MAIN_PATHS_PIN=<pin> opens a lock
-// screen that comes up in a run, and the phone is locked again at its end.
+// screen that comes up in a run and answers the app when it asks for the phone's lock; the phone is locked at the end.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { adbBytes, key, picture, root, screen, scroll, sh, sleep, tap } from './phone.mjs';
@@ -78,7 +78,9 @@ async function row(name, title, body, { needed = false } = {}) {
 }
 
 // ── reading the screen ──
-const ours = (ns) => ns.filter((n) => n.app === PKG || n.app === 'android' || /permissioncontroller/.test(n.app));
+// the two controls of the phone's own prompt, by which the app asks for its lock before a wallet with no password opens
+const PROMPT = ['button_use_credential', 'lockPassword'];
+const ours = (ns) => ns.filter((n) => n.app === PKG || n.app === 'android' || /permissioncontroller/.test(n.app) || PROMPT.includes(n.id));
 let refused = 0; // unlocks that left the phone locked: a wrong PIN is not typed for ever
 /** The PIN typed at the lock screen, in one call of the shell: it sleeps again within seconds. */
 function unlock() {
@@ -134,7 +136,9 @@ async function until(what, find, seconds = 90) {
     }
     await sleep(1);
   } while (Date.now() < end);
-  throw new Error(`not on screen after ${seconds} s: ${what}; it reads: ${ns.map((n) => n.text).filter(Boolean).slice(0, 12).join(' | ') || '(the app is not in front)'}`);
+  // the section's own words where it has any: the wallet is drawn behind it and comes first in the dump
+  const read = textsOf(ns).length ? textsOf(ns) : ns.map((n) => n.text).filter(Boolean);
+  throw new Error(`not on screen after ${seconds} s: ${what}; it reads: ${read.slice(0, 12).join(' | ') || '(the app is not in front)'}`);
 }
 async function press(what, find, seconds) {
   const node = await until(what, find, seconds);
@@ -392,7 +396,8 @@ async function pages() {
   };
   for (const id of ['game', 'home', ...listed]) await step(id, () => open(id));
 
-  await step("a stream's detail and Back", async () => {
+  await step("a stream's detail, and Back from it", async () => {
+    await open('home'); // the page before, for Back
     await open('service');
     const fold = await scrollTo('Service Streams', (ns) => own(ns).find((n) => n.text.startsWith('Service Streams ·')));
     tap(fold);
@@ -405,9 +410,10 @@ async function pages() {
     const detail = await scrollTo('the detail', (ns) => byId(ns, 'stream-detail') && ns, 4);
     keep('4-stream-detail', detail);
     notFailed(detail);
+    // Back never shuts a stream's detail, as on the website: it goes to the page before
     key(4);
-    await until('the detail shut, on the Service page', (ns) => !byId(ns, 'stream-detail') && !!byId(ns, 'page-service'), 15);
-    return `stream '${name.text.slice(0, 30)}' detail, Back shut it`;
+    await until('Home, the page before, after Back', (ns) => !!byId(ns, 'page-home'), 15);
+    return `stream '${name.text.slice(0, 30)}' detail open, Back to Home, the page before`;
   });
 
   await step('the Wallet button', () => outAndBack('the Wallet button', () => press('Wallet', (ns) => byId(ns, 'tab-app-wallet'))));
@@ -505,6 +511,22 @@ async function secrets() {
   return `${names.length} files, ${whole.length} bytes (${databases.join(' ')}): none of ${list.length} forms of the two secrets, the link's signature (signed ${turnedOn.from} to ${turnedOn.to}) or the wallet's key; an address of the account is found`;
 }
 
+/** A new process, in front: past the wallet's offer of a password, it opens by the phone's own lock where there is one. */
+async function walletOpened() {
+  let typed = false;
+  await until('the wallet of the new process', (ns) => {
+    if (walletUp(ns)) return true;
+    const next = byText(ns, 'Not now') ?? byId(ns, 'button_use_credential');
+    if (next) tap(next);
+    else if (byId(ns, 'lockPassword') && !typed) {
+      if (!PIN) throw new Error("the app asks for the phone's lock: MAIN_PATHS_PIN=<pin> answers it");
+      sh(`input text ${PIN}; input keyevent 66`);
+      typed = true;
+    }
+    return false;
+  }, 120);
+}
+
 /** The account's sealed Satori keys spoiled as root: what the section says, and that the copy put back is enough. */
 async function spoiledKeys() {
   if (!turnedOn) throw new Error('Satori was never turned on');
@@ -525,11 +547,8 @@ async function spoiledKeys() {
     root(`head -c $(stat -c %s ${entry}) /dev/urandom > ${entry}`);
     if (same()) throw new Error('the entry could not be spoiled');
     openApp();
-    await press('the Satori tab', (ns) => {
-      const offer = byText(ns, 'Not now');
-      if (offer) tap(offer);
-      return byText(ns, 'Satori Network');
-    }, 120);
+    await walletOpened();
+    await press('the Satori tab', (ns) => byText(ns, 'Satori Network'));
     const failed = await saysUnread('the section');
     keep('8-unread', failed);
     const title = textsOf(failed).find((t) => t !== UNREAD && /could not|can't/i.test(t));
