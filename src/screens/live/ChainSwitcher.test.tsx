@@ -868,6 +868,20 @@ describe('EVM chains', () => {
     expect(note.textContent).not.toContain('—');
   });
 
+  // A single key's wallet has no phrase: the note names what its Base address is made from.
+  it.each([
+    ['seed', "phrase at the standard EVM path (m/44'/60'/0'/0/0)"],
+    ['pk', 'private key'],
+  ] as const)('the EVM note of a %s wallet says what the address is derived from', (kind, from) => {
+    setup({ wallets: [wallet({ kind })], evm: { chains: EVM_CHAINS } });
+    renderSwitcher();
+    openSwitcher();
+    fireEvent.click(screen.getByTestId('live-chain-option-evm:base'));
+    expect(screen.getByTestId('live-chain-evm-derivation-note').textContent).toBe(
+      `Derived from this wallet's ${from}, the same address MetaMask shows for it.`,
+    );
+  });
+
   it('an enabled EVM row gets the same "enabled" affordance as a UTXO row (no Add chip)', () => {
     setup({
       wallets: [evmWallet({ evmChainKey: 'base' })],

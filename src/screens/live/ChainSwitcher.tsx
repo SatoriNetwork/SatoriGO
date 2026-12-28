@@ -906,8 +906,9 @@ export function ChainSwitcher() {
                   >
                     <Info size={14} />
                     <span>
-                      Derived from this wallet&apos;s phrase at the standard EVM path (m/44&apos;/60&apos;/0&apos;/0/0), the
-                      same address MetaMask shows for it.
+                      Derived from this wallet&apos;s{' '}
+                      {activeIsPk ? 'private key' : "phrase at the standard EVM path (m/44'/60'/0'/0/0)"}, the same
+                      address MetaMask shows for it.
                     </span>
                   </div>
                 ) : enableTargetIsMonero ? (
