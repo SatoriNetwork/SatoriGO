@@ -10,7 +10,7 @@ import FirstAccount from './FirstAccount.js';
 const ONE = '0x1111111111111111111111111111111111111111';
 const TWO = '0x2222222222222222222222222222222222222222';
 const wallets = { active: 1, wallets: [{ id: 1, address: ONE, name: 'Main', active: true }, { id: 2, address: TWO, name: null, active: false }] };
-beforeEach(() => Object.assign(state, { wallets, walletsError: '', invitedBy: null, daily: null }));
+beforeEach(() => Object.assign(state, { wallets, copied: '', walletsError: '', invitedBy: null, daily: null }));
 const set = (o) => act(async () => { Object.assign(state, o); });
 
 test('each account by name and short address, the one in use marked; a tap on another switches', async () => {
@@ -25,6 +25,17 @@ test('each account by name and short address, the one in use marked; a tap on an
   expect(a.switchWallet).toHaveBeenCalledWith(2);
   expect(screen.getByText('Each wallet keeps its own data in this app. One runs at a time.')).toBeTruthy();
   expect(screen.getByText('To add a wallet, turn Satori on for another account in the wallet: Settings, then Satori.')).toBeTruthy();
+});
+
+test('a tap on an account’s address copies it and switches nothing, as on the website', async () => {
+  const a = { switchWallet: jest.fn(), copy: jest.fn() };
+  await render(<Accounts a={a} />);
+  await fireEvent.press(screen.getByText('0x2222…2222'));
+  expect(a.copy).toHaveBeenCalledWith('wallet-2', TWO);
+  expect(a.switchWallet).not.toHaveBeenCalled();
+  await set({ copied: 'wallet-2' });
+  expect(screen.getByText('Copied')).toBeTruthy();
+  expect(screen.queryByText('0x2222…2222')).toBeNull();
 });
 
 test('a switch that failed says why', async () => {
