@@ -114,10 +114,11 @@ export const walletRunner = ({ closed, page }) => async (w, step, since) => {
  * The wallets not open in the page, each from its own database file, opened for its run alone. No passphrase: the alias
  * and the Nostr key are sealed with this device's key (`restKey`).
  * `has(path)` / `open(path)`: whether there is a database, and db/opfs.js openOpfsDb, which makes a missing one.
+ * `adopt(session, wallet)`: loads its keys record, and in the app first stores it where there is none yet.
  * `defaults`: config.js's (central, rpc, relays, centralWrite, wss). `central`, `engine`, `transport`, `makeRelay`:
  * tests' stand-ins.
  */
-export function createClosedWallets({ has, open, restKey, version, defaults, ws = false, now = nowS,
+export function createClosedWallets({ has, open, restKey, version, defaults, ws = false, now = nowS, adopt = (session) => session.load(),
   central: makeCentral = createCentral, engine, transport, makeRelay }) {
   let held = null; // the database open now: { file, close }
   const barred = new Set(); // files being switched to or removed
@@ -137,9 +138,9 @@ export function createClosedWallets({ has, open, restKey, version, defaults, ws 
     }
   }
 
-  async function parts(db, step, since) {
+  async function parts(db, w, step, since) {
     const session = createSession({ db, restKey });
-    if (!(await session.load())) return false;
+    if (!(await adopt(session, w))) return false;
     const { pubkey, connected, evmAddress } = session.walletPublic;
     if (!pubkey && !connected) { // an earlier version's wallet: the app needs one Unlock before it can run
       for (const name of ['offchain', 'game']) await step(name, () => UNLOCK);
@@ -191,12 +192,11 @@ export function createClosedWallets({ has, open, restKey, version, defaults, ws 
         }
       });
       try {
-        const ran = await parts(await opening, part, since);
-        still();
-        return ran;
+        return await parts(await opening, w, part, since);
       } finally {
         await close();
         held = null;
+        still(); // let go: its answer and its error are not taken
       }
     },
     /** Let go of a wallet's file, before the app switches to it or removes it. → done(): it may be opened again. */

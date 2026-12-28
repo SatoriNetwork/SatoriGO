@@ -176,21 +176,10 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     await into.save(keys.record(entry));
     return true;
   }
-  /** An account never opened here has no keys record yet: made before its first day's run. */
-  async function setUpClosed(w) {
-    if (pathOf(w) === dbPath) return;
-    const own = await databases.open(pathOf(w), {});
-    try {
-      await adopt(createSession({ db: own, restKey: keys.restKey }), w.address);
-    } finally {
-      await own.close();
-    }
-  }
-
   // ── the daily run (neuron/daily.js) ──
   /** The accounts not in use, each opened for its run alone (neuron/dailywallet.js). */
   const closedWallets = createClosedWallets({ has: async () => true, open: (p) => databases.open(p, {}), restKey: keys.restKey,
-    version: VERSION, defaults: DEFAULTS, ws: false });
+    version: VERSION, defaults: DEFAULTS, ws: false, adopt: (s, w) => adopt(s, w.address) });
   const inPage = walletRunner({ closed: closedWallets, page: () => ({ path: dbPath, screen: state.screen, db, poller, pollNow, base }) });
   const daily = createDaily({
     onChange: readDaily,
@@ -199,10 +188,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       const { list, on } = await syncWallets();
       return (list?.wallets ?? []).filter(isOn(on));
     },
-    runWallet: async (w, step, since) => {
-      await setUpClosed(w);
-      return inPage(w, step, since);
-    },
+    runWallet: inPage,
   });
   /** The daily run as it is now, for Settings' row. */
   function readDaily() {

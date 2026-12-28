@@ -729,6 +729,30 @@ describe('the day\'s run', () => {
     expect(twice).toEqual([]);
   }, 30_000);
 
+  it('lets go of an account being given its keys record, when it becomes the one in use', async () => {
+    kv.set('daily', { on: true, minute: 0, day: '2999-01-01' }); // nothing due as the section opens
+    await app.start(); // TWO in use, ONE never opened
+    const { read } = keys;
+    let release;
+    const asked = vi.fn();
+    keys.read = async (a) => {
+      if (a === ONE && !release) {
+        asked();
+        await new Promise((r) => { release = r; });
+      }
+      return read(a);
+    };
+    due();
+    wake(); // the heartbeat's run: ONE's file opened, its entry asked of the vault
+    await until(() => expect(asked).toHaveBeenCalled());
+    on = [ONE]; // TWO turned off, and the app left
+    const ran = run();
+    await vi.waitFor(() => expect(state).toMatchObject({ screen: 'home', wallet: ONE }), { timeout: 15_000 });
+    release();
+    await ran;
+    expect(twice).toEqual([]);
+  }, 30_000);
+
   it('forgets the failure of a database set aside once the fresh one has run', async () => {
     service();
     on = [ONE];
