@@ -225,10 +225,13 @@ describe('opening the section', () => {
     expect(state.wallet).toBe(ONE);
   });
 
-  it('starts again for another account only once the streams being signed are out, as a reload drops the rest', async () => {
-    on = [TWO, ONE];
+  let ms = 0; // ever later, from one case to the next, as a real clock is
+  it.each([
+    ['another account is switched to', [TWO, ONE], () => app.actions.switchWallet(state.wallets.wallets.find((w) => w.address === ONE).id)],
+    ['Satori is turned on for another account', [ONE], () => { turnOn(TWO); wake(); }],
+  ])('starts again when %s only once the streams being signed are out, as a reload drops the rest', async (_, accounts, act) => {
+    on = accounts;
     const { relay } = service();
-    let ms = 0;
     vi.spyOn(performance, 'now').mockImplementation(() => (ms += 1000)); // so that every signature takes a turn first
     const out = () => relay.published.filter((e) => e.tags.some((t) => t[0] === 'd' && t[1] === 'bitcoin_pred')).map((e) => e.kind).sort();
     let atReload;
@@ -247,10 +250,11 @@ describe('opening the section', () => {
     try {
       await app.start();
       await until(() => expect(waiting).toBe(true)); // in the middle of signing
-      const switched = app.actions.switchWallet(state.wallets.wallets.find((w) => w.address === ONE).id);
+      const acted = act();
       await new Promise((r) => setTimeout(r, 100));
       release();
-      await switched;
+      await acted;
+      await until(() => expect(platform.reload).toHaveBeenCalled());
     } finally {
       release();
     }

@@ -507,15 +507,24 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     const { list } = await syncWallets();
     // turned off, or the choice moved (another turned on, perhaps read first by the day's job): start again on it
     if (!on.length || !same(activeOf(list).address, state.wallet)) {
-      dropSnapshot(); // here too: the day's job may have moved the stored choice, with this account's page still saving
-      return void platform.reload();
+      // dropped here too: the day's job may have moved the stored choice, with this account's page still saving
+      return startAgain(dropSnapshot);
     }
     // off and on again between two looks leaves it on, with a new link: only a start reads that one
-    if (why === 'visible' && (await keys.read(state.wallet))?.link.signature !== session.record.link.signature) return void platform.reload();
+    if (why === 'visible' && (await keys.read(state.wallet))?.link.signature !== session.record.link.signature) return startAgain();
     await showWallets(list);
     await activity.beat();
     catchUpAll({ poll: poller.catchUp, base: base.catchUp, relays: nostr.catchUp, train: () => void trainer.run() }, why);
     runDue();
+  }
+  /**
+   * The section started again. What is being signed goes out first: signing takes turns, so this can come in the middle
+   * of it, and a reload would drop the rest. `last`: what to do with nothing more of this page to come between.
+   */
+  async function startAgain(last) {
+    await nostr?.ownSigned();
+    last?.();
+    platform.reload();
   }
   const ticked = (why) => tick(why).catch((err) => console.error('[satori] tick', err));
 
@@ -624,10 +633,8 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     // the stored one: the day's job may have read a new account since `wallets`, and that must not count again
     const list = withActive(await store.readWallets(), Number(id));
     await store.writeWallets(list);
-    dropSnapshot();
     if (pathOf(activeOf(list)) !== dbPath) await closedWallets.letGo(activeOf(list).file); // the daily run may hold it
-    await nostr?.ownSigned(); // signing takes turns, so a tap can come in the middle of it, and a reload would drop the rest
-    platform.reload();
+    await startAgain(dropSnapshot);
   });
 
   /** "Set aside and start again" (the database file won't open): left where it is; a fresh one, and the neuron. */
