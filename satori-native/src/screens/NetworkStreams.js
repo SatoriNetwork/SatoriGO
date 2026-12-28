@@ -68,9 +68,11 @@ export function NetworkStreams({ a }) {
   };
   return (
     <Fold kind="card" testID="network" summary={wordOf(s)} onToggle={(open) => open && !s.catalog.length && !s.discovering && a.discover()}>
-      <Field accessibilityLabel="Search streams" placeholder="Search: bitcoin, weather, …" returnKeyType="search"
-        value={s.catalogQuery} onChangeText={search} onSubmitEditing={() => a.discover()} />
-      <View style={{ alignItems: 'flex-start', marginVertical: 8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12, marginBottom: 12 }}>
+        <View style={{ flex: 1 }}>
+          <Field top={0} style={{ marginTop: 0 }} accessibilityLabel="Search streams" placeholder="Search: bitcoin, weather, …" returnKeyType="search"
+            value={s.catalogQuery} onChangeText={search} onSubmitEditing={() => a.discover()} />
+        </View>
         <Button disabled={s.discovering} label={s.discovering ? 'Discovering…' : s.catalog.length ? 'Refresh' : 'Discover'} onPress={() => a.discover()} />
       </View>
       <T testID="catalog-summary" muted small>{s.networkLine || summaryOf(s, hits.length)}</T>

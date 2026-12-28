@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 import { EXPLAIN_URL, HowCard } from './HowCard.js';
+import { look } from './testLayout.js';
 
 const open = () => fireEvent.press(screen.getByRole('button', { name: 'How Satori Works' }));
 /** Every word and picture on the screen, top to bottom. */
@@ -47,4 +48,11 @@ test('Go on opens the explanation in the browser', async () => {
   expect(EXPLAIN_URL).toBe('https://explain.satorinet.io');
   expect(openURL).toHaveBeenCalledWith(EXPLAIN_URL);
   openURL.mockRestore();
+});
+
+test('the way on is a pill in bold', async () => {
+  await render(<HowCard />);
+  await open();
+  expect(look(screen.getByRole('link', { name: 'Go on… ↗' })).borderRadius).toBe(99);
+  expect(look(screen.getByText('Go on… ↗')).fontWeight).toBe('600');
 });

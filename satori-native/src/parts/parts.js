@@ -35,7 +35,7 @@ export function IdRow({ kind, value, test, a }) {
     <View style={{ paddingVertical: 4 }}>
       <T label>{kind}</T>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <T testID={test} mono style={{ flex: 1, fontSize: 13.6 }}>{value}</T>
+        <T testID={test} mono style={{ flex: 1, fontSize: 13.6, lineHeight: 20 }}>{value}</T>
         <Button small label={copied === test ? 'Copied' : 'Copy'} onPress={() => a.copy(test, value)} />
       </View>
     </View>

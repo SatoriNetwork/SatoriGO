@@ -5,8 +5,9 @@ import qrcode from 'qrcode-generator';
 import { sparkPath } from './format.js';
 import { Bar, Menu } from '../shell/Bar.js';
 import { PAGES } from '../shell/pages.js';
-import { CheckMark, Curves, Icon, LineChart, Picture, Qr, Spark, TwoLines } from './draw.js';
+import { ChartKey, CheckMark, Curves, Icon, LineChart, Picture, Qr, Spark, TwoLines } from './draw.js';
 import { state } from './state.js';
+import { LIGHT } from './style.js';
 
 /** Every drawn path under a node, and the node itself. */
 const paths = (node, out = []) => {
@@ -126,4 +127,13 @@ test.each([
   await render(<Picture name={name} label="What it shows" />);
   expect(screen.getByRole('image', { name: 'What it shows' })).toBeTruthy();
   expect(drawn(`picture-${name}`)).toContain(d);
+});
+
+test('a chart’s key: a short line before each word, dashed for what was predicted, the words muted', async () => {
+  await render(<ChartKey caption="the last 2 outcomes" />);
+  expect(paths(screen.getByTestId('key-actual', HIDDEN))[0].strokeDasharray).toBeFalsy();
+  expect(paths(screen.getByTestId('key-predicted', HIDDEN))[0].strokeDasharray).toBeTruthy();
+  for (const word of ['Actual', 'Predicted', 'the last 2 outcomes']) {
+    expect(StyleSheet.flatten(screen.getByText(word).props.style).color).toBe(LIGHT.muted);
+  }
 });

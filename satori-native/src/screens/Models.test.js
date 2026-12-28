@@ -8,6 +8,7 @@ import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
 import { createFrame, FrameContext, ShownContext } from '../shell/frame.js';
 import Models from './Models.js';
+import { look } from './testLayout.js';
 
 const NOW = 1_790_000_000;
 const H = 3600;
@@ -196,6 +197,18 @@ describe('the drill-in', () => {
     Object.assign(state, { modelOpen: 'central:u-bitcoin', ...o });
     return draw();
   };
+
+  test('the way back is a bold link in the accent colour', async () => {
+    await open();
+    expect(look(screen.getByText('← Models'))).toMatchObject({ color: LIGHT.accent, fontWeight: '600' });
+  });
+
+  test('a forecast is bold, and its chart’s key has a line for each word', async () => {
+    await open();
+    expect(look(byId('model-output-forecast')).fontWeight).toBe('600');
+    expect(byId('key-actual')).toBeTruthy();
+    expect(byId('key-predicted')).toBeTruthy();
+  });
 
   test('opening, then no such model', async () => {
     Object.assign(state, { modelOpen: 'central:u-bitcoin' });

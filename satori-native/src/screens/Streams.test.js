@@ -1,11 +1,13 @@
 // The Streams page (the site's ui/streams.js streamsTab): its four folds, in each state the site has, each control calling
 // the action it calls there.
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { LayoutAnimation } from 'react-native';
 import { parseEther } from 'viem';
 import { DEFAULTS } from '../chain/config.js';
 import { state } from '../parts/state.js';
+import { LIGHT } from '../parts/style.js';
 import Streams from './Streams.js';
+import { look, sideBySide } from './testLayout.js';
 
 const ME = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
@@ -247,6 +249,12 @@ describe('Network Streams', () => {
   });
 });
 
+test('the search field and its button are one line', async () => {
+  await draw();
+  await fold('Network Streams');
+  expect(sideBySide(screen.getByLabelText('Search streams'), screen.getByRole('button', { name: 'Discover' }))).toBe(true);
+});
+
 describe('Published Network Streams', () => {
   const sub = { uuid: 'u', provider: OTHER, stream: 'btc', name: 'Bitcoin', predict: true,
     observation: { value: 101.5, ts: 1_800_000_000, seq: 3 }, prediction: { value: 102, seq: 7, relays: 2, stream: 'btc_pred', model: 'last' } };
@@ -256,6 +264,14 @@ describe('Published Network Streams', () => {
     await draw();
     await open();
     expect(screen.getByText('Not yet publishing any streams to the relays.')).toBeTruthy();
+  });
+
+  test('a row’s buttons sit across from its name, and our prediction is in the accent colour', async () => {
+    state.nostr = nostr({ subscriptions: [sub] });
+    await draw();
+    await open();
+    expect(sideBySide(screen.getByText('Bitcoin'), screen.getByRole('button', { name: 'Unsubscribe' }))).toBe(true);
+    expect(look(screen.getByText('102')).color).toBe(LIGHT.accent);
   });
 
   test('each row’s facts, Stop predicting and Unsubscribe', async () => {
@@ -315,6 +331,25 @@ describe('Prediction Streams', () => {
     expect(a.openRecord).toHaveBeenLastCalledWith('');
   });
 
+  test('a row is set in under its source, with a chevron, its cadence beside the rest', async () => {
+    state.records = [rec(0)];
+    await draw();
+    await open();
+    const row = screen.getByTestId('record');
+    expect(look(row)).toMatchObject({ marginLeft: 10, borderTopWidth: 1 });
+    expect(look(screen.getByTestId('record-source'))).toMatchObject({ borderTopWidth: 1 });
+    expect(within(row).getByTestId('chevron-down', { includeHiddenElements: true })).toBeTruthy();
+    expect(look(within(row).getByText('1 h')).flex).toBeUndefined();
+  });
+
+  test('an open record is boxed', async () => {
+    state.records = [rec(0)];
+    state.recordOpen = `${ME}:s0_pred`;
+    await draw();
+    await open();
+    expect(look(byId('record-detail'))).toMatchObject({ backgroundColor: LIGHT.bg, borderRadius: 12, padding: 12 });
+  });
+
   test('an open record: its words, chart and note', async () => {
     state.records = [rec(0)];
     state.recordOpen = `${ME}:s0_pred`;
@@ -327,6 +362,7 @@ describe('Prediction Streams', () => {
     expect(screen.getByLabelText('The last 2 outcomes and what was predicted for each, from 1 to 3')).toBeTruthy();
     expect(screen.getByText('Actual')).toBeTruthy();
     expect(screen.getByText('Predicted')).toBeTruthy();
+    expect(byId('key-predicted')).toBeTruthy();
     expect(byId('record-note')).toHaveTextContent(/Seen by this app since/);
   });
 

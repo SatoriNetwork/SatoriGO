@@ -2,7 +2,7 @@
 // chart and where it goes. The model is parts/models.js's box.detail: state.modelRev says it changed.
 import { useMemo, useRef } from 'react';
 import { Linking, View } from 'react-native';
-import { ForecastChart, TwoLines } from '../parts/draw.js';
+import { ChartKey, ForecastChart, TwoLines } from '../parts/draw.js';
 import { chartOf, drillView, numText, retrainView } from '../parts/drill.js';
 import { fmtWhen } from '../parts/format.js';
 import { Badge, Button, Fold, Segmented, Tile } from '../parts/kit.js';
@@ -143,7 +143,6 @@ function Chart({ output, view, i }) {
 
 /** How it did: what it forecast for each of the last outcomes and what came. */
 function Outcomes({ view, pairs }) {
-  const c = useColors();
   return (
     <View testID="model-outcomes" style={{ marginTop: 10, gap: 6 }}>
       <T bold small>How it did</T>
@@ -151,11 +150,7 @@ function Outcomes({ view, pairs }) {
         <>
           <TwoLines first={pairs.map((x) => x.actual)} second={pairs.map((x) => x.predicted)} height={96}
             label={`The last ${view.n} outcomes and what this model forecast for each, from ${view.bottom} to ${view.top}`} />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 4 }}>
-            <T small color={c.text}>Actual</T>
-            <T small color={c.accent}>Predicted</T>
-            <T small muted>{view.caption}</T>
-          </View>
+          <ChartKey caption={view.caption} />
         </>
       ) : <T testID="model-outcomes-note" muted small>{view.note}</T>}
     </View>
@@ -182,7 +177,7 @@ function Output({ output, view, i }) {
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', columnGap: 16, marginTop: 4, marginBottom: 8 }}>
         <T num>Latest <T bold>{view.latest}</T>{view.latestWhen ? <T muted small>{` · ${view.latestWhen}`}</T> : null}</T>
-        <T testID="model-output-forecast" num>{view.forecast}<T muted>{view.arrow ? ` ${view.arrow}` : ''}</T></T>
+        <T testID="model-output-forecast" bold num>{view.forecast}<T muted>{view.arrow ? ` ${view.arrow}` : ''}</T></T>
       </View>
       <Chart output={output} view={view} i={i} />
       {view.outcomes ? <Outcomes view={view.outcomes} pairs={output.outcomes ?? []} /> : null}
@@ -232,7 +227,9 @@ export function ModelDetail({ a }) {
   const v = useMemo(() => (d ? drillView(d, { now, explorer, output: modelOutput }) : null), [d, modelRev, now, explorer, modelOutput]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <View testID="model-detail">
-      <Button kind="link" label="← Models" onPress={() => a.closeModel()} style={{ alignSelf: 'flex-start' }} />
+      <Button kind="link" label="← Models" onPress={() => a.closeModel()} style={{ alignSelf: 'flex-start', paddingHorizontal: 0 }}>
+        <T accent bold>← Models</T>
+      </Button>
       {!v && !s.modelError ? <T muted>Opening the model…</T> : null}
       {s.modelError ? <T testID="model-error" error accessibilityRole="alert">{s.modelError}</T> : null}
       {v ? <Stages d={d} v={v} a={a} /> : null}

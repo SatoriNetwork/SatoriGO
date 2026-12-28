@@ -1,9 +1,9 @@
 // The Satori Service page (the site's ui/pages.js serviceTab and the cards it takes), in each state the site has, each
 // control calling the action it calls there.
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { state } from '../parts/state.js';
-import { MONO } from '../parts/style.js';
+import { LIGHT, MONO } from '../parts/style.js';
 import Service from './Service.js';
 import { look, sideBySide } from './testLayout.js';
 
@@ -118,6 +118,30 @@ describe('Service Streams', () => {
     expect(byId('last-submit')).toHaveTextContent('Not yet');
     expect(byId('pending')).toHaveTextContent('3');
     expect(byId('history')).toHaveTextContent('Not yet');
+  });
+
+  test('a stream is one line, under its column names said once', async () => {
+    state.streams = [row, { ...row, uuid: 'u2', name: 'Gold' }];
+    await draw();
+    await open();
+    for (const name of ['Stream', 'Latest', 'In 24 h']) expect(screen.getByText(name)).toBeTruthy();
+    expect(screen.queryByText('Observed')).toBeNull();
+    const line = within(screen.getAllByTestId('stream')[0]);
+    expect(sideBySide(line.getByText('BTC price'), line.getByText('101.5'))).toBe(true);
+    expect(sideBySide(line.getByText('101.5'), line.getByText('Sent'))).toBe(true);
+    expect(look(line.getByText('103')).color).toBe(LIGHT.accent);
+    expect(line.getByTestId('chevron-down', { includeHiddenElements: true })).toBeTruthy();
+  });
+
+  test('an open stream is boxed, with a line over each prediction', async () => {
+    state.streams = [row];
+    state.streamOpen = 'u1';
+    state.streamPreds = [{ id: 1, made_at: 1_800_000_000, model: 'last', t2: 104, status: 'pending' }];
+    await draw();
+    await open();
+    expect(look(byId('stream-detail'))).toMatchObject({ backgroundColor: LIGHT.bg, borderRadius: 12, padding: 12 });
+    expect(look(byId('stream-prediction'))).toMatchObject({ borderTopWidth: 1, justifyContent: 'space-between' });
+    expect(look(screen.getByText('No model yet')).marginVertical).toBeGreaterThan(10);
   });
 
   test('a row opens in place, and closes', async () => {

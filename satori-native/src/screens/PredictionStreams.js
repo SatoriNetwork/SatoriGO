@@ -1,8 +1,8 @@
 // Every prediction stream on the relays with its verified track record (the site's ui/streams.js recordsCard): folded;
 // groups by source, best first; a tap on a row opens its record in place. The words are parts/record.js's.
 import { ActivityIndicator, Pressable, View } from 'react-native';
-import { TwoLines } from '../parts/draw.js';
-import { Badge, Button, CardHead, Fold } from '../parts/kit.js';
+import { ChartKey, Chevron, TwoLines } from '../parts/draw.js';
+import { Badge, Button, CardHead, Detail, Fold } from '../parts/kit.js';
 import { firstRows, recordDetail, recordGroups, SHOWN, watchText } from '../parts/record.js';
 import { state, useAppState } from '../parts/state.js';
 import { TAP, useColors } from '../parts/style.js';
@@ -20,12 +20,12 @@ function MarkPill({ mark, children }) {
 }
 
 function Open({ a, s }) {
-  const c = useColors();
   const d = s.recordDetail ? recordDetail(s.recordDetail) : null;
   const chart = d?.chart;
   const pairs = chart ? s.recordDetail.pairs : [];
   return (
-    <View testID="record-detail" style={{ paddingBottom: 10, gap: 4 }}>
+    <Detail testID="record-detail">
+      <View style={{ gap: 4 }}>
       <CardHead title={d?.title ?? ''} level={3}>
         <Button small label="Close" onPress={() => a.openRecord('')} />
       </CardHead>
@@ -36,15 +36,14 @@ function Open({ a, s }) {
         <View style={{ marginTop: 6 }}>
           <TwoLines testID="record-chart" first={pairs.map((x) => x.actual)} second={pairs.map((x) => x.predicted)}
             label={`The last ${chart.n} outcomes and what was predicted for each, from ${chart.bottom} to ${chart.top}`} />
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, marginTop: 4 }}>
-            <T small color={c.text}>Actual</T>
-            <T small color={c.accent}>Predicted</T>
-            <T small muted>{`the last ${chart.n} outcomes, from ${chart.bottom} to ${chart.top}`}</T>
+          <View style={{ marginTop: 6 }}>
+            <ChartKey caption={`the last ${chart.n} outcomes, from ${chart.bottom} to ${chart.top}`} />
           </View>
         </View>
       ) : null}
       {d ? <T testID="record-note" muted small>{d.note}</T> : null}
-    </View>
+      </View>
+    </Detail>
   );
 }
 
@@ -52,18 +51,21 @@ function Row({ a, s, v }) {
   const c = useColors();
   const open = s.recordOpen === v.key;
   return (
-    <View testID="record" style={{ borderTopWidth: 1, borderTopColor: c.line }}>
+    <View testID="record" style={{ marginLeft: 10, borderTopWidth: 1, borderTopColor: c.line }}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => a.openRecord(open ? '' : v.key)}
-        style={{ minHeight: TAP, paddingVertical: 7, gap: 4, justifyContent: 'center' }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <T bold color={open ? c.accent : c.text}>{v.by}</T>
-          {v.own ? <Badge kind="warn">{v.own}</Badge> : null}
+        style={{ minHeight: TAP, paddingVertical: 9, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <T bold color={open ? c.accent : c.text}>{v.by}</T>
+            {v.own ? <Badge kind="warn">{v.own}</Badge> : null}
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <MarkPill mark={v.mark}>{v.markShort}</MarkPill>
+            <T muted small>{v.from}</T>
+            <T muted small style={{ flexShrink: 1 }}>{v.cadence}</T>
+          </View>
         </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          <MarkPill mark={v.mark}>{v.markShort}</MarkPill>
-          <T muted small>{v.from}</T>
-          <T muted small style={{ flex: 1, textAlign: 'right' }}>{v.cadence}</T>
-        </View>
+        <Chevron open={open} />
       </Pressable>
       {open ? <Open a={a} s={s} /> : null}
     </View>
@@ -71,9 +73,10 @@ function Row({ a, s, v }) {
 }
 
 function Group({ a, s, group }) {
+  const c = useColors();
   return (
-    <View testID="record-source" style={{ marginTop: 10 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 2 }}>
+    <View testID="record-source" style={{ marginTop: 6, borderTopWidth: 1, borderTopColor: c.line, paddingBottom: 4 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingTop: 10, paddingBottom: 2 }}>
         <T bold>{group.name}</T>
         <T muted small>{`by ${group.by}`}</T>
         {group.note ? <Badge kind="warn">{group.note}</Badge> : null}

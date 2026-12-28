@@ -29,7 +29,9 @@ export function HowCard() {
         <Picture name="daily" label="Open the app on your phone, or make predictions in the game" />
         <Big>Just open the app every day to predict automatically, or make predictions in the game.</Big>
         <View style={{ alignItems: 'center', marginVertical: 6 }}>
-          <Button testID="how-more" label="Go on… ↗" role="link" onPress={() => Linking.openURL(EXPLAIN_URL)} />
+          <Button testID="how-more" label="Go on… ↗" role="link" onPress={() => Linking.openURL(EXPLAIN_URL)} style={{ borderRadius: 99, paddingHorizontal: 20 }}>
+            <T style={{ fontWeight: '600' }}>Go on… ↗</T>
+          </Button>
         </View>
       </View>
     </Fold>

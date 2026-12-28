@@ -342,6 +342,26 @@ export function Picture({ name, label }) {
   );
 }
 
+/** The key under a chart of two lines: a short line before each one's word, then `caption`. */
+export function ChartKey({ caption }) {
+  const c = useColors();
+  const key = (word, color, dash) => (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <View testID={`key-${word.toLowerCase()}`}>
+        <Svg width={18} height={2}><Path d="M0 1H18" stroke={color} strokeWidth={2} strokeDasharray={dash} /></Svg>
+      </View>
+      <T muted small>{word}</T>
+    </View>
+  );
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, rowGap: 4 }}>
+      {key('Actual', c.text)}
+      {key('Predicted', c.accent, '5 4')}
+      <T muted small>{caption}</T>
+    </View>
+  );
+}
+
 /** Two lines of values on one scale (the track record's outcomes and what was predicted for each), the second dashed. */
 export function TwoLines({ first, second, height = 96, label, testID }) {
   const c = useColors();

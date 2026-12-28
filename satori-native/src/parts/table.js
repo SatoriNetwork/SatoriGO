@@ -8,9 +8,9 @@ const words = (value, style) => (typeof value === 'string' || typeof value === '
 
 /**
  * A row too wide for one line: `title` with `corner` across from it, then `cells` [{ label, value }] three to a line,
- * each under its column's name; `below` last.
+ * each under its column's name.
  */
-export function StackRow({ title, corner, cells = [], below, testID }) {
+export function StackRow({ title, corner, cells = [], testID }) {
   const c = useColors();
   return (
     <View testID={testID} style={{ borderTopWidth: 1, borderTopColor: c.line, paddingVertical: 7, gap: 2 }}>
@@ -26,7 +26,6 @@ export function StackRow({ title, corner, cells = [], below, testID }) {
           </View>
         ))}
       </View>
-      {below}
     </View>
   );
 }

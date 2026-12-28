@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
-import { Badge, Button, Card, Checks, Field, Fold, Notice, Segmented, Tile } from './kit.js';
+import { Badge, Button, Card, Checks, CodeBlock, Field, Fold, Notice, Segmented, Tile } from './kit.js';
 import { DarkContext, HEADING_FONT, ScrollContext, Section } from '../shell/frame.js';
 import { state } from './state.js';
-import { Heading } from './text.js';
+import { Heading, T } from './text.js';
 import { DARK, LIGHT } from './style.js';
 
 const dark = ({ children }) => <DarkContext.Provider value>{children}</DarkContext.Provider>;
@@ -153,4 +153,10 @@ test("a card's heading takes the logo's face, as the site's h2; a small one does
   await render(<><Card title="Big one"><Text>x</Text></Card><Heading level={3}>Small one</Heading></>);
   expect(StyleSheet.flatten(screen.getByText('Big one').props.style).fontFamily).toBe(HEADING_FONT.fontFamily);
   expect(StyleSheet.flatten(screen.getByText('Small one').props.style).fontFamily).toBeUndefined();
+});
+
+test('mono words have lines as close as their size asks', async () => {
+  await render(<><CodeBlock>0xabc</CodeBlock><T mono>0xdef</T></>);
+  expect(flat(screen.getByText('0xabc'))).toMatchObject({ fontSize: 12.8, lineHeight: 19 });
+  expect(flat(screen.getByText('0xdef'))).toMatchObject({ fontSize: 14.4, lineHeight: 22 });
 });

@@ -4,7 +4,7 @@ import { Pressable, Switch, TextInput, View } from 'react-native';
 import { CheckMark, Chevron } from './draw.js';
 import { ShownContext } from '../shell/frame.js';
 import { Heading, T } from './text.js';
-import { MONO, RADIUS, SIZE, TAP, useColors } from './style.js';
+import { RADIUS, SIZE, TAP, useColors } from './style.js';
 
 /**
  * A button. `kind`: '' (outline) | 'primary' | 'soft' | 'link'; `small`; `pressed` for one that stays chosen;
@@ -139,6 +139,12 @@ export function Fold({ summary, muted, kind = '', open, defaultOpen = false, onT
   return <View testID={testID} style={style}>{body}</View>;
 }
 
+/** What a row of a list opens under itself, boxed (the site's .detail). */
+export function Detail({ children, testID }) {
+  const c = useColors();
+  return <View testID={testID} style={{ padding: 12, marginBottom: 10, borderRadius: 12, backgroundColor: c.bg }}>{children}</View>;
+}
+
 /** A line that tells something over the page, `action` { label, onPress } at its end. */
 export function Notice({ children, action, style, testID }) {
   const c = useColors();
@@ -214,7 +220,7 @@ export function CodeBlock({ children, center, testID }) {
   const c = useColors();
   return (
     <View style={{ marginTop: 8, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: c.bg, borderRadius: 8 }}>
-      <T testID={testID} selectable center={center} style={{ fontFamily: MONO, fontSize: 12.8 }}>{children}</T>
+      <T testID={testID} mono small selectable center={center}>{children}</T>
     </View>
   );
 }

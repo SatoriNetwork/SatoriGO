@@ -16,12 +16,12 @@ function Row({ a, s, sub }) {
       cells={[
         { label: 'Latest', value: obsText(sub.observation) },
         { label: 'Observed', value: fmtWhen(sub.observation?.ts) },
-        { label: 'Our _pred', value: predText(p?.value) },
+        { label: 'Our _pred', value: <T small num accent numberOfLines={1}>{predText(p?.value)}</T> },
         { label: 'Seq', value: `${p?.seq ?? '–'}` },
         { label: 'Relays', value: p ? `${p.relays} relay${p.relays === 1 ? '' : 's'}` : '–' },
       ]}
-      below={(
-        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
+      corner={(
+        <View style={{ width: '33.33%', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center', gap: 6 }}>
           <Button small testID="sub-predict" pressed={!!sub.predict} disabled={busy} label={sub.predict ? 'Stop predicting' : 'Predict'}
             onPress={() => a.setPredict(sub.provider, sub.stream, !sub.predict)} />
           <Button small kind="link" testID="unsubscribe" disabled={busy} label="Unsubscribe" onPress={() => a.subscribe(sub.provider, sub.stream, false)} />

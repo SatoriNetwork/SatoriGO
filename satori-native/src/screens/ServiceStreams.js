@@ -2,21 +2,21 @@
 // under Details, then each stream with its latest value and its forecast in 24 h; on a tap, in place, its trend, the
 // forecast in 12 h, its model and its predictions.
 import { Pressable, View } from 'react-native';
-import { Spark } from '../parts/draw.js';
+import { Chevron, Spark } from '../parts/draw.js';
 import {
   fmtNum, fmtWhen, historyText, mismatchText, modelText, modelTitle, networkLine, pollText, registrationText, submitText,
 } from '../parts/format.js';
-import { Badge, Button, CardHead, Fold } from '../parts/kit.js';
+import { Badge, Button, CardHead, Detail, Fold } from '../parts/kit.js';
 import { Fact, Facts } from '../parts/parts.js';
 import { useAppState } from '../parts/state.js';
-import { StackRow } from '../parts/table.js';
-import { TAP, useColors } from '../parts/style.js';
+import { SIZE, TAP, useColors } from '../parts/style.js';
 import { T } from '../parts/text.js';
 
 /** An open stream, under its row. */
-function Detail({ a, s, row, names }) {
+function Open({ a, s, row, names }) {
+  const c = useColors();
   return (
-    <View testID="stream-detail" style={{ paddingVertical: 8 }}>
+    <Detail testID="stream-detail">
       <CardHead title={row.name} level={3}>
         <Button small label="Close" onPress={() => a.openStream('')} />
       </CardHead>
@@ -25,15 +25,34 @@ function Detail({ a, s, row, names }) {
         <Fact label="In 12 h" test="t1">{fmtNum(row.t1)}</Fact>
         <Fact label="Model" test="model">{modelText(row, names)}</Fact>
       </Facts>
-      <T muted small>{modelTitle(row, names) || 'No model yet'}</T>
+      <T muted small style={{ marginVertical: SIZE.small }}>{modelTitle(row, names) || 'No model yet'}</T>
       {s.streamPreds.map((p) => (
-        <View key={`${p.id}:${p.status}`} testID="stream-prediction" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, paddingVertical: 2 }}>
+        <View key={`${p.id}:${p.status}`} testID="stream-prediction"
+          style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 10, paddingVertical: 4, borderTopWidth: 1, borderTopColor: c.line }}>
           <T small num>{fmtWhen(p.made_at)}</T>
           <T small>{p.model}</T>
           <T small num>{`in 24 h ${fmtNum(p.t2)}`}</T>
-          <T small muted>{p.status === 'sent' ? 'Sent' : 'Pending'}</T>
+          <T small>{p.status === 'sent' ? 'Sent' : 'Pending'}</T>
         </View>
       ))}
+    </Detail>
+  );
+}
+
+// The site's row at phone width, one line: the name (cut), Latest, In 24 h, whether sent, the chevron.
+const NUM = { width: 90, textAlign: 'right', fontSize: 14.7, lineHeight: 22 };
+const STATUS = { width: 52, alignItems: 'flex-end' };
+const CHEVRON = 20;
+
+/** The columns' names, said once above the rows. */
+function Columns() {
+  const name = (words, style) => <T label style={[{ fontSize: 11.2 }, style]}>{words}</T>;
+  return (
+    <View style={{ flexDirection: 'row', gap: 8, paddingRight: CHEVRON, paddingBottom: 4, marginTop: 8 }}>
+      {name('Stream', { flex: 1 })}
+      {name('Latest', { width: NUM.width, textAlign: 'right' })}
+      {name('In 24 h', { width: NUM.width, textAlign: 'right' })}
+      <View style={{ width: STATUS.width }} />
     </View>
   );
 }
@@ -42,18 +61,23 @@ function Row({ a, s, row, names }) {
   const c = useColors();
   const open = s.streamOpen === row.uuid;
   return (
-    <StackRow
-      testID="stream"
-      title={(
-        <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => a.openStream(open ? '' : row.uuid)}
-          style={{ flex: 1, minHeight: TAP, justifyContent: 'center' }}>
-          <T numberOfLines={1} color={c.accent} style={{ fontWeight: '500' }}>{row.name}</T>
-        </Pressable>
-      )}
-      corner={row.status ? <Badge kind={row.status === 'sent' ? 'on' : ''}>{row.status === 'sent' ? 'Sent' : 'Pending'}</Badge> : <T muted>–</T>}
-      cells={[{ label: 'Latest', value: fmtNum(row.obs_value) }, { label: 'Observed', value: fmtWhen(row.obs_ts) }, { label: 'In 24 h', value: fmtNum(row.t2) }]}
-      below={open ? <Detail a={a} s={s} row={row} names={names} /> : null}
-    />
+    <View testID="stream" style={{ borderTopWidth: 1, borderTopColor: c.line }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 7 }}>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => a.openStream(open ? '' : row.uuid)}
+            style={{ flex: 1, minWidth: TAP, minHeight: TAP, justifyContent: 'center' }}>
+            <T numberOfLines={1} color={c.accent} style={{ fontSize: 14.7, fontWeight: '500' }}>{row.name}</T>
+          </Pressable>
+          <T num style={NUM}>{fmtNum(row.obs_value)}</T>
+          <T num accent style={NUM}>{fmtNum(row.t2)}</T>
+          <View style={STATUS}>
+            {row.status ? <Badge kind={row.status === 'sent' ? 'on' : ''} style={{ alignSelf: 'flex-end' }}>{row.status === 'sent' ? 'Sent' : 'Pending'}</Badge> : <T muted>–</T>}
+          </View>
+        </View>
+        <Chevron open={open} />
+      </View>
+      {open ? <Open a={a} s={s} row={row} names={names} /> : null}
+    </View>
   );
 }
 
@@ -79,9 +103,12 @@ export function ServiceStreams({ a }) {
           <Fact label="History" test="history">{historyText(c.history)}</Fact>
         </Facts>
       </Fold>
-      {s.streams.length
-        ? s.streams.map((row) => <Row key={row.uuid} a={a} s={s} row={row} names={names} />)
-        : <T muted small>Streams: none yet. They arrive with the first poll.</T>}
+      {s.streams.length ? (
+        <>
+          <Columns />
+          {s.streams.map((row) => <Row key={row.uuid} a={a} s={s} row={row} names={names} />)}
+        </>
+      ) : <T muted small>Streams: none yet. They arrive with the first poll.</T>}
     </Fold>
   );
 }

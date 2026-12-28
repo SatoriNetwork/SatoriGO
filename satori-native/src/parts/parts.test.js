@@ -56,3 +56,8 @@ test('a mark takes its state’s colour, in light and dark, and an off one has n
   expect(back('mark-off')).toBe(DARK.idle);
   expect(screen.queryByTestId(/^icon-/)).toBeNull();
 });
+
+test('an identifier’s value has lines as close as its size asks', async () => {
+  await render(<IdRow kind="Alias" test="alias" value="0x1234" a={{ copy: jest.fn() }} />);
+  expect(StyleSheet.flatten(screen.getByText('0x1234').props.style)).toMatchObject({ fontSize: 13.6, lineHeight: 20 });
+});
