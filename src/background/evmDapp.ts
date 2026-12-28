@@ -21,6 +21,7 @@ import {
   setEvmApprovalChain,
   type EvmApprovedEntry,
 } from './evmApprovals';
+import { evmParamsRefusal, isAddress, sameAddress } from './evmParams';
 
 export interface EvmDappRequestMessage {
   type: 'evm-dapp';
@@ -213,12 +214,6 @@ export async function bindEvmOrigin(origin: string, walletId: string | undefined
   await getStorage().set(EVM_APPROVED_ORIGINS_KEY, setEvmApproval(entries, origin, walletId, key));
 }
 
-const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
-const isHex = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]*$/.test(v);
-/** Calldata: whole bytes only (an odd nibble count is not a byte string). */
-const isHexData = (v: unknown): v is string => typeof v === 'string' && /^0x([0-9a-fA-F]{2})*$/.test(v);
-const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
 /** The chain a site named in wallet_switchEthereumChain / addEthereumChain. */
 function requestedChainId(params: unknown): number | null {
   const first = Array.isArray(params) ? params[0] : undefined;
@@ -322,54 +317,12 @@ export async function handleEvmDappRequest(msg: EvmDappRequestMessage, deps: Evm
       return err(4200, `This token is not in Satori GO yet. Add it in the wallet under Add token on ${chain.displayName}.`);
     }
 
-    case 'personal_sign': {
-      if (!conn) return err(4100, 'Connect this site to Satori GO first (eth_requestAccounts).');
-      const p = Array.isArray(params) ? params : [];
-      // Some older sites send [address, message]; accept either order.
-      const [message, address] = isAddress(p[0]) && !isAddress(p[1]) ? [p[1], p[0]] : [p[0], p[1]];
-      if (typeof message !== 'string') return err(-32602, 'Expected [message, address].');
-      if (address !== undefined && (!isAddress(address) || !sameAddress(address, conn.wallet.address as string))) {
-        return err(4100, 'That address is not the account connected to this site.');
-      }
-      return deferred(conn.wallet.id);
-    }
-
-    case 'eth_signTypedData_v4': {
-      if (!conn) return err(4100, 'Connect this site to Satori GO first (eth_requestAccounts).');
-      const p = Array.isArray(params) ? params : [];
-      if (!isAddress(p[0]) || !sameAddress(p[0], conn.wallet.address as string)) {
-        return err(4100, 'That address is not the account connected to this site.');
-      }
-      // Refuse here, before any window opens, what cannot be signed exactly.
-      try {
-        const typed = evm.parseTypedData(p[1]);
-        evm.typedDataDigest(typed);
-        const domainChain = evm.typedDataChainId(typed);
-        if (domainChain !== null && domainChain !== chain.chainId) {
-          return err(-32602, `The typed data is for chain ${domainChain}, but this site is on ${chain.displayName} (${chain.chainId}).`);
-        }
-      } catch (e) {
-        return err(-32602, e instanceof Error ? e.message : String(e));
-      }
-      return deferred(conn.wallet.id);
-    }
-
+    case 'personal_sign':
+    case 'eth_signTypedData_v4':
     case 'eth_sendTransaction': {
       if (!conn) return err(4100, 'Connect this site to Satori GO first (eth_requestAccounts).');
-      const tx = Array.isArray(params) && params[0] && typeof params[0] === 'object' ? (params[0] as Record<string, unknown>) : null;
-      if (!tx) return err(-32602, 'Expected [{ to, value?, data? }].');
-      if (tx.from !== undefined && (!isAddress(tx.from) || !sameAddress(tx.from, conn.wallet.address as string))) {
-        return err(4100, 'That address is not the account connected to this site.');
-      }
-      if (!isAddress(tx.to)) return err(-32602, 'A transaction needs a "to" address. Contract deployment is not supported.');
-      if (tx.value !== undefined && !isHex(tx.value)) return err(-32602, '"value" must be 0x hex wei.');
-      const data = tx.data ?? tx.input;
-      if (data !== undefined && !isHexData(data)) return err(-32602, '"data" must be 0x hex bytes.');
-      if (tx.chainId !== undefined) {
-        const id = typeof tx.chainId === 'string' ? Number.parseInt(tx.chainId, 16) : Number(tx.chainId);
-        if (id !== chain.chainId) return err(-32602, `The transaction is for chain ${id}, but this site is on ${chain.displayName}.`);
-      }
-      return deferred(conn.wallet.id);
+      const refusal = evmParamsRefusal(msg.method, params, conn.wallet.address as string, chain, evm);
+      return refusal ? { error: refusal } : deferred(conn.wallet.id);
     }
 
     case 'eth_sign':
