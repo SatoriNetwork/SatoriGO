@@ -197,4 +197,13 @@ test('Satori Daily is a bordered chip in its sentence', async () => {
   const chip = screen.getByRole('link', { name: 'Satori Daily ↗' });
   expect(look(chip)).toMatchObject({ borderWidth: 1, borderColor: LIGHT.btnLine });
   expect(byId('base-play')).toContainElement(chip);
+  // a tappable box inside a Text is unreliable on Android: nothing over the chip is one
+  for (let n = chip.parent; n; n = n.parent) expect(n.type).not.toBe('Text');
+});
+
+test('the balances are packed to the left, as on the website', async () => {
+  await draw();
+  const row = look(byId('base-balance'));
+  expect(row).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', columnGap: 28 });
+  for (const column of byId('base-balance').children) expect(look(column).flex).toBeUndefined();
 });

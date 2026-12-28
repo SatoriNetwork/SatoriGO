@@ -29,15 +29,20 @@ function OldContract({ test }) {
   );
 }
 
-/** Satori Daily as the site's chip, inside its sentence. An inline box sits on the line's baseline, so it is moved down
- * until its own words are on it. */
-function DailyChip() {
+/** The sentence on playing by hand, with Satori Daily as the site's chip among its words. A tappable box inside a Text is
+ * unreliable on Android, so the words are laid out one by one, each with its space, and the chip is one more of them. */
+function PlayNote({ play: [before, after] }) {
   const c = useColors();
+  const words = (text) => text.match(/\s*\S+\s*/g).map((word, i) => <T key={i} muted small>{word}</T>);
   return (
-    <Pressable accessibilityRole="link" accessibilityLabel="Satori Daily ↗" onPress={() => Linking.openURL(SATORI_DAILY_URL)}
-      style={{ borderWidth: 1, borderColor: c.btnLine, borderRadius: 99, paddingHorizontal: 9, backgroundColor: c.card, transform: [{ translateY: 5 }] }}>
-      <T small bold color={c.text} style={{ lineHeight: 18 }}>Satori Daily ↗</T>
-    </Pressable>
+    <View testID="base-play" accessible style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 12 }}>
+      {words(before)}
+      <Pressable accessibilityRole="link" accessibilityLabel="Satori Daily ↗" onPress={() => Linking.openURL(SATORI_DAILY_URL)}
+        style={{ borderWidth: 1, borderColor: c.btnLine, borderRadius: 99, paddingHorizontal: 9, backgroundColor: c.card }}>
+        <T small bold color={c.text} style={{ lineHeight: 18 }}>Satori Daily ↗</T>
+      </Pressable>
+      {words(after)}
+    </View>
   );
 }
 
@@ -84,7 +89,7 @@ function Receive({ a }) {
 }
 
 const Balance = ({ label, test, value, note }) => (
-  <View style={{ flex: 1, minWidth: 0 }}>
+  <View style={{ maxWidth: '100%' }}>
     <T muted style={{ fontSize: 12.8, lineHeight: 18 }}>{label}</T>
     <T big testID={test} numberOfLines={1} adjustsFontSizeToFit>{figure(value)}</T>
     {note ? <T testID={`${test}-days`} muted small>{note}</T> : null}
@@ -101,7 +106,7 @@ function BaseCard({ a }) {
       </CardHead>
       {b.error ? <Alert testID="base-error">{`The chain did not answer: ${b.error}`}</Alert> : null}
       {b.wallet.inSync === false ? <Alert testID="base-sync">{`Staking is out of sync. ${OUT_OF_SYNC}`}</Alert> : null}
-      <View testID="base-balance" style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
+      <View testID="base-balance" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 28, rowGap: 8, marginTop: 8 }}>
         <Balance label="SATORI" test="base-wallet-satori" value={b.wallet.satori} />
         <Balance label="ETH" test="base-wallet-eth" value={b.wallet.eth} />
         <Balance label="Preloaded" test="base-preloaded" value={b.alias.eth} note={daysText(b.alias.batchesLeft)} />
@@ -157,13 +162,7 @@ function StakeCard({ a }) {
         : <Button kind="primary" testID="base-stake" style={STAKE} disabled={busy} label={s.baseBusy === 'stake' ? BUSY.stake : 'Stake with this app'} onPress={() => a.walletAction('wallet-stake', 'baseDelegate')} />}>
         <T testID="base-stake-note" muted small>Staking lets this app predict with your wallet&apos;s SATORI every round. The SATORI stays in the wallet and earns.</T>
       </Beside>
-      {play ? (
-        <T testID="base-play" muted small style={{ marginTop: 12 }}>
-          {play[0]}
-          <DailyChip />
-          {play[1]}
-        </T>
-      ) : null}
+      {play ? <PlayNote play={play} /> : null}
       {b.pendingReferrer && !b.wallet.referral && !staked ? <Note testID="base-referral-note">{referralNote(shortHash(b.pendingReferrer))}</Note> : null}
       <Outcome a={a} card="stake" />
     </Card>
