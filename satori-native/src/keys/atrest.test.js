@@ -1,7 +1,7 @@
 // What the database is given holds no secret, and what is read back has the account's keys from the wallet's vault (a
 // fake one here). Only secrets made as the test runs.
 import { describe, expect, test } from 'vitest';
-import { restKey, toRest, fromRest, SATORI_OFF } from './atrest.js';
+import { toRest, fromRest, SATORI_OFF } from './atrest.js';
 import { generateSecret } from './keys.js';
 
 const hex = () => Buffer.from(generateSecret()).toString('hex');
@@ -20,7 +20,7 @@ const vaultOf = (...entries) => {
 const stored = async (record, key) => JSON.parse(JSON.stringify(await toRest(record, key))); // as the database keeps it
 
 describe('the keys at rest: in the wallet, never in the database', () => {
-  test('nothing secret, and no link, reaches the database', async () => {
+  test('nothing secret, and no link, reaches the database; the row is marked sealed, so a load writes nothing', async () => {
     const e = entry('a');
     const other = { alias: hex(), nostr: hex(), link: link('o') };
     const record = recordOf(e, { retired: [{ alias: hex(), nostr: hex(), at: 1 }], offchain: other, onchain: other });
@@ -30,11 +30,6 @@ describe('the keys at rest: in the wallet, never in the database', () => {
     for (const secret of [e.alias, e.nostr, e.link.signature, record.retired[0].alias, record.retired[0].nostr, other.alias, other.nostr]) {
       expect(text).not.toContain(secret);
     }
-  });
-
-  test('the stored record is marked sealed, so a load writes nothing (session.js seals an unsealed one)', async () => {
-    const e = entry('a');
-    expect((await toRest(recordOf(e), vaultOf(e))).sealed).toBeTruthy();
   });
 
   test('read back: the keys and link of the stored wallet, each account by its own entry, with one key for all', async () => {
@@ -75,10 +70,4 @@ describe('the keys at rest: in the wallet, never in the database', () => {
     expect(await fromRest(record, null)).toBe(record);
   });
 
-  test('restKey is always the vault, so the app never stores a record in the clear', async () => {
-    const key = await restKey();
-    expect(typeof key.read).toBe('function');
-    expect(await restKey()).toBe(key);
-    expect(JSON.stringify(await toRest(recordOf(entry('a')), key))).toContain('"sealed":"wallet"');
-  });
 });

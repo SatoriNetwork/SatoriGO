@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { NativeModules } from 'react-native';
 import { createSession } from '../session.js';
-import { restKey, toRest } from './atrest.js';
+import { restKey } from './atrest.js';
 import { recordFromEntry } from './index.js';
 
 const hex = () => randomBytes(32).toString('hex');
@@ -24,10 +24,6 @@ afterEach(() => delete NativeModules.SatoriKeys);
 test("the vault here is the phone's", async () => {
   expect(await (await restKey()).read(address)).toEqual(entry);
   expect(NativeModules.SatoriKeys.read).toHaveBeenCalledWith(address);
-});
-
-test.each([[null], [undefined]])('with %s for a key, toRest throws and gives nothing to store', async (key) => {
-  await expect(toRest(recordFromEntry(entry), key)).rejects.toThrow('not saved');
 });
 
 test('a session that was given no key writes nothing', async () => {

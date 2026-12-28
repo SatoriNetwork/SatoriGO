@@ -7,7 +7,6 @@
 //   signer: pubkey, evmAddress, signDigest(hash), signCentralLogin(challenge) (EIP-191, central's login), lock()
 // No signer hands out a private key, and the section holds none that moves the wallet's money.
 export { generateSecret, publicKey, evmAddress } from './keys.js';
-export { vault } from './vault';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { checkKey, generateSecret, publicKey, evmAddress, signDigest } from './keys.js';
 import { loginSignature } from '../central/login.js';
@@ -23,24 +22,15 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 /** The two jobs an alias does on the site, where each may have another alias of its own. */
 export const JOBS = ['offchain', 'onchain'];
 
-/** A signer over the alias's 32-byte secret; lock() wipes it. */
+/** A signer over the alias's 32-byte secret. */
 function signer(secret) {
   const pubkey = publicKey(secret);
-  const live = () => {
-    if (!secret) throw new Error('Locked');
-    return secret;
-  };
   return {
     pubkey,
     evmAddress: evmAddress(pubkey), // Base
-    get locked() { return secret === null; },
     /** A Base transaction's signature: the key never leaves this closure. */
-    signDigest: (hash) => signDigest(live(), hash),
-    signCentralLogin: (challenge) => loginSignature(live(), challenge),
-    lock() {
-      secret?.fill(0);
-      secret = null;
-    },
+    signDigest: (hash) => signDigest(secret, hash),
+    signCentralLogin: (challenge) => loginSignature(secret, challenge),
   };
 }
 
@@ -78,14 +68,6 @@ export function recordFromEntry(entry) {
   const { address, alias, nostr, link, created } = entry;
   return checkRecord({ v: RECORD_VERSION, created, alias, nostr, from: 'wallet',
     wallet: { kind: 'connected', address, rdns: SATORI_GO, name: 'Satori GO' }, link });
-}
-
-/**
- * The site makes a record from the keys an earlier version of it stored (db/schema.js, step 7). A phone's database never
- * held them, and the section reads no key file.
- */
-export async function recordFromRows() {
-  throw new Error('This app has no keys of an earlier version.');
 }
 
 function checkRecord(r) {

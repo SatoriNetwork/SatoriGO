@@ -2,7 +2,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { recoverMessageAddress, hashMessage } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { connectedRecord, recordFromEntry, recordFromRows, loadKeys, keepRetired, linkMessage, generateSecret, publicKey, evmAddress, vault } from './index.js';
+import { connectedRecord, recordFromEntry, loadKeys, keepRetired, linkMessage, generateSecret, publicKey, evmAddress } from './index.js';
 import { SATORI_OFF } from './atrest.js';
 import { nostrPubkey } from '../nostr/event.js';
 
@@ -50,13 +50,9 @@ describe('loadKeys: what the logic holds', () => {
     const d = keys.alias.signDigest(Buffer.from(hashMessage('x').slice(2), 'hex'));
     expect(d).toMatchObject({ r: expect.stringMatching(/^0x/), s: expect.stringMatching(/^0x/), v: expect.any(BigInt) });
   });
-  test('no signer hands out a private key, and a locked one signs nothing', async () => {
+  test('no signer hands out a private key', async () => {
     const { alias } = loadKeys(recordFromEntry(await anEntry()));
-    expect(Object.keys(alias).sort()).toEqual(['evmAddress', 'lock', 'locked', 'pubkey', 'signCentralLogin', 'signDigest']);
-    alias.lock();
-    expect(alias.locked).toBe(true);
-    expect(() => alias.signDigest(new Uint8Array(32))).toThrow('Locked');
-    expect(() => alias.signCentralLogin('x')).toThrow('Locked');
+    expect(Object.keys(alias).sort()).toEqual(['evmAddress', 'pubkey', 'signCentralLogin', 'signDigest']);
   });
   test("a record that is not the site's is refused", () => {
     expect(() => loadKeys(null)).toThrow('No keys stored.');
@@ -80,12 +76,5 @@ describe('the rest the copied logic imports', () => {
     const [a, b] = [recordFromEntry(await anEntry()), recordFromEntry(await anEntry())];
     expect(keepRetired(a, b, 5).retired).toEqual([{ alias: a.alias, nostr: a.nostr, at: 5 }]);
     expect(keepRetired(a, a)).toBe(a);
-  });
-  test('recordFromRows: a phone has no earlier keys to make a record from', async () => {
-    await expect(recordFromRows({ aliasYaml: 'x', walletYaml: 'y' })).rejects.toThrow('no keys of an earlier version');
-  });
-  test('the vault is handed on from here: in Node there is none, and that is a failed read, never "off"', async () => {
-    await expect(vault.read('0x' + '1'.repeat(40))).rejects.toThrow("could not be read");
-    await expect(vault.accounts()).rejects.toThrow("could not be read");
   });
 });
