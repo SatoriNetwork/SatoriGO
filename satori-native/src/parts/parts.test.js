@@ -5,7 +5,6 @@ import { state } from './state.js';
 import { DarkContext } from '../shell/frame.js';
 import { DARK, LIGHT } from './style.js';
 
-jest.mock('../neuron/base.js', () => ({ NEED_ALIAS_GAS: 'Before you can stake with this app, you must preload some gas.' }), { virtual: true });
 const dark = ({ children }) => <DarkContext.Provider value>{children}</DarkContext.Provider>;
 
 test('a fact is its label and value', async () => {

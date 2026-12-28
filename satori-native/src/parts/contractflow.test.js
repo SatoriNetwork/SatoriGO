@@ -1,4 +1,3 @@
-jest.mock('../neuron/play.js', () => require('./testStandIns.js').play, { virtual: true });
 import { predictedToday, contractChecks, gameNeeds } from './contractflow.js';
 
 const base = (o = {}) => ({ config: 'bundled', round: 20, play: 'auto', lastBatch: null, lastPlay: null,

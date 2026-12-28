@@ -4,11 +4,6 @@ import { state } from './state.js';
 import { removeWalletText, storageText } from './format.js';
 import { runsText } from './settings.js';
 
-jest.mock('../util.js', () => require('./testStandIns.js').util, { virtual: true });
-jest.mock('../neuron/health.js', () => require('./testStandIns.js').health, { virtual: true });
-jest.mock('../nostr/satori.js', () => require('./testStandIns.js').satori, { virtual: true });
-jest.mock('../chain/streamOrientation.js', () => require('./testStandIns.js').orientation, { virtual: true });
-
 // each sentence: what says it, in the app
 const SENTENCES = {
   "Settings' how Satori runs": [() => runsText(), "Satori predicts on its own while it's open, and once a day with the app closed."],

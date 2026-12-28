@@ -10,7 +10,7 @@ import { state } from '../parts/state.js';
 import { fakeSatori } from '../../test/fake-satori.js';
 import Safe from './Safe.js';
 
-jest.mock('../app.js', () => ({ NO_SIGNER: 'Unlock the wallet first' }));
+jest.mock('../platform/globals', () => require('../platform/store.js')); // its URL polyfill is Node's own URL here
 
 const V = evmAddress(publicKey(Uint8Array.from({ length: 32 }, () => 0x22)));
 const NEW = `0x${'ab'.repeat(20)}`;

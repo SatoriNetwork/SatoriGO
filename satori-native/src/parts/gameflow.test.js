@@ -1,8 +1,3 @@
-jest.mock('../util.js', () => require('./testStandIns.js').util, { virtual: true });
-jest.mock('../neuron/health.js', () => require('./testStandIns.js').health, { virtual: true });
-jest.mock('../nostr/satori.js', () => require('./testStandIns.js').satori, { virtual: true });
-jest.mock('../chain/streamOrientation.js', () => require('./testStandIns.js').orientation, { virtual: true });
-jest.mock('../chain/index.js', () => require('./testStandIns.js').chain, { virtual: true });
 import { queueOf, stepOf, played, favoritesIn, submitEarly, latestText, linePoints, nothingText, opensAgain, againText, pointAt, shownHistory, callOf, shownPlay } from './gameflow.js';
 import { UP, DOWN } from '../chain/index.js';
 

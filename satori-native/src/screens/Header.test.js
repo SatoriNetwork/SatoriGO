@@ -1,6 +1,4 @@
 // The section's header (the site's ui/view.js): its name, the account in use and Share, and no choice of light or dark.
-jest.mock('../neuron/health.js', () => require('../parts/testStandIns.js').health, { virtual: true });
-
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { state } from '../parts/state.js';

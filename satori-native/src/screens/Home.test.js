@@ -2,17 +2,11 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Animated, LayoutAnimation, StyleSheet } from 'react-native';
 import { emit } from '../traffic.js';
+import { NEED_ALIAS_GAS } from '../neuron/base.js';
 import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
 import { GLOW_MS } from '../parts/glow.js';
 import Home from './Home.js';
-
-jest.mock('../neuron/health.js', () => ({
-  ...require('../parts/testStandIns.js').health,
-  CHIP_OF: { central: 'network', base: 'contract', network: 'relays' },
-  fmtAgo: (s) => (s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`),
-}), { virtual: true });
-jest.mock('../neuron/base.js', () => ({ NEED_ALIAS_GAS: 'You must preload some gas.' }), { virtual: true });
 
 const NOW = 1_800_000_000;
 const channel = (text, o = {}) => ({ state: 'idle', tone: 'idle', text, ...o });
@@ -156,9 +150,9 @@ describe('the action card', () => {
   test('why staking or linking did not work, with Preload now while the gas is why', async () => {
     state.health = withCard();
     const a = await draw();
-    await set({ baseDid: 'stake', baseError: 'You must preload some gas.' });
+    await set({ baseDid: 'stake', baseError: NEED_ALIAS_GAS });
     // said by the card and by the wallet tile under it
-    expect(screen.getAllByText('You must preload some gas.')).toHaveLength(2);
+    expect(screen.getAllByText(NEED_ALIAS_GAS)).toHaveLength(2);
     await fireEvent.press(screen.getAllByRole('button', { name: 'Preload now' })[0]);
     expect(a.preloadNow).toHaveBeenCalled();
   });

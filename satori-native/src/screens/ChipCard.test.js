@@ -1,8 +1,5 @@
 // Home's chip cards (the site's ui/contract.js): the Satori Service, the Satori contract and the Satori Network, each its
 // picture, its words and its checks with their fixes.
-jest.mock('../neuron/base.js', () => ({ NEED_ALIAS_GAS: 'Before you can stake with this app, you must preload some gas.' }), { virtual: true });
-jest.mock('../neuron/play.js', () => require('../parts/testStandIns.js').play, { virtual: true });
-
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { state } from '../parts/state.js';

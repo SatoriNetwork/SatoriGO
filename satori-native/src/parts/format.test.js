@@ -1,7 +1,3 @@
-jest.mock('../util.js', () => require('./testStandIns.js').util, { virtual: true });
-jest.mock('../neuron/health.js', () => require('./testStandIns.js').health, { virtual: true });
-jest.mock('../nostr/satori.js', () => require('./testStandIns.js').satori, { virtual: true });
-jest.mock('../chain/streamOrientation.js', () => require('./testStandIns.js').orientation, { virtual: true });
 import {
   fmtNum, fmtWhen, pickIndexes, registrationText, networkLine, mismatchText, pollText, submitText, modelTitle,
   fmtCadence, shortKey, catalogTitle, relayText, relaysText, BLOCKED_NOTE, obsText, catalogMatch, predText,

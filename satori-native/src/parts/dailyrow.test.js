@@ -1,7 +1,3 @@
-jest.mock('../util.js', () => require('./testStandIns.js').util, { virtual: true });
-jest.mock('../neuron/health.js', () => require('./testStandIns.js').health, { virtual: true });
-jest.mock('../chain/streamOrientation.js', () => require('./testStandIns.js').orientation, { virtual: true });
-jest.mock('../nostr/satori.js', () => require('./testStandIns.js').satori, { virtual: true });
 // What Settings' row of the daily run says (src/ui/dailyrow.js), from the run's status (src/neuron/daily.js status())
 // and the app's wallets: where the phone app runs the job.
 import { dailySentence, dailyWhen, dailyRows } from './dailyrow.js';
