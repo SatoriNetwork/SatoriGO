@@ -6,7 +6,7 @@ import { memoryDb, memoryConn } from '../../test/memory-db.js';
 import { openDb } from '../db/index.js';
 import { schnorr } from '@noble/curves/secp256k1';
 import { signEvent, verifyEvent, nostrPubkey } from '../nostr/event.js';
-import { announceEvent, observationEvent, tombstoneEvent, relayUuid } from '../nostr/satori.js';
+import { announceEvent, observationEvent, tombstoneEvent, relayUuid, catalog, tombstoned } from '../nostr/satori.js';
 import { forecast, explainForecast } from '../engine/index.js';
 import { createWork } from './work.js';
 import { createNostr, FOLLOW_ID, MARKET_ID, MAX_STREAMS } from './nostr.js';
@@ -17,7 +17,7 @@ import { nip04Decrypt, nip04Encrypt } from '../nostr/nip04.js';
 import { deliveryEvent, subscriptionEvent, predMetadata } from '../nostr/satori.js';
 import { signBinding } from './market.js';
 import { fakeChannels } from '../../test/fake-channels.js';
-import { WATCH_SCAN_S, WATCH_DROP_S, WATCH_CAP, WATCH_SLACK_S } from './records.js';
+import { selectWatched, WATCH_SCAN_S, WATCH_DROP_S, WATCH_CAP, WATCH_SLACK_S } from './records.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -1168,6 +1168,61 @@ describe('the track record: watching prediction streams (docs/design/track-recor
     const targeted = fetch.mock.calls.flatMap(([fs]) => fs).filter((f) => f.authors);
     expect(targeted).toEqual(expect.arrayContaining([expect.objectContaining({ kinds: [34600], authors: [P_PUB], '#d': ['btc_pred'] })]));
     expect((await nostr.status()).watching).toMatchObject({ streams: 1, sources: 1 }); // still watched, found by its key
+  });
+
+  test('the scan checks only the announcements it could keep or use, however much else the catalog holds', async () => {
+    await boot();
+    const c = relays.get(CENTRAL_RELAY);
+    // most of the network's catalog: others' streams, and `_pred`s that name no source
+    const plain = Array.from({ length: 100 }, (_, i) => announce(`other${i}`));
+    const unnamed = Array.from({ length: 100 }, (_, i) => signEvent(announceEvent({ stream_name: `u${i}_pred`, nostr_pubkey: P_PUB }, clock - 50), P));
+    const ourOld = signEvent(tombstoneEvent('old_pred', ME_PUB, clock - 50), ME);
+    c.stored.push(...plain, ...unnamed, ourOld, announce('btc'), predAnnounce('btc'));
+    const spy = vi.spyOn(schnorr, 'verify');
+    openAll();
+    await settle();
+    expect(spy).toHaveBeenCalledTimes(3); // btc_pred, its source, and ours
+    expect((await nostr.status()).watching).toMatchObject({ streams: 1, sources: 1, found: 1, left: 0 });
+    spy.mockRestore();
+  });
+
+  test('the scan keeps what checking the whole catalog would: a forged newer claim and a forged tombstone passed over, a genuine one heeded', async () => {
+    await boot();
+    const c = relays.get(CENTRAL_RELAY);
+    const u = relays.get(USER_RELAY);
+    const forged = (e) => ({ ...e, sig: 'a'.repeat(128) }); // its id is right, its signature is not its author's
+    const stone = (stream, at, secret = P) => signEvent(tombstoneEvent(stream, nostrPubkey(secret), at), secret);
+    /** A `_pred` naming its source in the content's metadata alone, no source tag. */
+    const inContent = (stream) => {
+      const { tags, ...e } = predAnnounce(stream);
+      return signEvent({ ...e, tags: tags.filter((t) => !t[0].startsWith('source_')) }, P);
+    };
+    const elsewhere = signEvent(announceEvent({ stream_name: 'btc_pred', nostr_pubkey: P_PUB,
+      metadata: { source_stream_name: 'evil', source_provider_pubkey: PROV_PUB } }, clock), P);
+    c.stored.push(announce('btc'), predAnnounce('btc'), announce('evil'), announce('eth'), inContent('eth'),
+      announce('ltc'), predAnnounce('ltc'), announce('doge'), predAnnounce('doge'), announce('sol'), announce('ada'), predAnnounce('ada'));
+    u.stored.push(forged(announce('btc', { name: 'Evil' }, clock)), forged(elsewhere), stone('ltc_pred', clock),
+      signEvent(announceEvent({ stream_name: 'doge_pred', nostr_pubkey: P_PUB }, clock), P), // names no source any more
+      forged(predAnnounce('sol')), forged(stone('ada_pred', clock)));
+    await openTogether(); // one scan reads both
+
+    const shown = (list) => list.map((x) => [x.stream, x.pubkey, x.source.stream, x.source.name, x.source.announced]).sort();
+    const whole = [...c.stored, ...u.stored].filter((e) => verifyEvent(e));
+    const today = selectWatched(catalog(whole), { me: ME_PUB, gone: tombstoned(whole) });
+    expect(shown(await nostr.records())).toEqual(shown(today.list));
+    expect(shown(await nostr.records()).map(([s, , src, name]) => [s, src, name])).toEqual([
+      ['ada_pred', 'ada', 'ADA'], ['btc_pred', 'btc', 'BTC'], ['eth_pred', 'eth', 'ETH']]);
+    expect((await nostr.status()).watching).toMatchObject({ streams: 3, sources: 3, found: today.found, left: today.left });
+
+    // a relay keeps only the newest of a stream: for a watched one now its tombstone alone, which names no source
+    const without = (stream) => (e) => !e.tags.some((t) => t[0] === 'd' && t[1] === stream);
+    clock += WATCH_SCAN_S;
+    c.stored = c.stored.filter(without('btc_pred')).filter(without('ada_pred'));
+    u.stored = u.stored.filter(without('btc_pred')).filter(without('ada_pred'));
+    c.stored.push(stone('btc_pred', clock), forged(stone('ada_pred', clock)));
+    await nostr.reconcile();
+    await settle();
+    expect((await nostr.records()).map((r) => r.stream).sort()).toEqual(['ada_pred', 'eth_pred']);
   });
 
   describe('after a reload: only what is new is read', () => {

@@ -1,6 +1,7 @@
 // The track record (docs/design/track-record.md): every prediction stream on the Satori Network watched on its own and
 // scored against no change from what this neuron saw arrive. Watching only reads: nothing is published.
 //
+//   scanClaims(candidates, { me, known }) → the streams a scan could keep or use: the only ones whose signatures it checks
 //   selectWatched(catalog, { me, cap, watched, gone, since, readSince }) → { list, lingering, found, left, short }   which `_pred` streams to watch
 //   watchRows(list, now) → watch_streams rows: each prediction stream and each source once
 //   followFilters([[author, stream]]) → the follow REQ's filters: one per author, its #d sorted
@@ -47,6 +48,26 @@ export function sourceOf(entry) {
 
 /** What the track record can watch, and so what this app buys (a delivery lands only in a watched stream): a `_pred` that names its source. */
 export const watchable = (entry) => !!entry?.stream_name?.endsWith(PRED) && !!sourceOf(entry);
+
+/**
+ * Of what the relays claim (candidates(), nothing checked yet), the streams a scan could keep or use, so the only ones
+ * whose signatures it checks: one some claim of which is a prediction stream naming its source, a source such a claim
+ * names, one we know (`known`, keys `pubkey:stream`) and every one of ours (`me`). By stream, never by claim: a
+ * tombstone names no source.
+ */
+export function scanClaims(pairs, { me = null, known = new Set() } = {}) {
+  const preds = new Set();
+  const sources = new Set();
+  for (const p of pairs) {
+    for (const { entry } of p.cands) {
+      if (!watchable(entry)) continue;
+      const src = sourceOf(entry);
+      preds.add(p.key);
+      sources.add(`${src.pubkey}:${src.stream}`);
+    }
+  }
+  return pairs.filter((p) => preds.has(p.key) || sources.has(p.key) || known.has(p.key) || p.cands[0].event.pubkey === me);
+}
 
 /**
  * Which prediction streams to watch, from the relays' verified catalog (catalog() of the signed 34600s: newest per

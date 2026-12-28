@@ -6,6 +6,7 @@ import { openDb } from '../db/index.js';
 import { signEvent, nostrPubkey } from '../nostr/event.js';
 import { announceEvent, observationEvent, tombstoneEvent, KIND, relayUuid } from '../nostr/satori.js';
 import { createNostr, FOLLOW_ID, DIRECT_ID, MAX_OUT } from './nostr.js';
+import { WATCH_SCAN_S } from './records.js';
 
 vi.setConfig({ testTimeout: 60_000 });
 const ME = 'c6620f39a517c238736c840a187558a43f69e0876aa5e968d91e1ddddf480add'; // made for this test
@@ -50,14 +51,14 @@ const announce = (stream, { direct: tagged = true, secret = PROV, at = clock - 1
 };
 const observe = (stream, value, seq, secret = PROV) => signEvent(observationEvent({ stream, value, seq, timestamp: clock, now: clock }), secret);
 
-async function boot({ withDirect = true } = {}) {
+async function boot({ withDirect = true, relays = [USER_RELAY] } = {}) {
   db = await openDb(await memoryConn());
   made = new Map();
   timers = fakeTimers();
   direct = fakeDirect();
   nostr = createNostr({ db, key: { secret: ME, pubkey: ME_PUB }, aliasPubkey: '02' + 'ab'.repeat(32), central: () => ({
     relays: async () => [], relayConfig: async () => ({ max_streams: 60 }) }), makeRelay: fakeRelay, now, direct: withDirect ? direct : null,
-  defaults: { relays: [USER_RELAY], centralWrite: false }, setInterval: () => 0, clearInterval: () => {}, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, openWaitMs: 0 });
+  defaults: { relays, centralWrite: false }, setInterval: () => 0, clearInterval: () => {}, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout, openWaitMs: 0 });
   await nostr.start();
   made.get(USER_RELAY).open();
   await nostr.idle();
@@ -327,6 +328,19 @@ describe('a link joins as one more relay', () => {
     await boot();
     made.get(USER_RELAY).stored = [announce('s1')];
     await db.subscribeRelay({ uuid: relayUuid(PROV_PUB, 's1'), stream_name: 's1', provider_pubkey: PROV_PUB, name: 's1', cadence_seconds: 900, now: clock, predict: false });
+    await nostr.reconcile();
+    await nostr.idle();
+    expect(link()).toBeDefined();
+  });
+  test('the scan for prediction streams checks a followed stream too: a publisher that starts taking links gets one', async () => {
+    const [second, third] = ['ws://localhost:7779', 'ws://localhost:7780'];
+    await boot({ relays: [USER_RELAY, second, third] });
+    await follow('s1', { direct: false });
+    for (const url of [second, third]) made.get(url).open();
+    await nostr.idle();
+    // announced anew with the tag, on a relay the hourly pass does not ask (it asks two): only the scan reads it
+    made.get(third).stored = [announce('s1', { at: clock })];
+    clock += WATCH_SCAN_S;
     await nostr.reconcile();
     await nostr.idle();
     expect(link()).toBeDefined();

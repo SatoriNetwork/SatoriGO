@@ -28,7 +28,7 @@ import { UP, DOWN } from '../chain/index.js';
 import { explainForecast as engineForecast } from '../engine/index.js';
 import { createWork } from './work.js';
 import { createOutbox } from './outbox.js';
-import { createWatch, followFilters, watchable, WATCH_SCAN_S, WATCH_SLACK_S, WATCH_CAP } from './records.js';
+import { createWatch, followFilters, watchable, scanClaims, WATCH_SCAN_S, WATCH_SLACK_S, WATCH_CAP } from './records.js';
 import { errorWords, isRelayUrl, serial, paced } from '../util.js';
 import { EPOCH } from '../central/index.js';
 import { RELAY_WINDOW, cadenceOf } from '../window.js';
@@ -84,7 +84,7 @@ export const contractCalls = (games, at) => (games ?? []).filter((g) => g.direct
  * @param {boolean} [o.ws] whether the page's CSP allows ws:// (the dev server's does; a build's does not: csp.js)
  * @param {() => void} [o.onRecords] a watched stream's observation kept: the track records changed (records())
  * @param {() => boolean} [o.scanWanted] whether the scan for prediction streams is wanted now (it is for a screen's
- * pages): it checks every event it reads, minutes of work on a phone
+ * pages): it reads tens of thousands of announcements from each relay
  * @param {object} [o.alias] our signer (the market's vouchers, binding, settle, close, withdraw); o.walletAddress the
  * seller's payee; o.wallet() the wallet while unlocked (a Buy); o.chain() the channel client (src/neuron/base.js channels())
  */
@@ -680,6 +680,12 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     return scanning;
   }
 
+  /** Of a stream's claims (candidates(): newest first), the first whose id and signature check: its announcement, or null. */
+  async function newestChecked({ cands }) {
+    for (const c of cands) if (await paced(() => verifyEvent(c.event, checked))) return c;
+    return null;
+  }
+
   /**
    * The catalog's first `limit` entries matching `query` (and `filter`, a test of an entry), each announcement's signature
    * checked only when it is a candidate to show: the pairs newest first by their newest claim, each pair's claims newest
@@ -701,11 +707,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     step(0, wanted);
     for (const p of possible) {
       if (list.length >= limit) break;
-      let win = null;
-      for (const c of p.cands) {
-        const good = await paced(() => verifyEvent(c.event, checked));
-        if (good) { win = c; break; }
-      }
+      const win = await newestChecked(p);
       if (win && ok(win.entry)) {
         list.push(win.entry);
         step(list.length, wanted);
@@ -770,12 +772,24 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
         }
       }));
     }
-    /** What they sent, checked: the catalog, its tombstones, who sent what. */
+    /**
+     * What they sent, checked: the catalog, its tombstones, who sent what. Of the catalog only what the scan could keep
+     * or use (scanClaims), a check for each stream: a signature takes some 50 ms on a phone, and the relays hold tens of
+     * thousands.
+     */
     async function merged() {
       const from = new Map();
       const read = asked.filter((e) => got.has(e.url)); // in the relays' order, whichever answered first
       for (const { url } of read) for (const ev of got.get(url)) from.set(ev.id, [...new Set([...(from.get(ev.id) ?? []), url])]);
-      const signed = await genuine(read.flatMap((e) => got.get(e.url)), (done, total) => step('verify', done, total));
+      const mine = new Set([...(await followed()).map(([p, s]) => `${p}:${s}`), ...market.bought()]);
+      const claims = scanClaims(candidates(read.flatMap((e) => got.get(e.url))), { me: key.pubkey, known: mine });
+      const signed = [];
+      step('verify', 0, claims.length);
+      for (const [i, claim] of claims.entries()) {
+        const win = await newestChecked(claim);
+        if (win) signed.push(win.event);
+        if ((i + 1) % VERIFY_SLICE === 0 || i + 1 === claims.length) step('verify', i + 1, claims.length);
+      }
       return { list: catalog(signed), gone: tombstoned(signed), from, reached: [...got.keys()], at,
         cut: read.filter((e) => got.get(e.url).cut).map((e) => e.url), partial: [...got.keys()].some((u) => recent.has(u)) };
     }
