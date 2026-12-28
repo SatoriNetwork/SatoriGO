@@ -2,7 +2,8 @@
 # The Hermes smoke: does the copied logic run in the phone's own engine? The tests run in Node, so a thing Node has and
 # Hermes lacks would pass them all. Builds the app with its React Native part on and the smoke's entry (entry.js) as its
 # JavaScript, as an app of its own (…hermes: no other app's data is touched), installs it on the connected phone or
-# emulator, has the job that starts React Native with no screen run, prints the one line it answers with and removes it:
+# emulator, has its own job (android/) start the day's task with no screen, prints the one line it answers with and
+# removes it:
 #   SatoriSmoke: PASS day=<ms of one day's run> modules=<loaded> predictions=<sent>/<of> games=<on the contract>
 #   SatoriSmoke: FAIL …
 # Exit 0 on PASS. Needs what an app build needs (Android SDK and NDK, JDK, SATORI_TEST_KEY_DIR, `npm ci` here and at the
@@ -15,7 +16,7 @@ ADB=${ADB:-adb}
 INSTALL=${INSTALL:-$ADB install -r}
 GRADLE=${GRADLE:-./gradlew}
 PKG=com.satori.wallet.hermes
-JOB=7304 # SatoriNativeJob's
+JOB=7399 # SmokeJob's
 
 abi=$($ADB shell getprop ro.product.cpu.abi | tr -d '\r')
 node "$here/modules.mjs"
@@ -28,14 +29,14 @@ log=$android/app/build/hermes-smoke.log
 $ADB uninstall $PKG >/dev/null 2>&1 || true # a run starts with no database and no settings
 $INSTALL "$android/app/build/outputs/apk/qa/app-qa.apk"
 trap '$ADB uninstall $PKG >/dev/null' EXIT
-# the job is asked for by the smoke's own receiver (android/), then forced
+# the job is asked for by the smoke's receiver, then forced
 $ADB logcat -c
 $ADB shell am broadcast --include-stopped-packages -n $PKG/com.satori.wallet.satorinative.SmokeReceiver >/dev/null
 # an app never opened is in Android's NEVER bucket, where the quota holds a job back, forced or not
 $ADB shell am set-standby-bucket $PKG active
 $ADB shell cmd jobscheduler run -f $PKG $JOB
 line=
-for _ in $(seq 100); do
+for _ in $(seq 160); do # 8 minutes, the day's limit (Daily.LIMIT_MS)
   sleep 3
   $ADB logcat -d >"$log"
   line=$(grep -m1 -o 'SatoriSmoke: .*' "$log" || true)
@@ -43,5 +44,5 @@ for _ in $(seq 100); do
   if grep -q "FATAL EXCEPTION\|Fatal signal" "$log" && grep -q "Process: $PKG\|($PKG)\|>>> $PKG" "$log"; then line='SatoriSmoke: FAIL the app crashed'; break; fi
 done
 echo "full log: $log"
-echo "${line:-SatoriSmoke: FAIL no answer in 5 minutes}"
+echo "${line:-SatoriSmoke: FAIL no answer in 8 minutes}"
 [[ $line == 'SatoriSmoke: PASS'* ]]

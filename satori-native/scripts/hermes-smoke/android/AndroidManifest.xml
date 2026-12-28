@@ -7,5 +7,9 @@
             android:name="com.satori.wallet.satorinative.SmokeReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <service
+            android:name="com.satori.wallet.satorinative.SmokeJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

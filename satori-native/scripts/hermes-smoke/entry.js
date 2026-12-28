@@ -1,4 +1,4 @@
-// The smoke's bundle: the app's own entry, then in place of the proof's task one that loads every copied module in the
+// The smoke's bundle: the app's own entry, then in place of the day's task one that loads every copied module in the
 // phone's engine and runs one recorded day (../../test/day.js) by app().runDaily(), as the day's job does. It answers in
 // one line of logcat: `SatoriSmoke: PASS day=<ms> …` or `SatoriSmoke: FAIL …`. Built by run.sh only.
 import '../../index.js';
@@ -46,5 +46,5 @@ async function smoke() {
   console.log(`SatoriSmoke: ${failed.length ? 'FAIL' : 'PASS'} ${told} ${failed.slice(0, 3).join(' | ')}`.trim());
 }
 
-// the proof's job (SatoriNativeJob) is what starts React Native with no screen: run.sh forces it
-AppRegistry.registerHeadlessTask('SatoriProof', () => smoke);
+// under the day's task's name: the smoke's job (android/SmokeJob.kt) starts it as the app's daily job starts that one
+AppRegistry.registerHeadlessTask('SatoriDaily', () => smoke);

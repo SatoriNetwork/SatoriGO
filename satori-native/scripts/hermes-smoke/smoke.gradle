@@ -1,5 +1,5 @@
 // The smoke is an app of its own on the phone (its id ends in .hermes): its database and settings are its own, and it can
-// be removed after a run with no app's data lost. It has one thing the app has not: android/, what asks for the job.
+// be removed after a run with no app's data lost. It has one thing the app has not: android/, its own job and what asks for it.
 def ours = new File(buildscript.sourceFile.parentFile, 'android')
 gradle.beforeProject { project ->
     if (project.path == ':app') {
