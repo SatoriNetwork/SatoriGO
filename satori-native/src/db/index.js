@@ -71,7 +71,7 @@ async function migrate(conn) {
       return version;
     }
     throw Object.assign(new Error(`This database was written by a newer version of Satori (schema ${version}; this version knows `
-      + `${MIGRATIONS.length}) in a way this version can't read. Reload to get the newer version; offline, connect first.`), { newer: true });
+      + `${MIGRATIONS.length}) in a way this version can't read. Update the app to open it.`), { newer: true });
   }
   for (; version < MIGRATIONS.length; version++) {
     const step = MIGRATIONS[version];

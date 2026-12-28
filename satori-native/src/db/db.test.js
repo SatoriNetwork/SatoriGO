@@ -63,7 +63,7 @@ test('a database from a newer app version is refused, not migrated, unless its l
     if (min === undefined) await conn.run("DELETE FROM meta WHERE key = 'schema_min'");
     else await newer.set('schema_min', min);
     await expect(openDb(conn)).rejects.toThrow(`This database was written by a newer version of Satori (schema ${MIGRATIONS.length + 2}; `
-      + `this version knows ${MIGRATIONS.length}) in a way this version can't read. Reload to get the newer version; offline, connect first.`);
+      + `this version knows ${MIGRATIONS.length}) in a way this version can't read. Update the app to open it.`);
   }
 });
 
