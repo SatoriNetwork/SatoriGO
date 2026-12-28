@@ -2,7 +2,7 @@
 // name with a star, its latest value, its line, and two big buttons, down and up. A swipe left skips, right goes back;
 // every move slides, the screen following the finger. Then the submit screen, and Sent. While the app plays on its own
 // the game is greyed out under the switch to play by hand. The flow is parts/gameflow.js, the swipe parts/swipe.js.
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Dimensions, Easing, LayoutAnimation, Linking, Pressable, ScrollView, View } from 'react-native';
 import { SATORI_DAILY_URL } from '../chain/config.js';
 import { DOWN, UP } from '../chain/index.js';
@@ -390,6 +390,12 @@ export default function Game({ a }) {
   const g = s.game;
   const view = viewOf(g);
   const manual = s.base.play === 'manual';
+  const [shade] = useState(() => new Animated.Value(manual ? 1 : 0.4)); // greyed while it is not yours to play
+  useEffect(() => {
+    const run = Animated.timing(shade, { toValue: manual ? 1 : 0.4, duration: 300, easing: Easing.out(Easing.ease), useNativeDriver: true });
+    run.start();
+    return () => run.stop();
+  }, [manual, shade]);
   const reduced = useReducedMotion();
   const width = useRef(Dimensions.get('window').width);
   const m = useMoves(a, width);
@@ -405,9 +411,9 @@ export default function Game({ a }) {
   const gone = left && (left.screen === 'submit' ? <Submit d={left.data} /> : left.whole ? <Play d={left.data} /> : <Stream d={left.data} />);
   return (
     <View testID="game-tab" style={{ flex: 1, minHeight: 380 }}>
-      <View testID="game-board" pointerEvents={manual ? 'auto' : 'none'} importantForAccessibility={manual ? 'auto' : 'no-hide-descendants'}
+      <Animated.View testID="game-board" pointerEvents={manual ? 'auto' : 'none'} importantForAccessibility={manual ? 'auto' : 'no-hide-descendants'}
         onLayout={(e) => void (width.current = e.nativeEvent.layout.width)}
-        style={[{ flex: 1, marginHorizontal: -GUTTER, paddingHorizontal: GUTTER, paddingBottom: 8, overflow: 'hidden' }, !manual && { opacity: 0.4, filter: [{ grayscale: 1 }] }]}>
+        style={[{ flex: 1, marginHorizontal: -GUTTER, paddingHorizontal: GUTTER, paddingBottom: 8, overflow: 'hidden', opacity: shade }, !manual && { filter: [{ grayscale: 1 }] }]}>
         {view === 'loading' ? <Message><T muted center>Reading the games…</T></Message> : null}
         {view === 'error' ? (
           <Message>
@@ -430,7 +436,7 @@ export default function Game({ a }) {
           </Animated.View>
         ) : null}
         {left?.whole ? <Leaving shift={m.goneShift} style={{ paddingHorizontal: GUTTER, paddingBottom: 8 }}>{gone}</Leaving> : null}
-      </View>
+      </Animated.View>
       {s.base.play === 'auto' ? <Switch a={a} /> : null}
     </View>
   );

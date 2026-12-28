@@ -1,6 +1,6 @@
 // Home, in each state the site's ui/home.js has, and each of its controls calling the action it calls there.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { AccessibilityInfo, Animated, LayoutAnimation, StyleSheet } from 'react-native';
 import { emit } from '../traffic.js';
 import { state } from '../parts/state.js';
 import { LIGHT } from '../parts/style.js';
@@ -67,6 +67,18 @@ describe('the health', () => {
     await set({ central: { polling: true } });
     await press('health-check-in');
     expect(a.pollNow).toHaveBeenCalledTimes(1);
+  });
+
+  test('a change of tone eases its colours over, from the tone before', async () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    await draw();
+    const eased = () => timing.mock.calls.filter(([, o]) => o.toValue === 1 && o.duration === 300).length;
+    expect(eased()).toBe(0);
+    await set({ hero: { key: 'poll', working: true, status: 'idle', tone: 'working', title: 'Predicting', line: 'Fetching today’s observations…' } });
+    expect(eased()).toBe(1);
+    await set({ hero: { key: 'poll', working: true, status: 'warn', tone: 'warn', title: 'Predicting', line: 'Fetching today’s observations…' } });
+    expect(eased()).toBe(2);
+    timing.mockRestore();
   });
 
   test('its quiet notices, each with its age', async () => {
@@ -244,6 +256,24 @@ describe('the three connections', () => {
     await set({ chipOpen: 'contract' });
     expect(screen.getByTestId('chip-contract').props.accessibilityState).toMatchObject({ expanded: true });
     expect(screen.getByTestId('contract-arrow')).toBeTruthy(); // its card, under the chips
+  });
+
+  test('a chip’s card eases open and shut, and not with less motion asked for', async () => {
+    const eases = jest.spyOn(LayoutAnimation, 'configureNext');
+    const { unmount } = await render(<Home a={actions()} />);
+    eases.mockClear();
+    await set({ chipOpen: 'relays' });
+    expect(eases).toHaveBeenCalledTimes(1);
+    await set({ chipOpen: '' });
+    expect(eases).toHaveBeenCalledTimes(2);
+    await unmount();
+    const reduced = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    await draw();
+    eases.mockClear();
+    await set({ chipOpen: 'relays' });
+    expect(eases).not.toHaveBeenCalled();
+    reduced.mockRestore();
+    eases.mockRestore();
   });
 
   test('glows while its channel has traffic, and stops after', async () => {

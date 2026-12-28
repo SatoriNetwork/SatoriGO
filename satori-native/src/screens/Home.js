@@ -82,18 +82,20 @@ function Hero({ a, s }) {
   const stale = cachedNow(s);
   const checkIn = !stale && !v.working && !!h.checkIn;
   const notices = h.notices ?? [];
-  // At rest the hero turns to its sky from the tone before it.
-  const from = v.tone === 'idle' ? v.from : null;
+  // Its colours ease over from the tone before: at rest to its sky, and from one tone to another.
+  const [tones, setTones] = useState({ was: v.tone, is: v.tone });
+  if (tones.is !== v.tone) setTones({ was: tones.is, is: v.tone });
+  const from = (v.tone === 'idle' && v.from) || (tones.was !== v.tone ? tones.was : null);
   const before = from ? toneOf(c, { tone: from }) : look;
   const [rest] = useState(() => new Animated.Value(1));
   useEffect(() => {
     if (!from) return void rest.setValue(1);
     rest.setValue(0);
-    const duration = from === 'working' || from === 'critical' ? 1000 : 300;
+    const duration = v.tone === 'idle' && (from === 'working' || from === 'critical') ? 1000 : 300;
     const run = Animated.timing(rest, { toValue: 1, duration, easing: Easing.out(Easing.ease), useNativeDriver: false });
     run.start();
     return () => run.stop();
-  }, [from, rest]);
+  }, [from, v.tone, rest]);
   const fade = (x, y) => (from ? rest.interpolate({ inputRange: [0, 1], outputRange: [x, y] }) : y);
   useEase(`${v.title}|${v.line}|${stale}|${notices.length}`, reduced);
   const ink = fade(before.ink, look.ink);
@@ -295,6 +297,7 @@ function Chip({ a, s, id, name, live, reduced }) {
 
 function Chips({ a, s }) {
   const reduced = useReducedMotion();
+  useEase(s.chipOpen, reduced);
   const live = useGlow(reduced);
   const chip = (id, name) => <Chip a={a} s={s} id={id} name={name} live={live[id]} reduced={reduced} />;
   return (

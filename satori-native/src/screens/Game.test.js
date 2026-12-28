@@ -1,6 +1,6 @@
 // The Game, in each state the site's ui/game.js has, with its swipes, and each control calling the action it calls there.
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { Linking, StyleSheet } from 'react-native';
+import { Animated, Linking, StyleSheet } from 'react-native';
 import { DOWN, UP } from '../chain/index.js';
 import { SATORI_DAILY_URL } from '../chain/config.js';
 import { state } from '../parts/state.js';
@@ -91,6 +91,15 @@ describe('the states', () => {
     expect(a.setPlay).toHaveBeenCalledWith('manual');
     await press('play-keep');
     expect(a.go).toHaveBeenCalledWith('home');
+  });
+
+  test('its grey eases away when it is yours to play', async () => {
+    state.base = base({ play: 'auto' });
+    await draw();
+    const timing = jest.spyOn(Animated, 'timing');
+    await set({ base: base({ play: 'manual' }) });
+    expect(timing.mock.calls.filter(([, o]) => o.toValue === 1 && o.duration === 300)).toHaveLength(1);
+    timing.mockRestore();
   });
 
   test('how it plays not read yet: inert, no card', async () => {
