@@ -24,7 +24,12 @@ const theSection = createStart(() => app());
 function useKeyboardUp() {
   const [up, setUp] = useState(false);
   useEffect(() => {
-    const heard = [['keyboardDidShow', true], ['keyboardDidHide', false]].map(([event, is]) => Keyboard.addListener(event, () => setUp(is)));
+    // A show with no height takes no room, and counts as down: with a hardware keyboard Android says one is shown
+    // and draws none.
+    const heard = [
+      Keyboard.addListener('keyboardDidShow', (event) => setUp(event.endCoordinates.height > 0)),
+      Keyboard.addListener('keyboardDidHide', () => setUp(false)),
+    ];
     return () => heard.forEach((one) => one.remove());
   }, []);
   return up;

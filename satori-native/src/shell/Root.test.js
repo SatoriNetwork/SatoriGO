@@ -159,6 +159,21 @@ test('the bar is gone while the keyboard is up, over a screen drawn anew too, an
   await act(() => Dimensions.set({ window: was, screen: was }));
 });
 
+// With a hardware keyboard Android says the keyboard is shown and draws none: its height is then nothing, or less than
+// nothing by the room of the phone's own bar.
+test('a keyboard shown with no height takes no room, so the bar stays', async () => {
+  const shown = (height) => act(() => { DeviceEventEmitter.emit('keyboardDidShow', { endCoordinates: { height } }); });
+  await open();
+  for (const height of [0, -48]) {
+    await shown(height);
+    expect(has('bar')).toBe(true);
+  }
+  await shown(300);
+  expect(has('bar')).toBe(false);
+  await shown(0);
+  expect(has('bar')).toBe(true);
+});
+
 // The activity can be made anew with the JavaScript going on (the phone's font size changed): the new view is never
 // told of a keyboard that went down before it.
 test('a section made anew has its bar, though the keyboard went down unheard', async () => {
