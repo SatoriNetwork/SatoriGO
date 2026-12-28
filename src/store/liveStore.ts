@@ -4814,6 +4814,10 @@ export const useLiveStore = create<LiveState>((set, get) => ({
     const closedMonero = get().monero.host?.walletId === id;
     if (closedMonero) await get().closeMoneroHost();
 
+    // Its Satori keys go before the record is written, so that an app killed between leaves none without a wallet.
+    // A removal that then fails has lost only the keys, and the tab asks again.
+    if (doomed) await forgetLeftSatoriKeys(listed.filter((w) => w.id !== id), true);
+
     try {
       await svc.removeWallet(id);
     } catch (err) {
@@ -4829,7 +4833,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
 
     const wallets = await svc.listWallets();
     await forgetLeftPasswords(wallets, !!doomed && listed.length === 1);
-    await forgetLeftSatoriKeys(wallets, !!doomed && listed.length === 1);
 
     // Reclaim the removed wallet's transaction caches. These are by far the
     // biggest values the extension writes (thousands of classified txs per

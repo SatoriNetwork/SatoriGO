@@ -84,6 +84,19 @@ describe('an account leaving the wallet', () => {
     expect(on()).toEqual([]);
   }, 30_000);
 
+  it('takes the last wallet’s keys before its record is written, so an app killed between leaves none', async () => {
+    await liveService().import(ABANDON, PW, 'mainnet', 'First', '', evm);
+    phone.kept = new Set(await addresses());
+    const atWrite: number[] = [];
+    const set = storage.set.bind(storage);
+    storage.set = async (key, value) => {
+      if (key === 'liveWallets') atWrite.push(phone.kept.size);
+      await set(key, value);
+    };
+    await remove('First');
+    expect(atWrite).toEqual([0]);
+  }, 30_000);
+
   it('keeps them while another wallet in the app is the same account', async () => {
     await liveService().import(ABANDON, PW, 'mainnet', 'First', '', evm);
     await liveService().importPrivateKey(ABANDON_KEY, PW, 'mainnet', 'Its key', evm);
