@@ -2,7 +2,7 @@
 // Claimable, Details, and the accounts. Send is the wallet's own screen, so a line says so where the form was.
 import { Linking, Pressable, View } from 'react-native';
 import { BUY_URL, DEFAULTS, SATORI_DAILY_URL } from '../chain/config.js';
-import { asksNoStake } from '../parts/contractflow.js';
+import { asksNoStake, cannotStake, cannotStakeText, canSign } from '../parts/contractflow.js';
 import { MAINNET, SATORI_OLD_TOKEN_ADDRESS } from '../chain/mainnet.js';
 import { OUT_OF_SYNC } from '../neuron/base.js';
 import { Qr } from '../parts/draw.js';
@@ -155,11 +155,12 @@ function StakeCard({ a }) {
   const busy = !!s.baseBusy;
   return (
     <Card testID="wallet-stake-card">
-      <Fact label="Staking" test="base-staking">{notStaked ? (b.signer === false ? 'Not staked' : 'Not staked: Stake with this app, below') : delegationText(b)}</Fact>
-      <Beside style={{ marginTop: 6 }} side={staked
+      <Fact label="Staking" test="base-staking">{notStaked ? (canSign(b) ? 'Not staked: Stake with this app, below' : 'Not staked') : delegationText(b)}</Fact>
+      <Beside style={{ marginTop: 6 }} side={!canSign(b) ? null : staked
         ? <Button testID="base-unstake" style={STAKE} disabled={busy} label={s.baseBusy === 'unstake' ? 'Unstaking…' : 'Unstake'} onPress={() => a.walletAction('wallet-stake', 'baseUndelegate')} />
         : <Button kind="primary" testID="base-stake" style={STAKE} disabled={busy} label={s.baseBusy === 'stake' ? 'Staking…' : 'Stake with this app'} onPress={() => a.walletAction('wallet-stake', 'baseDelegate')} />}>
-        <T testID="base-stake-note" muted small>Staking lets this app predict with your wallet&apos;s SATORI every round. The SATORI stays in the wallet and earns.</T>
+        <T testID="base-stake-note" muted small>{cannotStake(b) ? cannotStakeText(b)
+          : "Staking lets this app predict with your wallet's SATORI every round. The SATORI stays in the wallet and earns."}</T>
       </Beside>
       {play ? <PlayNote play={play} /> : null}
       {b.pendingReferrer && !b.wallet.referral && !staked ? <Note testID="base-referral-note">{referralNote(shortHash(b.pendingReferrer))}</Note> : null}

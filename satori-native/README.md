@@ -123,11 +123,11 @@ A page gets the prop `a`, the app's actions: `a.go('models')` opens a page, `a.g
 
 - `<Section id="streams">`: what `a.go(page, 'streams')` scrolls to
 - `useFold(...ids)`: a `Fold`'s `open` and `onToggle`, for one that is or holds a section of those names, so asking for it opens it
-- `useBack(open, close)`: while `open`, Android's Back calls `close` (a list, a question). An open model or stream needs none
+- `useBack(open, close)`: while `open`, Android's Back calls `close` (a list, a question). An open model needs none
 - `useDark()`: whether the section is dark
 - `HEADING_FONT`: a heading's face, the logo's (Zen Maru Gothic), spread into its style
 
-Back closes the menu, then what the page has open, then an open stream; then it returns along the pages been to, as the site's history does, a model being a page of its own. At the first page it is the wallet's.
+Back closes the menu, then what the page has open; then it returns along the pages been to, as the site's history does, a model being a page of its own and a stream's detail no step of it. At the first page it is the wallet's.
 
 In a test a page renders alone, with a stand-in for `a`.
 

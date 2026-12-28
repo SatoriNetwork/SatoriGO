@@ -12,10 +12,11 @@ const WALLET = '0x1111111111111111111111111111111111111111';
 const ALIAS = '0x2222222222222222222222222222222222222222';
 const REF = '0x3333333333333333333333333333333333334444';
 const actions = () => Object.fromEntries(['toggleContractQr', 'copy', 'baseRefresh', 'walletAction', 'preloadNow', 'switchWallet'].map((k) => [k, jest.fn()]));
+const UNREAD = JSON.parse(JSON.stringify(state.base)); // parts/state.js's own, before any read
 const base = (o = {}) => {
   const b = JSON.parse(JSON.stringify(state.base));
   return {
-    ...b, config: 'bundled', round: 7, rpc: ['https://rpc.example'], explorer: 'https://scan.test', error: '',
+    ...b, signer: true, config: 'bundled', round: 7, rpc: ['https://rpc.example'], explorer: 'https://scan.test', error: '',
     alias: { ...b.alias, address: ALIAS, eth: '0.001', batchesLeft: 12, preload: '0.002' },
     wallet: { ...b.wallet, address: WALLET, eth: '0.5', satori: '20', staked: 'none' },
     claimable: { rewards: '0', drop: '0', airdrop: '0', total: '0' },
@@ -222,14 +223,27 @@ test('the balances are packed to the left, as on the website', async () => {
   for (const column of byId('base-balance').children) expect(look(column).flex).toBeUndefined();
 });
 
-test('with no signer, nothing on the Staking card asks a person to stake or unstake; the buttons answer as before', async () => {
+test('with no signer, the Staking card offers no Stake and no Unstake, and says why as the Contract page does', async () => {
   state.base = base({ signer: false });
-  const a = await draw();
+  await draw();
   expect(byId('base-staking')).toHaveTextContent('Not staked', { exact: true });
+  expect(byId('base-stake-note')).toHaveTextContent("Not staked: staking can't be done in the app yet.", { exact: true });
+  expect(screen.queryByTestId('base-stake')).toBeNull();
   expect(screen.queryByTestId('base-play')).toBeNull();
-  await press('Stake with this app');
-  expect(a.walletAction).toHaveBeenLastCalledWith('wallet-stake', 'baseDelegate');
+  await set({ base: base({ signer: false, wallet: wallet({ staked: 'other' }) }) });
+  expect(byId('base-stake-note')).toHaveTextContent("Your wallet is staked with another address, and staking can't be done in the app yet.", { exact: true });
+  expect(screen.queryByTestId('base-stake')).toBeNull();
   await set({ base: base({ signer: false, wallet: wallet({ staked: 'alias' }) }) });
+  expect(screen.queryByTestId('base-unstake')).toBeNull();
   expect(byId('base-play')).toHaveTextContent("so it can't also play", { exact: false });
   expect(byId('base-play')).not.toHaveTextContent('Unstake', { exact: false });
+});
+
+test('before the first read says whether there is a signer, the Staking card offers nothing', async () => {
+  state.base = UNREAD;
+  await draw();
+  expect(screen.queryByTestId('base-stake')).toBeNull();
+  expect(screen.queryByTestId('base-unstake')).toBeNull();
+  await set({ base: base() });
+  expect(byId('base-stake')).toBeTruthy();
 });

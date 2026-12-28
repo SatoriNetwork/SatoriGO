@@ -5,6 +5,8 @@ import { playerOf } from '../neuron/play.js';
 /** A prediction went to the contract this round: the app's batch, or the game played by hand. */
 export const predictedToday = (b) => b?.round != null && (b.lastBatch?.round === b.round || b.lastPlay?.round === b.round);
 
+/** What only the wallet's signature does (Stake, Unstake, Vote) is offered where the status says there is a signer. */
+export const canSign = (b) => b.signer === true;
 /** No signer and not read as staked with the app: nothing asks for a stake or for funds to make one. */
 export const asksNoStake = (b) => b.signer === false && b.wallet?.staked !== 'alias';
 /** And the stake is read, so it is said. Unread (null: offline, a slow RPC) is not "not staked". */

@@ -180,7 +180,7 @@ test('with the chain not answering, no page says the account is not staked, or a
   await settle();
   await until(() => expect(state.base.error).toBeTruthy());
   expect(state.base).toMatchObject({ signer: false, config: expect.anything(), wallet: { staked: null } });
-  // the Staking card's own button stays, and refuses when pressed; these are the sentences
+  // these are the sentences
   const claims = /not staked|sends no predictions|can't be done|can't play|then stake with|until you stake|at least 1 SATORI|Preload gas|needs a little Base ETH/i;
   const said = () => screen.queryAllByText(claims, { includeHiddenElements: true }).map((e) => [e.props.children].flat().join(''));
   const seen = {};
@@ -313,8 +313,10 @@ test('Satori Contract and Wallet', async () => {
   await says('base-rpc', 'rpc.test');
   expect(screen.getAllByTestId('wallet-row')).toHaveLength(1);
   await says('wallets', 'Savings');
-  await press(id('base-stake'));
-  await says('base-action-error', "This can't be done in the app yet.");
+  // no signer: the card says why and offers neither act
+  await says('base-stake-note', "Not staked: staking can't be done in the app yet.");
+  expect(screen.queryByTestId('base-stake')).toBeNull();
+  expect(screen.queryByTestId('base-unstake')).toBeNull();
 });
 
 test('Streams and Market: a stream followed, predicted and sold, a buyer and what was bought', async () => {
@@ -328,8 +330,8 @@ test('Streams and Market: a stream followed, predicted and sold, a buyer and wha
   await until(() => expect(screen.getAllByTestId('vote-stream').length).toBeGreaterThan(0));
   await says('votes-status', 'voted in all');
   await shows('gold');
-  await press(id('vote-open'));
-  await says('vote-balance', 'Balance: 25 SATORI');
+  expect(screen.queryByTestId('vote-open')).toBeNull(); // a vote is the wallet's to sign, and there is no signer
+  expect(Number(state.votes.balance)).toBe(25);
 
   await press(screen.getByText(/^Network Streams ·/));
   await until(() => expect(screen.getAllByTestId('catalog-row')).toHaveLength(2));
