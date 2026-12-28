@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, NO_SIGNER } from './app.js';
+import { E18, fakeSatori } from '../test/fake-satori.js';
 import { createDailyTask } from './dailytask.js';
 import { openNodeDb } from './db/driver-node.js';
 import { openDb } from './db/index.js';
@@ -288,6 +289,22 @@ describe('what a person does', () => {
     state.baseError = '';
     await app.actions.walletAction('card', 'baseRelink');
     expect(state.baseError).toBe(NO_SIGNER);
+  });
+
+  it('refuses Stake and Claim at once, with no word of gas to add first, as no gas would let it sign', async () => {
+    const chain = fakeSatori(); // neither the wallet nor the alias holds any ETH
+    chain.s.rewards[ONE.toLowerCase()] = E18; // a claim that is the wallet's own to sign
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+      if (new URL(url.url ?? url).origin !== DEFAULTS.rpc) throw new TypeError('no network in this test');
+      return new Response(JSON.stringify(await chain.rpc.http(JSON.parse(init.body))), { headers: { 'content-type': 'application/json' } });
+    }));
+    await app.actions.baseRefresh();
+    await until(() => expect([state.base.alias.noGas, state.base.wallet.lowEth]).toEqual([true, true]));
+    for (const name of ['baseDelegate', 'baseClaim']) {
+      state.baseError = '';
+      await app.actions.walletAction('card', name);
+      expect([name, state.baseError]).toEqual([name, NO_SIGNER]);
+    }
   });
 
   it('reviews no send it cannot sign: confirming one says it needs the wallet', async () => {

@@ -808,7 +808,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     ADMIN_DONE, DEV_FEE_DONE, adminAction, baseAction, dayDetail, devFeeAction, go, marketAction, nowS, platform, playCalls,
     pollNow, readPoolNow, readRewardNow, recordOf, refreshAdmin, refreshBase, refreshDevFee, refreshNostr, refreshRoles,
     refreshSafe, relinkWallet, roleAction, safeAction, session, setAsideDb, setBaseSettings, setCentral, setPool, setReward,
-    setSubscribed, switchWallet, theSafe, walletOps, withWallet, leaveWorkerPool,
+    setSubscribed, switchWallet, theSafe, wallet, walletOps, withWallet, leaveWorkerPool,
     setDailyOn: daily.setOn,
     setServicePaused,
     get base() { return base; },
