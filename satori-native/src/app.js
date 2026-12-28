@@ -154,14 +154,11 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
     if (list !== stored) await store.writeWallets(list);
     return { list, on, accounts };
   });
-  /** What the screens list: the accounts Satori is on for (wallets.js walletsView), each by the name the wallet gives it. */
+  /** What the screens list: the accounts Satori is on for (wallets.js walletsView), each by the name the wallet gives it, or null. */
   const shown = (list, accounts) => {
     if (!list) return { active: 1, wallets: [] };
     const view = walletsView(list);
-    return { ...view, wallets: view.wallets.filter(isOn(accounts.map((a) => a.address))).map((w) => {
-      const name = accounts.find((a) => same(a.address, w.address)).name;
-      return name ? { ...w, name } : w;
-    }) };
+    return { ...view, wallets: view.wallets.filter(isOn(accounts.map((a) => a.address))).map((w) => ({ ...w, name: accounts.find((a) => same(a.address, w.address)).name || null })) };
   };
   async function showWallets(list) {
     wallets = list;

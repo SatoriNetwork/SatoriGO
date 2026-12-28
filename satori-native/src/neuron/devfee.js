@@ -171,18 +171,3 @@ export function devFeeView(t) {
         waiting: formatEther(m.waiting), trigger: m.trigger } : null };
   }) };
 }
-
-/**
- * A dev fee wallet's name (the owner, 2026-10-30): "Dev fee 3", its payee's place in the tree (the top's slots in order,
- * a branch's payees in its place, as Dev Fee's picture draws them); else "Splitter authority" for a splitter's authority.
- */
-export function payeeName(t) {
-  if (!t?.shown) return '';
-  const top = t.nodes[0];
-  const leaves = top.slots.flatMap((s) => {
-    const b = t.nodes.find((n) => n.parent && same(n.address, s.payee));
-    return b ? b.slots.map((x) => b.mySlotId === x.slotId) : [top.mySlotId === s.slotId];
-  });
-  const i = leaves.indexOf(true);
-  return i >= 0 ? `Dev fee ${i + 1}` : 'Splitter authority';
-}
