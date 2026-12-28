@@ -563,6 +563,21 @@ describe('discover', () => {
   });
 });
 
+describe('the latest, for a neuron about to be stopped', () => {
+  // a screen's scan may be under way as the daily job looks, and on a phone it takes many minutes
+  test('takeLatest() does not wait for the scan for prediction streams', async () => {
+    await boot();
+    let scanning = false;
+    for (const r of relays.all.values()) {
+      const { fetch } = r;
+      r.fetch = (filters) => (filters.some((f) => f.limit) ? (scanning = true, new Promise(() => {})) : fetch(filters));
+    }
+    openAll();
+    await vi.waitFor(() => expect(scanning).toBe(true));
+    await nostr.takeLatest();
+  });
+});
+
 describe('subscribe → follow → intake → `_pred`', () => {
   async function subscribed(stream = 'btc', o) {
     await boot(o);

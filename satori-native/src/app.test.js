@@ -481,14 +481,14 @@ describe('what a person does', () => {
  * The Satori Service and a relay, stood in for, for a run that goes through: one stream, predictions taken. `hold(n)`:
  * the n-th poll waits until released, → { asked, release }. `sockets`: the relay connections made. The relay holds
  * `stored`, opens a connection `opens` ms after it is made, answers a REQ with what it asks of them `slow` ms later,
- * and keeps what is `published`.
+ * and keeps what is `published`. `asked`: the filters of every REQ.
  */
 function service() {
   const sockets = [];
   const registered = [];
   const submitted = [];
   const holds = new Map();
-  const relay = { stored: [], published: [], opens: 0, slow: 0 };
+  const relay = { stored: [], published: [], asked: [], opens: 0, slow: 0 };
   let polls = 0;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal('fetch', vi.fn(async (url, { body } = {}) => {
@@ -530,6 +530,7 @@ function service() {
         queueMicrotask(() => say(['OK', a.id, true, '']));
       }
       if (type === 'REQ') {
+        relay.asked.push(...filters);
         setTimeout(() => {
           for (const e of relay.stored) if (filters.some((f) => asks(f, e))) say(['EVENT', a, e]);
           say(['EOSE', a]);
@@ -705,6 +706,36 @@ describe('the day\'s run', () => {
     };
     await expect(run()).rejects.toThrow('the key store is locked');
     expect(relay.published.map((e) => e.tags[0]?.[1])).toContain('bitcoin_pred');
+  }, 30_000);
+
+  // The scan for prediction streams reads the whole network, for the pages a screen shows. Each event of it is a
+  // signature to check: on a phone that is many minutes, and the run's answer would wait behind it.
+  it('reads no catalog of prediction streams with the app closed; a screen that opens after does', async () => {
+    const { relay } = service();
+    const catalog = () => relay.asked.filter((f) => f.limit); // only the scan reads in pages
+    on = [ONE];
+    await run();
+    expect(relay.asked.length).toBeGreaterThan(0);
+    expect(catalog()).toEqual([]);
+    await app.start();
+    await until(() => expect(catalog().length).toBeGreaterThan(0));
+  }, 30_000);
+
+  // The job's section passed the scan over as its relay opened: a screen that comes while it is still up would otherwise
+  // wait for the hourly pass, with its pages empty.
+  it('reads the catalog as soon as a screen opens on a section the day\'s job still has up', async () => {
+    const { relay, hold } = service();
+    const catalog = () => relay.asked.filter((f) => f.limit);
+    on = [ONE];
+    const first = hold(1);
+    const ran = run();
+    await first.asked();
+    await until(() => expect(relay.asked.length).toBeGreaterThan(0)); // its relay is open
+    expect(catalog()).toEqual([]);
+    await app.start();
+    await until(() => expect(catalog().length).toBeGreaterThan(0));
+    first.release();
+    await ran;
   }, 30_000);
 
   it('predicts it when nothing else is due, and again only once there is a new one', async () => {

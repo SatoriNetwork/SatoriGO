@@ -83,13 +83,15 @@ export const contractCalls = (games, at) => (games ?? []).filter((g) => g.direct
  * @param {object} [o.work] what the neuron is doing (src/neuron/work.js): discover and subscribe say their steps
  * @param {boolean} [o.ws] whether the page's CSP allows ws:// (the dev server's does; a build's does not: csp.js)
  * @param {() => void} [o.onRecords] a watched stream's observation kept: the track records changed (records())
+ * @param {() => boolean} [o.scanWanted] whether the scan for prediction streams is wanted now (it is for a screen's
+ * pages): it checks every event it reads, minutes of work on a phone
  * @param {object} [o.alias] our signer (the market's vouchers, binding, settle, close, withdraw); o.walletAddress the
  * seller's payee; o.wallet() the wallet while unlocked (a Buy); o.chain() the channel client (src/neuron/base.js channels())
  */
 export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay = createRelay, direct = null, alias = null, walletAddress = null,
   wallet = () => null, chain = async () => { throw new Error('No Base chain.'); },
   forecast = engineForecast, now = () => Date.now() / 1000, https = globalThis.location?.protocol === 'https:', ws = true,
-  onChange = () => {}, onPublished = () => {}, onError = () => {}, onRecords = () => {}, setInterval: si = setInterval,
+  onChange = () => {}, onPublished = () => {}, onError = () => {}, onRecords = () => {}, scanWanted = () => true, setInterval: si = setInterval,
   clearInterval: ci = clearInterval, setTimeout: st = setTimeout, clearTimeout: ct = clearTimeout, openWaitMs = 10_000, work: progress = createWork() }) {
   let maxStreams = MAX_STREAMS;
   let sendOnly = false; // start({ sendOnly }): our own streams out, nothing followed or asked for
@@ -132,11 +134,12 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     return q;
   }
   /** Resolves when the queued intake and every send so far are done. */
-  async function idle() {
+  async function idle({ scanned = true } = {}) {
     for (;;) {
       const t0 = intakeLine.idle();
       await t0;
       if (sending.size) await Promise.all([...sending]);
+      else if (scanned && watching) await watching.catch(() => {});
       else if (t0 === intakeLine.idle()) return;
     }
   }
@@ -504,7 +507,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       // a relay that opened while it ran and that it did not reach: once more now (one that keeps failing waits for its next open)
       const again = [...missed].some((u) => relays.get(u)?.relay?.state === 'open' && !reached.has(u));
       missed.clear();
-      if (again) background(scanWatch());
+      if (again) scanWatch().catch(log);
     });
     return watching;
   }
@@ -514,11 +517,12 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
    * scan runs is looked at when it ends.
    */
   function scanDue(url) {
+    if (!scanWanted()) return;
     if (watching) {
       if (url) missed.add(url);
       return;
     }
-    if (now() - watchedAt >= WATCH_SCAN_S || (url && Number.isFinite(watchedAt) && !reached.has(url))) background(scanWatch());
+    if (now() - watchedAt >= WATCH_SCAN_S || (url && Number.isFinite(watchedAt) && !reached.has(url))) scanWatch().catch(log);
   }
 
   /**
@@ -952,7 +956,7 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
       await Promise.all([...sending]); // a buyer's payment first: a prediction goes to those paid up
       const list = await filters();
       for (let i = 0; i < list.length; i += MAX_FILTERS) await take(await ask(list.slice(i, i + MAX_FILTERS)));
-      await idle();
+      await idle({ scanned: false }); // a screen's scan is not waited for
     },
     /**
      * The catch-up pass (the device slept, so timers fired late or not at all): each relay whose reconnect is due
@@ -1028,6 +1032,8 @@ export function createNostr({ db, key, aliasPubkey, central, defaults, makeRelay
     record: (pubkey, stream) => watch.one(pubkey, stream),
     /** The scan for prediction streams, now (also at the first relay open and hourly at most every 6 h). */
     scanWatch,
+    /** The scan the open relays would be due: for when it becomes wanted after they opened. */
+    scanIfDue: () => { for (const e of open()) scanDue(e.url); },
 
     /**
      * Follow a stream (and predict it, with `predict`): the announcement is looked up and verified, the 34602 published,

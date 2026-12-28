@@ -461,6 +461,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
       defaults: { relays: DEFAULTS.relays, centralWrite: DEFAULTS.centralWrite, wss: DEFAULTS.wss },
       onChange: refreshNostr, onPublished: () => activity.published(), onError: (err) => activity.error('nostr', err),
       onRecords: refreshRecords, work,
+      scanWanted: () => screened, // the day's job alone reads no catalog: it is for a screen's pages
       alias, walletAddress: walletPublic.evmAddress, wallet, chain: () => base.channels() });
     await refreshNostr();
     base = createBase({ db, alias: session.contractAlias, walletAddress: walletPublic.evmAddress, wallet, central: () => central,
@@ -1033,6 +1034,7 @@ export function createApp({ db: databases, keys, platform, store = { appGet, app
         forScreen();
         look();
         resumeRetrains();
+        nostr?.scanIfDue(); // the job's section read no catalog as its relays opened
       }
     }
     return open();
