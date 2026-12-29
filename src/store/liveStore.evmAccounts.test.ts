@@ -242,6 +242,27 @@ describe('EVM accounts in the store', () => {
     await settle();
   }, 60_000);
 
+  it('4b. a switch of wallets never says idle before it ends, so the switching screen stays up', async () => {
+    vi.stubGlobal('fetch', fakeNodes().fetchImpl);
+    await importEvm();
+    const account1 = state().activeWalletId;
+    expect((await state().addEvmAccount()).ok).toBe(true);
+    await settle();
+
+    // Every value published while the store names a wallet being opened: from the pick to the switch's end.
+    const shown: string[] = [];
+    const stop = mod.useLiveStore.subscribe((s) => {
+      if (s.switchingTo) shown.push(s.syncing);
+    });
+    await state().switchWallet(account1!);
+    stop();
+
+    // The reset of the wallet left is among them, and more after it. Only the end itself may say idle.
+    expect(shown.length).toBeGreaterThan(2);
+    expect(shown.slice(0, -1)).not.toContain('idle');
+    await settle();
+  }, 60_000);
+
   it('5. discovery runs on an EVM seed IMPORT, never on create', async () => {
     vi.stubGlobal('fetch', fakeNodes().fetchImpl);
     const real = state().discoverEvmAccounts;
