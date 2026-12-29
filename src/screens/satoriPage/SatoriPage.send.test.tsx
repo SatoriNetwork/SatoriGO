@@ -221,12 +221,11 @@ describe('a transaction the section asks for', () => {
     expect(approval()).toBeNull();
   });
 
-  it('a call it cannot name is said in what is known, in Satori\'s name', async () => {
+  it('a call it cannot name is said in what is known, the wallet saying it cannot read it', async () => {
     render(host());
     await asked();
     const words = approval()!.textContent!;
-    expect(words).toContain('It calls the contract at 0x5a5a5a5a…5a5a5a5a. Satori cannot read what this call does.');
-    expect(words).not.toContain('Satori GO');
+    expect(words).toContain('It calls the contract at 0x5a5a5a5a…5a5a5a5a. Satori GO cannot read what this call does.');
     expect(words).not.toContain('trust');
     expect(words.toLowerCase()).not.toContain('site');
   });

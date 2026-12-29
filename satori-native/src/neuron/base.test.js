@@ -717,7 +717,7 @@ describe('createBase', () => {
     expect((await base.status()).pendingBatch).toMatchObject({ hash: '0xab', stuck: { replaced: 1 } });
   });
 
-  test('what only the wallet can sign says the app cannot do it', async () => {
+  test('what only the wallet can sign is refused where there is no wallet signer', async () => {
     await expect(base.delegate()).rejects.toThrow('Unlock the wallet first');
     s.rewards[V] = E18; // as deployed, only the wallet claims its rewards
     await expect(base.claim()).rejects.toThrow('Unlock the wallet first');

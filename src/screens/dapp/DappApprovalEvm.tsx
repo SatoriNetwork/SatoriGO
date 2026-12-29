@@ -716,7 +716,7 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
                   !call &&
                   (satoriTab
                     ? // The app's own section, shown by the app: no word of doubting it, only what is known.
-                      ` It calls the contract at ${shortAddress(txTo)}. Satori cannot read what this call does.`
+                      ` It calls the contract at ${shortAddress(txTo)}. Satori GO cannot read what this call does.`
                     : ' It calls a contract; Satori GO cannot tell what the contract does, so only approve on sites you trust.')}
               </span>
             </div>

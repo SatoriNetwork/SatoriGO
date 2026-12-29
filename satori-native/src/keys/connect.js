@@ -1,5 +1,5 @@
-// The one wallet of this section is the phone's own, and the section has no signer for it: none of the site's finding,
-// asking or signing through wallet apps is here. Only what the chain module signs with, for a wallet it is given.
+// The one wallet of this section is the phone's own, asked over shell/walletProvider.js: none of the site's finding of
+// wallet apps and connecting to them is here. Only what the chain module signs with, for a wallet it is given.
 //   const wallet = connectedWallet({ address, name, provider })  // what the chain module signs with (chain/index.js)
 import { getAddress } from 'viem';
 

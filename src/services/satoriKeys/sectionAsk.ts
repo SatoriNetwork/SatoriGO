@@ -1,8 +1,10 @@
 // What the Satori section asks the wallet to sign (SatoriFrame.ask, SatoriSectionPlugin's event `request`): checked
-// before any screen and again at its yes, and what the answer does. Three methods, on Base, for the account the section
-// is open on: a transaction and typed data pass the extension's checks (background/evmParams.ts) and name the account
-// and Base besides. Its alias's link is text the wallet writes itself, from the alias in the account's entry and the
-// account, and it signs only what is equal to it to the letter: of what was asked it takes the time of issue, in digits.
+// before any screen and again at its yes, and what the answer does. Three methods, on Base, for the account the request
+// names, which has to be in this wallet with Satori on (that it is the one the section is open on is the section's to
+// see to: satori-native/src/app.js, walletOf): a transaction and typed data pass the extension's checks
+// (background/evmParams.ts) and name the account and Base besides. Its alias's link is text the wallet writes itself,
+// from the alias in the account's entry and the account, and it signs only what is equal to it to the letter: of what
+// was asked it takes the time of issue, in digits.
 
 import { linkMessage } from '../../../satori-native/src/keys/link.js';
 import { evmParamsRefusal } from '../../background/evmParams';
