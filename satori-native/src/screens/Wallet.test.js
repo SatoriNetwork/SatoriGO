@@ -145,6 +145,19 @@ test('staked: Unstake, and who invited is no longer said', async () => {
   expect(screen.getByRole('button', { name: 'Unstaking…' })).toBeTruthy();
 });
 
+// Unread (offline, a slow connection) is neither staked nor not staked.
+test('a stake the chain has not said yet: no Stake or Unstake, and no gas asked for', async () => {
+  state.base = base({ wallet: wallet({ staked: null }) });
+  await draw();
+  expect(byId('base-staking')).toHaveTextContent('–', { exact: true });
+  expect(screen.queryByTestId('base-stake')).toBeNull();
+  expect(screen.queryByTestId('base-unstake')).toBeNull();
+  expect(screen.queryByTestId('wallet-preload-card')).toBeNull();
+  await set({ base: base() });
+  expect(byId('base-stake')).toBeTruthy();
+  expect(byId('wallet-preload-card')).toBeTruthy();
+});
+
 test('claimable: its three lines, and Claim only when there is something', async () => {
   const a = await draw();
   expect(byId('base-claimable')).toHaveTextContent('0 SATORI', { exact: false });

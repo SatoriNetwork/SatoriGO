@@ -10,7 +10,8 @@ export const predictedToday = (b) => b?.round != null && (b.lastBatch?.round ===
  * 'fund' with its address, 'game'). By hand, the player is the alias when the wallet is staked with it, else the wallet.
  */
 export function contractChecks(b) {
-  if (!b?.config || b.play == null) return [];
+  // unread (offline, a slow RPC) is not "not staked": nothing is claimed till the chain has said
+  if (!b?.config || b.play == null || b.wallet?.staked == null) return [];
   const staked = b.wallet?.staked;
   const today = predictedToday(b);
   const fund = (who, address) => ({ fix: 'fund', address, who });

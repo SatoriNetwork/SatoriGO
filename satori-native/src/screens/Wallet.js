@@ -126,6 +126,7 @@ function PreloadCard({ a }) {
   const b = s.base;
   const { address, preload, lowEth } = b.alias;
   const shown = !!address && s.contractQr === address;
+  if (b.wallet.staked == null) return null; // unread (offline, a slow RPC): nothing asks for funds till the chain has said
   return (
     <Card testID="wallet-preload-card">
       {lowEth && b.wallet.staked === 'alias' ? <Alert testID="base-low-gas">{`The alias is low on Base ETH for the daily batch: ${gasText(b.alias)}. Preload gas, below.`}</Alert> : null}
@@ -154,7 +155,7 @@ function StakeCard({ a }) {
   return (
     <Card testID="wallet-stake-card">
       <Fact label="Staking" test="base-staking">{notStaked ? 'Not staked: Stake with this app, below' : delegationText(b)}</Fact>
-      <Beside style={{ marginTop: 6 }} side={staked
+      <Beside style={{ marginTop: 6 }} side={b.wallet.staked == null ? null : staked
         ? <Button testID="base-unstake" style={STAKE} disabled={busy} label={s.baseBusy === 'unstake' ? 'Unstaking…' : 'Unstake'} onPress={() => a.walletAction('wallet-stake', 'baseUndelegate')} />
         : <Button kind="primary" testID="base-stake" style={STAKE} disabled={busy} label={s.baseBusy === 'stake' ? 'Staking…' : 'Stake with this app'} onPress={() => a.walletAction('wallet-stake', 'baseDelegate')} />}>
         <T testID="base-stake-note" muted small>Staking lets this app predict with your wallet's SATORI every round. The SATORI stays in the wallet and earns.</T>

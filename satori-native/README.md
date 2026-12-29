@@ -33,6 +33,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/parts/{market,streams,settings,models}.js`: only what the logic and other screens use of those screens
 - `src/parts/parts.js`: the site's `ui/parts.js` as components; the passphrase prompt, the word list and the backup panel left out
 - `src/parts/{style,text,draw,satoriMark,kit,table,clipboard,turnOn,motion,swipe}.js`: new here, the look of the site's `style.css` and the pieces the screens share
+- `src/parts/contractflow.js`, `src/screens/{PageStatus,Wallet}.js`: while the chain has not said whom an account is staked with (offline, a slow connection) there are no Satori contract checks, and the Wallet page offers no Stake, Unstake or Preload gas. The site says there that it is not staked, asks it to stake and offers Preload gas
 - `src/parts/{contractflow,gameflow,format}.js`: what is said of an account staked with this app names no passphrase, one not staked is asked by its wallet to sign each play (the site: asked for its passphrase), and the site's Wallet tab is the Wallet page, under Menu
 - `src/parts/{contractflow,dailyrow,gameflow}.js`: otherwise comments only. Here and in the other files of `src/parts`, comments that named the site's docs or browser files, or were untrue of the app, are mended
 - `src/screens`: new here, the pages of the site's `src/ui` as React Native screens, with their jest tests; `testApp.js` and `testLayout.js` serve those tests alone, as `src/parts/testWatch.js` does
