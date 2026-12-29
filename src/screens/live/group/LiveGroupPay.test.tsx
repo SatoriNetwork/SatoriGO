@@ -168,6 +168,15 @@ afterEach(() => {
 });
 
 describe('the button to pay', () => {
+  it("shows the payee's address whole in its box, wrapped in two rows", async () => {
+    await openForm();
+    const box = t('live-grouppay-to') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box.rows).toBe(2);
+    expect(box).toHaveClass('mono');
+    expect(box).toHaveStyle({ wordBreak: 'break-all' });
+  });
+
   it('is offered once what the shared wallet holds is read, and opens the form', async () => {
     await openForm();
     expect(t('live-grouppay-to')).toBeTruthy();

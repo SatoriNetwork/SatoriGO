@@ -125,6 +125,15 @@ describe('LiveSendZcash', () => {
   });
   afterEach(cleanup);
 
+  it("shows the recipient's address whole in its box, wrapped in two rows", () => {
+    renderScreen();
+    const box = screen.getByTestId('live-zec-send-to') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box.rows).toBe(2);
+    expect(box).toHaveClass('mono');
+    expect(box).toHaveStyle({ wordBreak: 'break-all' });
+  });
+
   it('shows a closed banner when no Zcash wallet is active', () => {
     hoisted.state.wallets = [];
     hoisted.state.activeWalletId = null as unknown as string;

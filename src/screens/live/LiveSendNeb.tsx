@@ -493,6 +493,7 @@ export function LiveSendNeb({ onBack, onDone }: LiveSendNebProps) {
                 setRecipientError('');
               }}
               testId="live-neb-send-to"
+              wrap
               disabled={blocked}
               error={recipientError || undefined}
               onScan={fillRecipient}

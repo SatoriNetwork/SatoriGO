@@ -593,6 +593,7 @@ export function LiveSendMonero({ onBack, onDone }: LiveSendMoneroProps) {
               value={to}
               onChange={(e) => { setTo(e.target.value); setToError(''); }}
               testId="live-xmr-send-to"
+              wrap={4}
               onScan={fillRecipient}
               onError={setToError}
               scanTestId="live-xmr-send-scan"

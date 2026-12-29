@@ -545,6 +545,7 @@ export function LiveSendZcash({ onBack, onDone }: LiveSendZcashProps) {
               value={to}
               onChange={(e) => { setTo(e.target.value); setToError(''); }}
               testId="live-zec-send-to"
+              wrap
               onScan={fillRecipient}
               onError={setToError}
               scanTestId="live-zec-send-scan"

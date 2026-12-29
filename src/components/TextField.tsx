@@ -18,10 +18,10 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
   prefixEl?: ReactNode;
   suffixEl?: ReactNode;
   testId?: string;
-  /** For a value too long for one line (an address): shown whole, wrapped in two rows. Otherwise it works as the
-   *  one-line box does: no line break stays in it, and Enter does what Enter does in a form's input (in the phone app
-   *  that is closing the keyboard, services/phoneGestures.ts). */
-  wrap?: boolean;
+  /** For a value too long for one line (an address): shown whole, wrapped in two rows, or in as many as given.
+   *  Otherwise it works as the one-line box does: no line break stays in it, and Enter does what Enter does in a
+   *  form's input (in the phone app that is closing the keyboard, services/phoneGestures.ts). */
+  wrap?: boolean | number;
 }
 
 export function TextField({
@@ -45,7 +45,7 @@ export function TextField({
         {wrap ? (
           <textarea
             {...(input as unknown as TextareaHTMLAttributes<HTMLTextAreaElement>)}
-            rows={2}
+            rows={wrap === true ? 2 : wrap}
             className="mono"
             style={{ wordBreak: 'break-all' }}
             spellCheck={false}

@@ -120,6 +120,15 @@ describe('LiveSendTao', () => {
   });
   afterEach(cleanup);
 
+  it("shows the recipient's address whole in its box, wrapped in two rows", () => {
+    renderScreen();
+    const box = screen.getByTestId('live-tao-send-to') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box.rows).toBe(2);
+    expect(box).toHaveClass('mono');
+    expect(box).toHaveStyle({ wordBreak: 'break-all' });
+  });
+
   it('requires a recipient before building', async () => {
     renderScreen();
     fireEvent.click(screen.getByTestId('live-tao-send-submit'));

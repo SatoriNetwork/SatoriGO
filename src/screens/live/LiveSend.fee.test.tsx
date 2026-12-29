@@ -228,6 +228,17 @@ describe('LiveSend while the amount is unread', () => {
   });
 });
 
+describe("LiveSend, the To box", () => {
+  it("shows the recipient's address whole, wrapped in two rows", () => {
+    render(<LiveSend onBack={() => {}} onDone={() => {}} />);
+    const box = screen.getByTestId('live-send-to') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box.rows).toBe(2);
+    expect(box).toHaveClass('mono');
+    expect(box).toHaveStyle({ wordBreak: 'break-all' });
+  });
+});
+
 describe('LiveSend and a price that is old', () => {
   const priced = (age: number) => {
     useLiveStore.setState({

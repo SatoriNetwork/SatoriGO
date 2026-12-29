@@ -531,6 +531,7 @@ export function LiveSendTao({ onBack, onDone }: LiveSendTaoProps) {
               value={to}
               onChange={(e) => { setTo(e.target.value); setToError(''); }}
               testId="live-tao-send-to"
+              wrap
               disabled={runtimeBlocked}
               onScan={fillRecipient}
               onError={setToError}

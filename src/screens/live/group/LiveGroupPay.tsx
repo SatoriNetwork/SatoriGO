@@ -96,6 +96,7 @@ export function LiveGroupPay({ onBack }: { onBack(): void }) {
               autoComplete="off"
               spellCheck={false}
               testId="live-grouppay-to"
+              wrap
               onScan={edit(setTo)}
               onError={setFormError}
               scanTestId="live-grouppay-scan"

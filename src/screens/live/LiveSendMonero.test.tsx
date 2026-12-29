@@ -118,6 +118,16 @@ describe('LiveSendMonero', () => {
   });
   afterEach(cleanup);
 
+  // A standard address is 95 characters and one with a payment ID 106: four rows of it on a narrow phone.
+  it("shows the recipient's address whole in its box, wrapped in four rows", () => {
+    renderScreen();
+    const box = screen.getByTestId('live-xmr-send-to') as HTMLTextAreaElement;
+    expect(box.tagName).toBe('TEXTAREA');
+    expect(box.rows).toBe(4);
+    expect(box).toHaveClass('mono');
+    expect(box).toHaveStyle({ wordBreak: 'break-all' });
+  });
+
   it('says "-", not 0, while no scan has answered', () => {
     hoisted.state.monero.balance = null;
     renderScreen();

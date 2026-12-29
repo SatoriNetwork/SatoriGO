@@ -888,6 +888,7 @@ export function LiveSend({ onBack, onDone, asset }: LiveSendProps) {
             value={to}
             onChange={(e) => fillRecipient(e.target.value)}
             testId="live-send-to"
+            wrap
             onScan={fillRecipient}
             onError={setToError}
             scanTestId="live-send-scan"
