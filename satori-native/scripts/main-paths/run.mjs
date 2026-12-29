@@ -6,10 +6,12 @@
 // of that package first. One line a row, PASS or FAIL with what it read, and a picture each; exit 1 when a row failed.
 // It changes no setting of the phone, unless MAIN_PATHS_DUE=1 asks for the last row. MAIN_PATHS_PIN=<pin> opens a lock
 // screen that comes up in a run and answers the app when it asks for the phone's lock; the phone is locked at the end.
+// MAIN_PATHS_FORK=<url> runs the paths that sign instead of rows 3 on, against a local fork of Base: see sign.mjs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { adbBytes, key, picture, root, screen, scroll, sh, sleep, tap } from './phone.mjs';
 import { needles, walletOf } from './secrets.mjs';
+import { PASSWORD, signRows } from './sign.mjs';
 import { UNREAD } from '../../src/keys/said.js';
 
 const [apk, PKG, folder = 'main-paths-out'] = process.argv.slice(2);
@@ -27,6 +29,7 @@ const PIN = process.env.MAIN_PATHS_PIN; // of the phone's lock screen, where it 
 // and the run asked for in another, 23 h 45 min ahead of it, so the run day began 15 minutes after the first one did.
 // That changes the whole phone's time zone, so it is done only where asked, on a phone that is this script's own.
 const DUE = process.env.MAIN_PATHS_DUE === '1';
+const FORK = process.env.MAIN_PATHS_FORK;
 const [ZONE_FIRST, ZONE_DUE] = ['Pacific/Honolulu', 'Pacific/Chatham'];
 const BAD = /unreachable|couldn't reach|can't reach|not registered|disconnected|no relay connected/i;
 const FAILED_IDS = ['try-again', 'failed-why'];
@@ -242,7 +245,19 @@ async function setUp() {
   adbBytes(['shell', `input text '${words.replaceAll(' ', '%s')}'`], { mayFail: true });
   await sleep(2);
   await hideKeyboard();
-  for (const label of ['without a password', 'I understand the risk']) {
+  // the signing paths need a lock to come down: there, a password
+  if (FORK) {
+    const small = (ns) => ns.filter((n) => n.cls.includes('EditText') && n.h > 20 && n.h < 120).sort((a, b) => a.y - b.y);
+    await scrollTo('the two password fields', (ns) => small(ns).length >= 2);
+    for (const i of [-2, -1]) {
+      tap(small(await look()).at(i));
+      await sleep(1);
+      sh(`input text ${PASSWORD}`);
+      await sleep(1);
+      await hideKeyboard();
+    }
+  }
+  for (const label of FORK ? [] : ['without a password', 'I understand the risk']) {
     tap(await scrollTo(label, (ns) => holds(ns, label)));
     await sleep(1);
   }
@@ -604,14 +619,19 @@ try {
   firstSystemUi = systemUi();
   await row('1-setup', '1 install and the wallet', setUp, { needed: true });
   await row('2-turn-on', '2 the tab, the sheet, the section', turnOn, { needed: true });
-  await row('3-connected', '3 registered and connected', connected);
-  await row('3b-sent', '3b the first predictions', firstPredictions);
-  await row('4-pages', '4 pages, Menu, Back, Wallet, log', pages);
-  await row('5-home', '5 left by Home, the job', leftByHome);
-  await row('6-job', "6 the day's run, app closed", async () => (await jobRun('6')).said);
-  await row('7-secrets', '7 no secret in the files', secrets);
-  await row('8-spoiled', "8 the account's keys spoiled, then put back", spoiledKeys);
-  if (DUE) await row('9-due', '9 a run that is due predicts', due);
+  if (FORK) {
+    await signRows({ row, until, press, look, scrollTo, keep, tap, key, sh, adbBytes, sleep, own, byId, byText, holds,
+      sectionUp, walletUp, textsOf, wallet }, FORK);
+  } else {
+    await row('3-connected', '3 registered and connected', connected);
+    await row('3b-sent', '3b the first predictions', firstPredictions);
+    await row('4-pages', '4 pages, Menu, Back, Wallet, log', pages);
+    await row('5-home', '5 left by Home, the job', leftByHome);
+    await row('6-job', "6 the day's run, app closed", async () => (await jobRun('6')).said);
+    await row('7-secrets', '7 no secret in the files', secrets);
+    await row('8-spoiled', "8 the account's keys spoiled, then put back", spoiledKeys);
+    if (DUE) await row('9-due', '9 a run that is due predicts', due);
+  }
 } finally {
   if (DUE) sh(`cmd alarm set-timezone ${zone}; settings put global auto_time_zone ${auto === 'null' ? 1 : auto}`);
   if (PIN) key(223); // to sleep, which locks it
