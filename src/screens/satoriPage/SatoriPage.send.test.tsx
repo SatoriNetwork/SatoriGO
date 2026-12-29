@@ -13,7 +13,8 @@ import { linkMessage } from '../../../satori-native/src/keys/link.js';
 import { lossyNode, type LossyNode } from '../../test/lossyNode';
 import { pressPhoneBack } from '../../test/pressBack';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../services/storage';
-import { resetUnansweredEvmSendsForTests } from '../../store/evmSend';
+import { evmProviderFor } from '../../store/evmBalances';
+import { resetUnansweredEvmSendsForTests, settleUnansweredEvmSend } from '../../store/evmSend';
 import { useLiveStore } from '../../store/liveStore';
 import {
   decodeSignedTx,
@@ -655,6 +656,23 @@ describe('a send the node took and never answered for', () => {
       await tap(screen.queryByTestId('dapp-confirm') ? 'dapp-confirm' : 'dapp-approve');
       await settle();
     }
+    expect(node.taken).toHaveLength(1);
+    expect(heard).toEqual([{ id: 1, result: hashOfTaken() }]);
+  }, 40_000);
+
+  // The wallet's next send of the account asks what became of those bytes, and then holds them no longer.
+  it('the wallet has since learned that it was sent: confirmed again, nothing more is sent', async () => {
+    render(host());
+    await reviewed();
+    node.lost = true;
+    await tap('dapp-confirm');
+    await screen.findByTestId('dapp-error', {}, { timeout: 20_000 });
+    node.lost = false;
+    await turn(AWAY[0][1], tab, true);
+    expect(await settleUnansweredEvmSend((await evmProviderFor('base'))!, ME)).toBe('sent');
+    await turn(AWAY[0][1], tab, false);
+    await tap('dapp-confirm');
+    await waitFor(() => expect(heard).toHaveLength(1));
     expect(node.taken).toHaveLength(1);
     expect(heard).toEqual([{ id: 1, result: hashOfTaken() }]);
   }, 40_000);

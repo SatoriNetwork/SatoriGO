@@ -363,6 +363,8 @@ interface UnansweredEvmSend {
 /** At most one for an account on a chain. */
 const unansweredSends = new Map<string, UnansweredEvmSend>();
 const accountOn = (chainId: number, from: string) => `${chainId}:${from.toLowerCase()}`;
+/** Unanswered sends found sent since, their own plan not told yet: a screen may still show that plan. */
+const untold = new WeakMap<UnansweredEvmSend['unsigned'], UnansweredEvmSend>();
 
 export function resetUnansweredEvmSendsForTests(): void {
   unansweredSends.clear();
@@ -403,8 +405,10 @@ export async function settleUnansweredEvmSend(provider: EvmWalletDataProvider, f
   }
   if (fate === 'unknown') return fate;
   if (unansweredSends.get(key) === held) unansweredSends.delete(key);
-  if (fate === 'sent') held.reservation.sent();
-  else held.reservation.release();
+  if (fate === 'sent') {
+    untold.set(held.unsigned, held);
+    held.reservation.sent();
+  } else held.reservation.release();
   return fate;
 }
 
@@ -445,6 +449,13 @@ export async function broadcastEvmPlan(args: {
   if (!allowBroadcast) {
     throw new EvmSendError('gated', 'Broadcast is disabled. Live sending must be explicitly armed (mainnet safety gate).');
   }
+  // This very plan went, unanswered then, and another's asking found that out first (a later send, a
+  // follow-up): pressed again, it is told, and nothing more goes.
+  const went = untold.get(plan.unsigned);
+  if (went) {
+    untold.delete(plan.unsigned);
+    return { txid: went.txid, nonce: went.nonce, rawHex: went.rawHex };
+  }
   // An earlier send of this account that no node has answered for: its fate first, and nothing is
   // signed until it is known (see settleUnansweredEvmSend).
   const earlier = unansweredSends.get(accountOn(plan.chainId, plan.from));
@@ -460,7 +471,10 @@ export async function broadcastEvmPlan(args: {
     }
     if (fate === 'sent') {
       // This press IS that plan: it went, once.
-      if (same) return { txid: earlier.txid, nonce: earlier.nonce, rawHex: earlier.rawHex };
+      if (same) {
+        untold.delete(plan.unsigned);
+        return { txid: earlier.txid, nonce: earlier.nonce, rawHex: earlier.rawHex };
+      }
       // Told first: the person may be sending this one because they took the other for lost.
       throw new EvmSendError('gated', lastSendWentText(chainName));
     }
