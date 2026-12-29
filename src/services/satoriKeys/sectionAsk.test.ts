@@ -76,6 +76,18 @@ describe('the link the section asks to have signed', () => {
     expect(await sectionAsk(request(link()), gone.section, gone.keys, () => [])).toBeNull();
     expect([...off.said, ...gone.said].map((a) => 'code' in a && a.code)).toEqual([-32602, -32602]);
   });
+
+  it('is refused where the wallet of that address is not an EVM one', async () => {
+    const p = phone();
+    expect(await sectionAsk(request(link()), p.section, p.keys, () => [{ id: 'w1', family: 'utxo', address: ME }])).toBeNull();
+    expect(p.said).toEqual([expect.objectContaining({ id: 7, code: -32602 })]);
+  });
+
+  it('is refused where the entry\'s link names no alias: there is none to link', async () => {
+    const p = phone({ stored: 'a text with no alias in it' });
+    expect(await ask(p, request(linkMessage({ alias: undefined as never, wallet: ME, issued: 1_800_000_000 })))).toBeNull();
+    expect(p.said).toEqual([expect.objectContaining({ id: 7, code: -32602 })]);
+  });
 });
 
 const TOKEN = `0x${'5a'.repeat(20)}`;
@@ -119,6 +131,7 @@ describe('a transaction or typed data the section asks for', () => {
     ['typed data for another chain', typed({ chainId: 1 })],
     ['typed data that names no chain', typed({})],
     ['typed data that cannot be read', raw('eth_signTypedData_v4', [ME, '{'])],
+    ['typed data whose value cannot be signed', raw('eth_signTypedData_v4', [ME, JSON.stringify({ ...permit(), message: { owner: ME, value: 'lots' } })])],
     ['typed data under an older method\'s name', raw('eth_signTypedData_v3', [ME, JSON.stringify(permit())])],
     ['eth_sign', raw('eth_sign', [ME, `0x${'11'.repeat(32)}`])],
     ['a transaction only to be signed', raw('eth_signTransaction', [tx()])],
@@ -128,6 +141,13 @@ describe('a transaction or typed data the section asks for', () => {
     expect(p.said).toEqual([expect.objectContaining({ id: 7, code: -32602 })]);
     // The section shows these words to the person: there is no site there.
     expect(JSON.stringify(p.said)).not.toContain('site');
+  });
+
+  it('goes to the Sign screen for the wallet of the account it names, whichever that is', async () => {
+    const p = phone({ on: [ME, OTHER] });
+    const passed = await ask(p, { ...send({ from: OTHER }), account: OTHER });
+    expect(passed?.pending.walletId).toBe('w2');
+    expect(passed?.account).toBe(OTHER);
   });
 
   it('is refused for an account with Satori off', async () => {

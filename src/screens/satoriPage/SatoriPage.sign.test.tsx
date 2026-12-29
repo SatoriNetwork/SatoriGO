@@ -38,8 +38,10 @@ let ask: (r: SatoriSectionRequest) => void;
 let drop: (id: number) => void;
 let covered: boolean;
 let listed: () => Promise<string[]>;
+/** How the shell takes the view off and puts it back: at once, unless a test holds it. */
+let covering: (on: boolean) => Promise<void>;
 const section = {
-  cover: vi.fn(async (on: boolean) => void (covered = on)),
+  cover: vi.fn((on: boolean) => covering(on)),
   onRequest: (listener: (r: SatoriSectionRequest) => void) => ((ask = listener), () => undefined),
   onRequestDropped: (listener: (id: number) => void) => ((drop = listener), () => undefined),
   answer: vi.fn(async () => undefined),
@@ -69,6 +71,7 @@ beforeEach(() => {
   useLiveStore.setState({ wallets: [{ id: 'w1', name: 'Savings', family: 'evm', address: ME }] as never });
   vi.mocked(section.answer).mockClear();
   covered = false;
+  covering = async (on) => void (covered = on);
 });
 afterEach(cleanup);
 
@@ -129,6 +132,36 @@ describe('the Sign screen for the Satori section', () => {
     await asked(2);
     await act(async () => answered());
     await settle();
+    expect(sheet()).not.toBeNull();
+    expect(covered).toBe(true);
+  });
+
+  it('draws nothing until the shell says the view is gone, and a word of a covering since ended counts for nothing', async () => {
+    const words: (() => void)[] = [];
+    covering = (on) => (on ? new Promise<void>((r) => void words.push(r)) : Promise.resolve());
+    render(app());
+    await asked(1);
+    expect(sheet()).toBeNull();
+    await act(async () => drop(1));
+    await asked(2);
+    await act(async () => words[0]());
+    expect(sheet()).toBeNull();
+    await act(async () => words[1]());
+    expect(sheet()).not.toBeNull();
+  });
+
+  it('takes the answered request\'s screen away as the next is heard, before that one is checked', async () => {
+    render(app());
+    await asked(1);
+    listed = () => new Promise(() => undefined);
+    await act(async () => ask(request(2)));
+    expect(sheet()).toBeNull();
+  });
+
+  it('keeps the screen when another number is let go', async () => {
+    render(app());
+    await asked(2);
+    await act(async () => drop(1));
     expect(sheet()).not.toBeNull();
     expect(covered).toBe(true);
   });

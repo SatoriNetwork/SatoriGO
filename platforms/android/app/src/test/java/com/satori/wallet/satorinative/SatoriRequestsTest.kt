@@ -121,6 +121,48 @@ class SatoriRequestsTest {
         assertFalse(section.listening())
     }
 
+    @Test
+    fun `the wallet's page hears what the section asks, and which request is let go`() {
+        val section = SatoriSectionPlugin()
+        fun heard(event: String): MutableList<JSObject> {
+            val got = mutableListOf<JSObject>()
+            section.addListener(object : PluginCall(null, "SatoriSection", "1", "addListener", JSObject().put("eventName", event)) {
+                override fun resolve(data: JSObject?) {
+                    got += data!!
+                }
+            })
+            return got
+        }
+        val asked = heard("request")
+        val gone = heard("requestDropped")
+        section.request(7, account, "personal_sign", "[1]")
+        section.dropped(7)
+        val request = asked.single()
+        assertEquals(7, request.getInt("id"))
+        assertEquals(
+            listOf(account, "personal_sign", "[1]"),
+            listOf("account", "method", "params").map(request::getString),
+        )
+        assertEquals(7, gone.single().getInt("id"))
+    }
+
+    // A send that went unanswered is not a no: the section must not be told it was one.
+    @Test
+    fun `the section hears the wallet's own code and words`() {
+        var heard = ""
+        requests.ask(page, account, "eth_sendTransaction", "[]", object : Requests.Asker {
+            override fun yes(result: String) {
+                heard = result
+            }
+            override fun no(code: Int, message: String) {
+                heard = "$code $message"
+            }
+        })
+        val no = JSObject().put("id", page.asked.last()).put("code", -32603).put("message", "It may have been sent.")
+        SatoriSectionPlugin().answer(Call(no))
+        assertEquals("-32603 It may have been sent.", heard)
+    }
+
     // The view is Android's, which these tests cannot make: what it calls is read from its source.
     @Test
     fun `the view lets the waiting request go as it starts anew and as it comes down, as after a crash`() {

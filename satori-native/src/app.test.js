@@ -630,6 +630,44 @@ describe('a fresh link, signed in the wallet', () => {
     expect(sent.at(-1)).toBe(signature);
     expect(platform.reload).not.toHaveBeenCalled();
   });
+
+  /** A wallet that answers a request for a signature with `answer`. */
+  const signing = (answer) => (address) => ({
+    async request({ method }) {
+      return method === 'eth_requestAccounts' ? [address] : answer();
+    },
+  });
+
+  it('says that the Satori Service did not take it, and why', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      if (String(url).endsWith('/api/v1/auth/challenge')) return new Response(JSON.stringify({ challenge: 'c' }));
+      if (String(url).endsWith('/api/v1/peer/register')) {
+        return new Response(JSON.stringify({ wallet_address: null, wallet_link_error: 'not signed by it' }));
+      }
+      throw new TypeError('no network in this test');
+    }));
+    await app.stop();
+    app = make({ provider: signing(() => `0x${'cd'.repeat(65)}`) });
+    await app.start();
+    await app.actions.baseRelink();
+    expect(state.baseError).toBe('The Satori Service did not take the link: not signed by it.');
+  });
+
+  it('refused in the wallet, leaves a link changed meanwhile to be noticed', async () => {
+    await app.stop();
+    app = make({ provider: signing(() => { throw Object.assign(new Error('No.'), { code: 4001 }); }) });
+    await app.start();
+    await app.actions.baseRelink();
+    expect(state.baseError).toBe(DECLINED);
+    // Satori off and on again in the wallet: the entry has a new link, which only a start reads
+    const read = keys.read;
+    keys.read = async (a) => {
+      const entry = await read(a);
+      return entry && { ...entry, link: { ...entry.link, signature: `0x${'ee'.repeat(65)}` } };
+    };
+    wake();
+    await until(() => expect(platform.reload).toHaveBeenCalled());
+  });
 });
 
 describe('the day\'s run', () => {

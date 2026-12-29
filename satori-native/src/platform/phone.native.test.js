@@ -1,5 +1,5 @@
 // What app.js takes from the phone, as React Native loads it (jest).
-import { DeviceEventEmitter } from 'react-native';
+import { DeviceEventEmitter, NativeModules } from 'react-native';
 import { openOpfsDb } from '../db/opfs.js';
 import { phone } from './phone.native.js';
 
@@ -31,4 +31,13 @@ test('the section looks again each time its view is shown, not only when the app
   stop();
   DeviceEventEmitter.emit('satoriShown');
   expect(fn).toHaveBeenCalledTimes(1);
+});
+
+// The one bridge to the wallet's keys that move money: with no provider here the section has no signer at all.
+test("what only the wallet signs is asked of the wallet in the app, for the account the section is on", async () => {
+  const me = '0x9858EfFD232B4033E47d90003D41EC34EcaEda94';
+  NativeModules.SatoriFrame = { ask: jest.fn(async () => '0xfeed') };
+  const params = ['0x00', me];
+  expect(await phone().provider(me).request({ method: 'personal_sign', params })).toBe('0xfeed');
+  expect(NativeModules.SatoriFrame.ask).toHaveBeenCalledWith(me, 'personal_sign', JSON.stringify(params));
 });

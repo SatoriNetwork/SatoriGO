@@ -20,6 +20,8 @@ const plugins: Record<string, unknown> = {
     put: call('put'),
     remove: call('remove'),
     rename: call('rename'),
+    link: async (options: { address: string }) => ({ message: `the link of ${options.address}` }),
+    relink: call('relink'),
   },
   SatoriSection: {
     show: call('show'),
@@ -29,6 +31,7 @@ const plugins: Record<string, unknown> = {
       return new Promise<void>((answer) => void (answerCover = answer));
     },
     reload: call('reload'),
+    answer: call('answer'),
     addListener: async (name: string, fn: (event: unknown) => void) => {
       listeners.set(name, fn);
       return { remove: async () => removed(name) };
@@ -68,6 +71,23 @@ describe('the Satori section’s adapter', () => {
     await vi.waitFor(() => expect(removed).toHaveBeenCalledWith('load'));
   });
 
+  it('brings the page what the section asks to have signed and which request is let go, and takes the answer back', async () => {
+    const section = (await load())!;
+    const asked = vi.fn();
+    const gone = vi.fn();
+    section.onRequest(asked);
+    section.onRequestDropped(gone);
+    const request = { id: 7, account: '0xAb', method: 'personal_sign', params: '["0x00","0xAb"]' };
+    listeners.get('request')!(request);
+    listeners.get('requestDropped')!({ id: 7 });
+    expect(asked).toHaveBeenCalledWith(request);
+    expect(gone).toHaveBeenCalledWith(7);
+    calls.length = 0;
+    await section.answer({ id: 7, result: '0xsig' });
+    await section.answer({ id: 8, code: 4001, message: 'No.' });
+    expect(calls).toEqual([['answer', { id: 7, result: '0xsig' }], ['answer', { id: 8, code: 4001, message: 'No.' }]]);
+  });
+
   it('says the view is gone when the plugin does, and not before', async () => {
     const section = (await load())!;
     let said = false;
@@ -93,10 +113,13 @@ describe('the Satori section’s adapter', () => {
     await keys.put(entry);
     await keys.rename('0xAb', 'd');
     await keys.remove('0xAb');
+    await expect(keys.link('0xAb')).resolves.toBe('the link of 0xAb');
+    await keys.relink('0xAb', { message: 'm2', signature: 's2' });
     expect(calls).toEqual([
       ['put', entry],
       ['rename', { address: '0xAb', name: 'd' }],
       ['remove', { address: '0xAb' }],
+      ['relink', { address: '0xAb', message: 'm2', signature: 's2' }],
     ]);
 
     platform = 'ios';

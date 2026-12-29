@@ -287,6 +287,8 @@ class SatoriKeysTest {
         val after = JSONObject(store().read(savings)!!)
         assertEquals("link anew", after.getJSONObject("link").getString("message"))
         assertEquals("0x" + "4d".repeat(65), after.getJSONObject("link").getString("signature"))
+        // The two words of a link and nothing else that came with them.
+        assertEquals(setOf("message", "signature"), names(after.getJSONObject("link")))
         // Nothing else of the entry: the time Satori was turned on stays, by which the section picks its account.
         for (field in listOf("address", "name", "alias", "nostr", "created")) assertEquals(field, before.get(field), after.get(field))
 

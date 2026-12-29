@@ -81,10 +81,15 @@ vi.mock('../../services/chain/engine', async (orig) => ({
   ...(await orig<typeof import('../../services/chain/engine')>()),
   loadEvmModules: async () => import('../../services/chain/evm'),
 }));
+/** How long the Sign screen's loading takes. */
+const slow = vi.hoisted(() => ({ ms: 0 }));
 vi.mock('../../store/evmChains', () => ({
-  loadEvmChainInfos: async () => [
-    { key: 'base', chainId: 8453, displayName: 'Base', nativeTicker: 'ETH', nativeDecimals: 18, feeModel: 'eip1559', l1DataFee: true, defaultTokens: [] },
-  ],
+  loadEvmChainInfos: async () => {
+    await new Promise<void>((r) => setTimeout(r, slow.ms));
+    return [
+      { key: 'base', chainId: 8453, displayName: 'Base', nativeTicker: 'ETH', nativeDecimals: 18, feeModel: 'eip1559', l1DataFee: true, defaultTokens: [] },
+    ];
+  },
 }));
 vi.mock('../../store/evmBalances', () => ({
   evmProviderFor: async () => {
@@ -183,6 +188,7 @@ beforeEach(async () => {
   for (const fn of [sign, signTyped, signText]) fn.mockClear();
   heard = [];
   covered = false;
+  slow.ms = 0;
   turnOn.ask = null;
   openKey = ME_KEY;
   tab = render(<OnTheTab />);
@@ -226,6 +232,23 @@ describe('a transaction the section asks for', () => {
     expect(node.taken).toHaveLength(0);
   });
 
+  it('neither Review, nor Confirm where Review stood, takes a press in its first second', async () => {
+    render(host());
+    await asked();
+    expect(button('dapp-approve').disabled).toBe(true);
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    expect(button('dapp-confirm').disabled).toBe(true);
+  });
+
+  it('the first second is counted from when the request is seen, not while it still loads', async () => {
+    slow.ms = 1500;
+    render(host());
+    await says('eth_sendTransaction');
+    const review = (await screen.findByTestId('dapp-approve', {}, { timeout: 5000 })) as HTMLButtonElement;
+    expect(review.disabled).toBe(true);
+  });
+
   it('the phone\'s Back says no', async () => {
     render(host());
     await reviewed();
@@ -260,6 +283,24 @@ describe('a signature the section asks for', () => {
     await waitFor(() => expect(heard).toEqual([{ id: 1, result: signature }]));
     expect(signatures()).toBe(1);
     expect(approval()).toBeNull();
+  });
+});
+
+describe('while a signature is being made', () => {
+  it.each<Method>(['eth_signTypedData_v4', 'personal_sign'])('%s: the phone\'s Back is held', async (method) => {
+    let right: (ok: boolean) => void = () => undefined;
+    render(host({ sendNeedsPassword: true, verifyPassword: () => new Promise<boolean>((r) => void (right = r)) }));
+    await asked(method);
+    await screen.findByTestId('dapp-password', {}, { timeout: 5000 });
+    type('right');
+    await tap('dapp-approve');
+    await act(async () => pressPhoneBack());
+    await settle();
+    expect(heard).toEqual([]);
+    expect(approval()).toBeTruthy();
+    await act(async () => right(true));
+    await waitFor(() => expect(heard).toHaveLength(1));
+    expect(heard[0]).toHaveProperty('result');
   });
 });
 
