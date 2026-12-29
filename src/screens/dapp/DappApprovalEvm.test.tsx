@@ -298,6 +298,14 @@ describe('asked by the app\'s own Satori section', () => {
     expect((await screen.findByTestId('dapp-error')).textContent).toBe(words);
   });
 
+  it('the Message heading keeps its icon and its word on one line', async () => {
+    screenFor(['0x6869', ADDR], true);
+    const heading = await screen.findByText('Message');
+    expect(heading.querySelector('svg')).toBeTruthy();
+    // Every svg is a block (styles/global.css): only a row holds the two side by side.
+    expect(heading.style.display).toBe('flex');
+  });
+
   it('a website is still called a site', async () => {
     screenFor(['0x6869', ADDR], false);
     const words = (await screen.findByTestId('dapp-approval')).textContent;

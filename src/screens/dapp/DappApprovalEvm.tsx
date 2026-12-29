@@ -682,8 +682,8 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
                 </div>
               </div>
             )}
-            <div className="section-label" style={{ marginTop: 0, flexShrink: 0 }}>
-              <FileSignature size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+            <div className="section-label" style={{ marginTop: 0, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <FileSignature size={12} />
               Message
             </div>
             <div
