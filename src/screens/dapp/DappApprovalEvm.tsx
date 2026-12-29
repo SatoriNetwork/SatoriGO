@@ -134,7 +134,12 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
   const [password, setPassword] = useState('');
   const [actionError, setActionError] = useState('');
   const [working, setWorking] = useState(false);
-  const [review, setReview] = useState<{ plan: EvmCallPlan; service: LiveWalletService; owned: boolean } | null>(null);
+  /** `owned`: a service unlocked for this page, held until the yes. A null `service`: none is held. */
+  const [review, setReview] = useState<
+    ({ plan: EvmCallPlan } & ({ service: LiveWalletService; owned: boolean } | { service: null; owned: false })) | null
+  >(null);
+  /** The send went unanswered: the words for that ask for another press. */
+  const [unanswered, setUnanswered] = useState(false);
   /** eth_sendTransaction: the token call the calldata is, when recognised. */
   const [call, setCall] = useState<DappCall | null>(null);
   /** A recognised selector whose payload does not fit: never reviewable. */
@@ -399,6 +404,10 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
       });
       if (shared) {
         setReview({ plan, service: shared.service, owned: false });
+      } else if (satoriTab) {
+        // Its screen is kept through the wallet's lock (a send out, or unanswered), and no key is to be: none is
+        // unlocked until the yes, and for that press alone.
+        setReview({ plan, service: null, owned: false });
       } else {
         // Unlock now so a wrong password is caught at review; keep the service
         // for the confirm step (it is locked on confirm, reject or page close).
@@ -427,16 +436,20 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
       const provider = await evmProviderFor(chain.key);
       const evm = await loadEvmModules();
       if (!provider || !evm) throw new Error('This build of Satori GO has no EVM engine.');
-      if (stillMay && !(await stillMay())) return;
-      const result = await broadcastEvmPlan({
-        provider,
-        plan: review.plan,
-        nonces: new evm.EvmNonceTracker(),
-        sign: (request) => review.service.signEvmTransaction(request),
-        // The user pressed Confirm on a reviewed, priced transaction: that is
-        // the arming act, as on the wallet's own send screen.
-        allowBroadcast: true,
-      });
+      const send = async (service: LiveWalletService) => {
+        if (stillMay && !(await stillMay())) return null;
+        return broadcastEvmPlan({
+          provider,
+          plan: review.plan,
+          nonces: new evm.EvmNonceTracker(),
+          sign: (request) => service.signEvmTransaction(request),
+          // The user pressed Confirm on a reviewed, priced transaction: that is
+          // the arming act, as on the wallet's own send screen.
+          allowBroadcast: true,
+        });
+      };
+      const result = review.service ? await send(review.service) : await withService(send);
+      if (!result) return;
       if (review.owned) review.service.lockApp();
       setReview(null);
       // Hosted in the open wallet: refresh its balances as soon as the chain
@@ -449,6 +462,7 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
       await settle({ result: result.txid });
     } catch (err) {
       if (err instanceof EvmUnansweredSendError) onMaybeSent?.();
+      setUnanswered(err instanceof EvmUnansweredSendError);
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setWorking(false);
@@ -566,7 +580,10 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
 
   const errorBox = actionError && (
     <div className="banner danger" style={{ margin: '10px 0 0', flexShrink: 0 }} data-testid="dapp-error" role="alert">
-      {actionError}
+      {/* Let go, no yes is taken: nothing here asks for one. */}
+      {over && unanswered
+        ? `${chain?.displayName} did not answer, so it is not known whether this was sent. Check your wallet's activity before you try again.`
+        : actionError}
     </div>
   );
 
@@ -777,7 +794,8 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
             {review?.plan.capRefusal && (
               <div className="banner danger" style={{ marginBottom: 10, flexShrink: 0 }}>{review.plan.capRefusal}</div>
             )}
-            {((needPassword && !review) || (!!shared && shared.sendNeedsPassword && !!review)) && passwordBox}
+            {/* For a key of its own: asked at Review where the service is then held, and at the yes where it is not. */}
+            {((needPassword && (review ? !review.service : !satoriTab)) || (!!shared && shared.sendNeedsPassword && !!review)) && passwordBox}
             {review && !review.plan.shortfall && !review.plan.capRefusal && (
               <div className="banner info" style={{ marginTop: 4, flexShrink: 0 }}>
                 Simulated and priced. Confirm to sign and send.

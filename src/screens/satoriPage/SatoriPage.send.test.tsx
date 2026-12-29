@@ -16,6 +16,8 @@ import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../serv
 import { evmProviderFor } from '../../store/evmBalances';
 import { resetUnansweredEvmSendsForTests, settleUnansweredEvmSend } from '../../store/evmSend';
 import { useLiveStore } from '../../store/liveStore';
+import { LiveWalletService } from '../../services/chain/liveWallet';
+import { createElectrumClient } from '../../services/chain/electrumClient';
 import {
   decodeSignedTx,
   privateKeyToEvmKey,
@@ -621,6 +623,100 @@ describe('another account is opened in the wallet while the screen is kept', () 
   });
 });
 
+// Another account than the open one signs by a key of its own, unlocked for it: the wallet's lock does not know of it.
+describe('a send of another account than the open one, kept while the wallet locks', () => {
+  /** The other account as the wallet holds it: its key under its own password, the first still the open one. */
+  const otherAccount = async () => {
+    const open = (await getStorage().get<{ wallets: unknown[]; activeId: string }>('liveWallets'))!;
+    await new LiveWalletService(createElectrumClient()).importPrivateKey(bytesToHex(OTHER_KEY), 'other-password', 'mainnet', 'Other', {
+      family: 'evm',
+      evmChainKey: 'base',
+    });
+    const made = (await getStorage().get<{ wallets: { id: string; address: string }[] }>('liveWallets'))!;
+    await getStorage().set('liveWallets', { ...made, activeId: open.activeId });
+    const other = made.wallets[made.wallets.length - 1];
+    useLiveStore.setState({ wallets: made.wallets as never });
+    on = [ME.toLowerCase(), other.address.toLowerCase()];
+    return other.address;
+  };
+  const signedBy = (raw: string) => publicKeyToEvmAddress(recoverTxPublicKey(hexToBytes(raw.slice(2))));
+
+  const NOT_SENT = 'max fee per gas less than block base fee';
+  /** Every service the screen unlocked, so that what still holds a key can be asked. */
+  const unlocked: LiveWalletService[] = [];
+  const keyed = () => unlocked.filter((service) => service.isUnlocked());
+  beforeEach(() => {
+    unlocked.length = 0;
+    const unlock = LiveWalletService.prototype.unlock;
+    vi.spyOn(LiveWalletService.prototype, 'unlock').mockImplementation(function (this: LiveWalletService, ...args) {
+      unlocked.push(this);
+      return unlock.apply(this, args);
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Its send confirmed with its password, and the bytes lost before the node: not known yet whether it was sent. */
+  const unansweredFor = async (other: string) => {
+    const params = JSON.stringify([{ from: other, to: CONTRACT, data: CLAIM }]);
+    await act(async () => asks({ id: 1, account: other, method: 'eth_sendTransaction', params }));
+    await waitFor(() => expect(approval()).toBeTruthy());
+    // The password wherever the screen asks it: before Review or before Confirm.
+    if (screen.queryByTestId('dapp-password')) type('other-password');
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 20_000 });
+    if (screen.queryByTestId('dapp-password')) type('other-password');
+    node.lost = 'before';
+    await tap('dapp-confirm');
+    await screen.findByTestId('dapp-error', {}, { timeout: 20_000 });
+    node.lost = false;
+  };
+
+  it('no key of it is held past the lock, and bytes found not sent are signed anew only with its password', async () => {
+    const other = await otherAccount();
+    const signed = vi.spyOn(LiveWalletService.prototype, 'signEvmTransaction');
+    const view = render(host());
+    await unansweredFor(other);
+    expect(signed).toHaveBeenCalledTimes(1);
+    await turn(AWAY[1][1], view, true);
+    expect(keyed()).toEqual([]);
+    await turn(AWAY[1][1], view, false);
+    // The node has them not, and refuses them now: they were not sent.
+    node.refuseNext = NOT_SENT;
+    await tap('dapp-confirm');
+    expect((await screen.findByTestId('dapp-error', {}, { timeout: 20_000 })).textContent).toBe('Incorrect password.');
+    expect(node.taken).toHaveLength(0);
+    expect(signed).toHaveBeenCalledTimes(1);
+    type('other-password');
+    node.refuseNext = NOT_SENT;
+    await tap('dapp-confirm');
+    await waitFor(() => expect(heard).toHaveLength(1), { timeout: 20_000 });
+    expect(node.taken).toHaveLength(1);
+    expect(signedBy(node.taken[0])).toBe(other);
+    expect(keyed()).toEqual([]);
+  }, 90_000);
+
+  it('it is the open one by then: signed anew by the wallet, with the password a Send asks', async () => {
+    const other = await otherAccount();
+    const view = render(host());
+    await unansweredFor(other);
+    await turn(AWAY[1][1], view, true);
+    openKey = OTHER_KEY;
+    const opened = { sendNeedsPassword: true, activeWalletId: useLiveStore.getState().wallets[1].id };
+    await turn(AWAY[1][1], view, false, opened);
+    node.refuseNext = NOT_SENT;
+    await tap('dapp-confirm');
+    await settle();
+    expect(node.taken).toHaveLength(0);
+    expect(sign).not.toHaveBeenCalled();
+    type('right');
+    node.refuseNext = NOT_SENT;
+    await tap('dapp-confirm');
+    await waitFor(() => expect(heard).toHaveLength(1), { timeout: 20_000 });
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(node.taken).toHaveLength(1);
+  }, 90_000);
+});
+
 describe('a send the node took and never answered for', () => {
   // It may well be on the chain: "Declined" would be said of money that has moved, and the person would send it again.
   it.each([
@@ -658,6 +754,20 @@ describe('a send the node took and never answered for', () => {
     }
     expect(node.taken).toHaveLength(1);
     expect(heard).toEqual([{ id: 1, result: hashOfTaken() }]);
+  }, 40_000);
+
+  it('let go meanwhile: with no yes to give, it does not say to press again', async () => {
+    render(host());
+    await reviewed();
+    node.lost = true;
+    await tap('dapp-confirm');
+    await screen.findByTestId('dapp-error', {}, { timeout: 20_000 });
+    await drop();
+    await act(async () => new Promise<void>((r) => setTimeout(r, 1100)));
+    expect(button('dapp-confirm').disabled).toBe(true);
+    expect(screen.getByTestId('dapp-error').textContent).toBe(
+      'Base did not answer, so it is not known whether this was sent. Check your wallet\'s activity before you try again.',
+    );
   }, 40_000);
 
   // The wallet's next send of the account asks what became of those bytes, and then holds them no longer.
