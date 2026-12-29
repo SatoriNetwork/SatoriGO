@@ -5,7 +5,8 @@
 // Locked, or with the person elsewhere than on the section, nothing of it is shown: a request waits, and is reviewed
 // anew. A send that is out is the exception. That it is out is known to the screen it was confirmed on and to no other,
 // and asked anew it could be confirmed and sent twice: that screen is kept, off the screen, until the person has had
-// its end before them, the request let go meanwhile or not.
+// its end before them, the request let go meanwhile or not. A send the node never answered for has no end yet: its
+// screen is kept until they answer it, where a yes first asks what became of those very bytes.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { nativeSatoriKeys } from '#platform-native';
@@ -103,7 +104,7 @@ export default function SatoriPageHost({ section, session }: { section: NativeSa
 
   // The end of a send is before the person: from here on the request is as any other.
   useEffect(() => {
-    if (signing?.kept && !signing.out && shown) change(signing.ask.pending.id, { kept: false });
+    if (signing?.kept && !signing.out && !signing.maybeSent && shown) change(signing.ask.pending.id, { kept: false });
   }, [signing, shown, change]);
 
   if (!gone) return null;

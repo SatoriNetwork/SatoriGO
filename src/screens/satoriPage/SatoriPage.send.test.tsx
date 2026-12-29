@@ -599,7 +599,26 @@ describe('a send the node took and never answered for', () => {
     expect(approval()).toBeNull();
   }, 40_000);
 
-  it('the tab left and the request reviewed anew: a no is still not said to be one', async () => {
+  // Its screen says to press again to check, and that it cannot be sent twice. That holds wherever they went meanwhile.
+  it.each(AWAY)('when %s after it: whatever yes is pressed on return, it is sent once and the section gets its hash', async (_name, turns) => {
+    const view = render(host());
+    await reviewed();
+    node.lost = true;
+    await tap('dapp-confirm');
+    await screen.findByTestId('dapp-error', {}, { timeout: 20_000 });
+    node.lost = false;
+    await turn(turns, view, true);
+    await turn(turns, view, false);
+    for (let presses = 0; presses < 3 && heard.length === 0; presses++) {
+      await waitFor(() => expect(approval()).toBeTruthy());
+      await tap(screen.queryByTestId('dapp-confirm') ? 'dapp-confirm' : 'dapp-approve');
+      await settle();
+    }
+    expect(node.taken).toHaveLength(1);
+    expect(heard).toEqual([{ id: 1, result: hashOfTaken() }]);
+  }, 40_000);
+
+  it('the tab left and come back to: the same screen, and a no is still not said to be one', async () => {
     render(host());
     await reviewed();
     node.lost = true;
@@ -607,7 +626,7 @@ describe('a send the node took and never answered for', () => {
     await screen.findByTestId('dapp-error', {}, { timeout: 20_000 });
     await turn(AWAY[0][1], tab, true);
     await turn(AWAY[0][1], tab, false);
-    await screen.findByTestId('dapp-approve');
+    expect(screen.queryByTestId('dapp-approve')).toBeNull();
     await tap('dapp-reject');
     await waitFor(() => expect(heard).toHaveLength(1));
     expect(heard[0]).toMatchObject({ id: 1, code: -32603 });
