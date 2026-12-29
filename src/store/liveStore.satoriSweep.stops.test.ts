@@ -42,7 +42,13 @@ afterEach(() => {
 
 const ALL = ['claim', 'permit', 'move', 'permit', 'move'];
 const REFUSED = 'Base refused this step, and nothing was sent for it. All there is to do is to try again later.';
+const WENT = 'Your last transaction on Base was sent. Check Activity before you send another.';
 const kinds = () => chain.mined.map((tx) => tx.kind);
+/** The press that learns an unanswered transaction went says so, and sends nothing: `taken` stay the only ones. */
+async function toldItWent(taken: number) {
+  await expect(t.press()).rejects.toThrow(WENT);
+  expect(t.w.node.taken).toHaveLength(taken);
+}
 /** Everything arrived, each thing done once. */
 function allOnce() {
   expect(kinds()).toEqual(ALL);
@@ -120,6 +126,7 @@ describe('an answer lost', () => {
     expect(t.sweep()).toMatchObject({ error: words, reason: null });
     t.w.node.lost = false;
     t.w.node.offline = false;
+    await toldItWent(1);
     await t.press();
     allOnce();
   });
@@ -135,6 +142,7 @@ describe('an answer lost', () => {
     );
     t.w.node.lost = false;
     t.w.node.offline = false;
+    await toldItWent(3);
     await t.press();
     allOnce();
   });
@@ -146,6 +154,7 @@ describe('an answer lost', () => {
     await expect(t.press()).rejects.toThrow(/^2 of 5 .* not known yet whether your last transaction on Base was sent/);
     expect(t.sweep().error!.match(/again/gi)).toHaveLength(1);
     t.w.node.lost = false;
+    await toldItWent(2);
     await t.press();
     allOnce();
   });
@@ -156,6 +165,38 @@ describe('an answer lost', () => {
     };
     await t.press();
     allOnce();
+  });
+});
+
+describe('another send of the account, its answer lost, and found sent by the sweep', () => {
+  /** ETH sent from the open account: the node takes it, and its answer never arrives. */
+  async function lostSend() {
+    await quickly(t.state().quoteEvmSend({ assetId: 'ETH', to: `0x${'11'.repeat(20)}`, amountText: '0.001' }));
+    t.state().arm(true);
+    t.w.node.lost = true;
+    await expect(quickly(t.state().confirmEvmSend())).rejects.toThrow(/not known yet whether this was sent/);
+    t.w.node.lost = false;
+  }
+
+  it('at the review: told once, and asked again it plans', async () => {
+    await lostSend();
+    const sign = vi.spyOn(t.svc, 'signEvmTransaction');
+    expect(await quickly(t.state().planSatoriSweep())).toBeNull();
+    expect(t.sweep().error).toBe(WENT);
+    expect(sign).not.toHaveBeenCalled();
+    expect(await quickly(t.state().planSatoriSweep())).not.toBeNull();
+  });
+
+  it('at Confirm, the send made since the review: told, and nothing is signed on that press', async () => {
+    await quickly(t.state().planSatoriSweep());
+    await lostSend();
+    const [sign, permit] = [vi.spyOn(t.svc, 'signEvmTransaction'), vi.spyOn(t.svc, 'signSatoriPermit')];
+    t.state().arm(true);
+    await expect(quickly(t.state().confirmSatoriSweep())).rejects.toThrow(WENT);
+    expect(sign).not.toHaveBeenCalled();
+    expect(permit).not.toHaveBeenCalled();
+    await t.press();
+    expect(kinds()).toEqual(['other', ...ALL]);
   });
 });
 

@@ -296,6 +296,10 @@ describe('the run', () => {
     expect(screen.queryByTestId('live-sweep-reason')).toBeNull();
     t.w.node.lost = t.w.node.offline = false;
     press('live-sweep-again');
+    // First the answer to the check: it went.
+    await seen('live-sweep-stopped');
+    expect(text('live-sweep-error')).toBe('Your last transaction on Base was sent. Check Activity before you send another.');
+    press('live-sweep-again');
     await seen('live-sweep-done');
     expect(text('live-sweep-done')).toBe(NOTHING_LEFT_AFTER_A_RUN);
     expect(kinds()).toEqual(ALL);

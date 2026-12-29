@@ -202,6 +202,9 @@ describe.skipIf(!FORK)('the sweep on a fork of Base (SATORI_SWEEP_FORK)', () => 
     await table('   then');
     const allowed = await read(SATORI_BASE_TOKEN, encodeAllowance(owed, me));
     expect(allowed).toBe(count === 2 ? 5n * ONE : 0n);
+    // The next press is told that the cut one went, and sends nothing. The one after goes on.
+    await expect(press()).rejects.toThrow('Your last transaction on Base was sent. Check Activity before you send another.');
+    expect(fromQuantity(await rpc.call('eth_getTransactionCount', [me, 'latest']))).toBe(BigInt(count));
     const plan = await press();
     const nonce = fromQuantity(await rpc.call('eth_getTransactionCount', [me, 'latest']));
     log(`PRESSED AGAIN: ${plan.transactions} transactions more, ${nonce} in all; open account holds ${sat(await held(me))}`);

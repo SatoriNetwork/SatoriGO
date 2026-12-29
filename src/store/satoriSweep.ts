@@ -13,7 +13,7 @@
 import { loadEvmModules } from '../services/chain/engine';
 import { formatAmount, formatListAmount } from '../services/chain/amounts';
 import { SATORI_BASE_TOKEN } from '../services/assetNotes';
-import { lastSendUnknownText } from '../services/chain/unansweredSend';
+import { lastSendUnknownText, lastSendWentText } from '../services/chain/unansweredSend';
 import type { EvmWalletDataProvider } from '../services/chain/evm/evmProvider';
 import type { EvmFeeQuote } from '../services/chain/evm/fees';
 import type { EvmNonceTracker } from '../services/chain/evm/nonce';
@@ -142,9 +142,10 @@ async function until<T>(ms: number, ask: () => Promise<T | null>): Promise<T | n
  *  before is still on its way. What such a transaction does would be planned a second time. */
 async function payerBalance(provider: EvmWalletDataProvider, chain: EvmChainInfo, payer: string): Promise<bigint> {
   const evm = (await loadEvmModules())!;
-  if ((await settleUnansweredEvmSend(provider, payer)) === 'unknown') {
-    throw new EvmSendError('gated', lastSendUnknownText(chain.displayName));
-  }
+  const fate = await settleUnansweredEvmSend(provider, payer);
+  if (fate === 'unknown') throw new EvmSendError('gated', lastSendUnknownText(chain.displayName));
+  // Told first, as a new send is (evmSend.ts): settled here, nothing later would say it.
+  if (fate === 'sent') throw new EvmSendError('gated', lastSendWentText(chain.displayName));
   let through: bigint, sent: bigint, balance: bigint;
   try {
     [through, sent, balance] = (
