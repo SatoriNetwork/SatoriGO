@@ -6,8 +6,9 @@
 // from the alias in the account's entry and the account, and it signs only what is equal to it to the letter: of what
 // was asked it takes the time of issue, in digits.
 
+import { hexToBytes } from '@noble/hashes/utils';
 import { linkMessage } from '../../../satori-native/src/keys/link.js';
-import { evmParamsRefusal } from '../../background/evmParams';
+import { evmParamsRefusal, isAddress, isHexData, sameAddress } from '../../background/evmParams';
 import type { NativeSatoriKeys, NativeSatoriSection, SatoriSectionRequest } from '../../platform/types';
 import type { PendingEvmRequest } from '../../screens/dapp/DappApprovalEvm';
 import { loadEvmModules } from '../chain/engine';
@@ -26,20 +27,10 @@ const DECLINED = 4001;
 const REFUSED = -32602;
 const FAILED = -32603;
 
-const same = (a: unknown, b: string) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
-
-/** The message a personal_sign's bytes are, where they are text. */
-const textOf = (data: string) => {
-  if (!/^0x([0-9a-fA-F]{2})*$/.test(data)) return data;
-  const bytes = Uint8Array.from(data.slice(2).match(/../g) ?? [], (b) => parseInt(b, 16));
-  // A byte-order mark is kept: what is compared is every byte that would be signed.
-  return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
-};
-
 /** The wallet of `account`, where it has Satori on and is in the wallet: asked as a request comes and at its yes. */
 async function walletOf(account: string, keys: NativeSatoriKeys, wallets: Wallets) {
   const on = (await keys.list()).includes(account.toLowerCase());
-  const wallet = wallets().find((w) => w.family === 'evm' && same(w.address, account));
+  const wallet = wallets().find((w) => w.family === 'evm' && sameAddress(w.address, account));
   if (!on || !wallet) throw new Error('This account is not in your wallet with Satori on.');
   return wallet;
 }
@@ -48,9 +39,11 @@ async function walletOf(account: string, keys: NativeSatoriKeys, wallets: Wallet
 async function linkAsked(params: unknown[], address: string, keys: NativeSatoriKeys): Promise<string> {
   const [data, by] = params;
   const alias = /^alias: (0x[0-9a-fA-F]{40})$/m.exec(await keys.link(address))?.[1];
-  const text = typeof data === 'string' ? textOf(data) : '';
+  // What is compared is every byte that would be signed, a byte-order mark too.
+  const text = isHexData(data) ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(hexToBytes(data.slice(2))) : '';
   const issued = /\nissued: ([0-9]+)$/.exec(text)?.[1];
-  if (!same(by, address) || !alias || !issued || text !== linkMessage({ alias, wallet: address, issued: Number(issued) })) {
+  const own = isAddress(by) && sameAddress(by, address);
+  if (!own || !alias || !issued || text !== linkMessage({ alias, wallet: address, issued: Number(issued) })) {
     throw new Error('Your wallet signs only the link of this account to its own Satori alias.');
   }
   return text;
@@ -85,7 +78,7 @@ async function check(asked: SatoriSectionRequest, keys: NativeSatoriKeys, wallet
       id: String(asked.id),
       origin: 'Satori',
       method,
-      params: method === 'personal_sign' ? [params[0], wallet.address] : params,
+      params,
       walletId: wallet.id,
       chainKey: 'base',
     },
@@ -94,8 +87,8 @@ async function check(asked: SatoriSectionRequest, keys: NativeSatoriKeys, wallet
   };
 }
 
-async function refuse(section: NativeSatoriSection, id: number, why: unknown): Promise<void> {
-  await section.answer({ id, code: REFUSED, message: why instanceof Error ? why.message : String(why) });
+async function refuse(section: NativeSatoriSection, id: number, why: unknown, code = REFUSED): Promise<void> {
+  await section.answer({ id, code, message: why instanceof Error ? why.message : String(why) });
 }
 
 /** The request to put on the Sign screen; null where it was refused, the section told why. */
@@ -151,9 +144,9 @@ export async function answerSection(
   if (ask.message !== undefined) {
     try {
       await keys.relink(ask.account, { message: ask.message, signature: result });
-    } catch {
-      await section.answer({ id, code: FAILED, message: 'Your phone could not save the new link. Try again.' });
-      return;
+    } catch (e) {
+      // In the phone's own words (SatoriKeysPlugin).
+      return refuse(section, id, e, FAILED);
     }
   }
   await section.answer({ id, result });

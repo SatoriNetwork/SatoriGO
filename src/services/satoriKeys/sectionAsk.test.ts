@@ -62,6 +62,7 @@ describe('the link the section asks to have signed', () => {
     ['a byte-order mark before it, which a decoder drops and a signature would not', request(`\uFEFF${link()}`)],
     ['a transaction', request(link(), { method: 'eth_sendTransaction' })],
     ['typed data', request(link(), { method: 'eth_signTypedData_v4' })],
+    ['sent as plain text, which the section never does', { ...request(''), params: JSON.stringify([link(), ME]) }],
   ])('is refused before any screen where it is %s', async (_name, asked) => {
     const p = phone();
     expect(await ask(p, asked)).toBeNull();
@@ -176,12 +177,11 @@ describe('the person\'s answer', () => {
     expect(p.said).toEqual([{ id: 7, result: '0xsig' }]);
   });
 
-  it('lets no signature out where the entry cannot be written', async () => {
+  it('lets no signature out where the entry cannot be written, and says it in the phone\'s words', async () => {
     const p = phone();
     p.fake.relink.mockRejectedValue(new Error('the disk is full'));
     await answerSection(await passed(p), { result: '0xsig' }, p.section, p.keys);
-    expect(p.said).toEqual([expect.objectContaining({ id: 7, code: -32603 })]);
-    expect(JSON.stringify(p.said)).not.toContain('0xsig');
+    expect(p.said).toEqual([{ id: 7, code: -32603, message: 'the disk is full' }]);
   });
 
   it('says a no as a no, and writes nothing', async () => {
