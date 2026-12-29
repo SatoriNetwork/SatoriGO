@@ -3009,6 +3009,7 @@ function emptiedOfWallet() {
     pendingMnemonicHasPassphrase: false,
     addingWallet: false,
     error: null,
+    syncing: 'idle' as const,
     syncProgress: null,
     lastSyncAt: null,
     staking: emptyStaking(),
@@ -4105,6 +4106,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         address,
         addresses: keptUnlocked ? [{ index: 0, address }] : [],
         ...emptiedOfWallet(),
+        syncing: 'switching',
       });
       await get().loadWallets();
       // Load the newly-active wallet's OWN token lists (isolated per wallet).
@@ -4878,7 +4880,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         address: '',
         addresses: [],
         ...emptiedOfWallet(),
-        syncing: 'idle',
       });
       return undefined;
     }
@@ -4895,7 +4896,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
         address: '',
         addresses: [],
         ...emptiedOfWallet(),
-        syncing: 'idle',
       });
     }
     set({ wallets, activeWalletId: svc.activeWalletId() });
@@ -5029,7 +5029,6 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       address,
       addresses: [{ index: 0, address }],
       ...emptiedOfWallet(),
-      syncing: 'idle',
     });
     const loaded = get().loadWallets().then(() => get().loadWalletAssets());
     // See scanOnUnlock: the words of an added Zcash wallet may have been used by
@@ -5556,7 +5555,7 @@ export const useLiveStore = create<LiveState>((set, get) => ({
       // unlock on this device) is about to run its first full chain sync, which
       // can take a while for wallets with history. Surface a non-blocking
       // 'initial' sync banner until this refresh completes.
-      if (!silent && cached.length === 0 && get().phase === 'ready' && get().syncing === 'idle') {
+      if (!silent && stillThis() && cached.length === 0 && get().phase === 'ready' && get().syncing === 'idle') {
         initialSync = { address, reader };
         set({ syncing: 'initial' });
       }

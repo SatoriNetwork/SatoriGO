@@ -92,7 +92,8 @@ const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon a
 const PASSWORD = 'one password for the whole wallet';
 const BITCOIN = 'bitcoin-mainnet';
 const BLAKE = 'bitcoinblake2b-mainnet';
-type Chain = typeof BITCOIN | typeof BLAKE | 'xfer-mainnet' | ReturnType<typeof evmChainTarget>;
+const EVRMORE = 'mainnet';
+type Chain = typeof BITCOIN | typeof BLAKE | typeof EVRMORE | 'xfer-mainnet' | ReturnType<typeof evmChainTarget>;
 const TICKER = { [BITCOIN]: 'BTC', [BLAKE]: 'XBT' };
 
 /** Each test's own ids: the wallet service outlives a test, and with it what it has read. */
@@ -269,19 +270,67 @@ describe('the first sync\'s banner, on an address both chains have', () => {
     expect(state().syncing).toBe('idle');
   }, 60_000);
 
-  it('raised on the chain left, is still taken down by its own run when that ends', async () => {
-    server.lists = { [BITCOIN]: lists(ON_BITCOIN, SHARED), [BLAKE]: [[OWN, ON_BLAKE]] };
-    storage.hold('set', BITCOIN);
+});
+
+describe('the first sync\'s banner, when another network is opened while it is up', () => {
+  const BASE = evmChainTarget('base');
+  const BASE_READ = { network: { state: 'connected', blockHeight: 50_000_001 }, assets: [], complete: true };
+  beforeEach(async () => {
+    evm.balances.mockReset().mockResolvedValue(BASE_READ);
+    evm.history.mockReset().mockResolvedValue({ txs: [], issue: null, tokensSeen: [] });
+    useLiveStore.setState({ evm: { chains: await loadEvmChainInfos(), activeChainKey: null } });
+  });
+
+  it('is not shown on Base for Evrmore\'s first look, and is shown again back on Evrmore', async () => {
+    const answer = holdServer(EVRMORE);
+    await walletOn(EVRMORE);
+    expect(state().syncing).toBe('initial');
+    await state().enableChain(BASE, PASSWORD);
+    await quiet();
+    expect(state().syncing).toBe('idle');
+    await moveTo(EVRMORE);
+    await vi.waitFor(() => expect(state().syncing).toBe('initial'));
+    await moveTo(BASE);
+    await quiet();
+    expect(state().syncing).toBe('idle');
+    await moveTo(EVRMORE);
+    await vi.waitFor(() => expect(state().syncing).toBe('initial'));
+
+    answer();
+    await quiet();
+    expect(state().syncing).toBe('idle');
+  }, 60_000);
+
+  it('is Evrmore\'s own after a first look on Base still running, which does not take it down', async () => {
+    let answerBase!: (read: unknown) => void;
+    evm.balances.mockImplementationOnce(() => new Promise((resolve) => (answerBase = resolve)));
+    await walletOn(BASE);
+    expect(state().syncing).toBe('idle');
+    const answer = holdServer(EVRMORE);
+    await state().enableChain(EVRMORE, PASSWORD);
+    await vi.waitFor(() => expect(state().syncing).toBe('initial'));
+    answerBase(BASE_READ);
+    await quiet();
+    expect(state().syncing).toBe('initial');
+
+    answer();
+    await quiet();
+    expect(state().syncing).toBe('idle');
+  }, 60_000);
+
+  it('is not raised on Base by a look that was still reading the saved list when Base was opened', async () => {
+    storage.hold('get', BITCOIN);
     await walletOn(BITCOIN);
     await held();
-    expect(state().syncing).toBe('initial');
-    await state().enableChain(BLAKE, PASSWORD); // adding a chain leaves the banner up
+    await state().enableChain(BASE, PASSWORD);
     await quiet();
-    expect(state().syncing).toBe('initial'); // the new chain's run has ended: the banner is not its own
+    const shown: string[] = [];
+    const stop = useLiveStore.subscribe((s) => shown.push(s.syncing));
     storage.release!();
     await quiet();
+    stop();
 
-    expect(state().syncing).toBe('idle');
+    expect(shown).not.toContain('initial');
   }, 60_000);
 });
 
