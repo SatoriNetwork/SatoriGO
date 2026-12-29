@@ -29,7 +29,7 @@ import { formatAmount } from '../../services/chain/amounts';
 import { loadEvmChainInfos, type EvmChainInfo } from '../../store/evmChains';
 import { evmProviderFor } from '../../store/evmBalances';
 import { planEvmCall, type EvmCallPlan } from '../../store/evmCall';
-import { broadcastEvmPlan, refuseLockedSatori } from '../../store/evmSend';
+import { broadcastEvmPlan, EvmUnansweredSendError, refuseLockedSatori } from '../../store/evmSend';
 import { RecipientRiskBanners } from '../../components/RecipientRiskBanners';
 import { assessRecipient, type RecipientRisk } from '../../services/recipientRisk';
 import { SATORI_BASE_TOKEN } from '../../services/assetNotes';
@@ -86,6 +86,8 @@ export interface DappApprovalEvmProps {
   over?: boolean;
   /** Told while a send is out: Confirm was pressed and its end is not known yet. */
   onSendOut?(out: boolean): void;
+  /** A send was handed to the node and no answer came: whether it was sent is not known. */
+  onMaybeSent?(): void;
 }
 
 function shortAddress(addr: string): string {
@@ -123,7 +125,7 @@ export function personalSignMessage(params: readonly unknown[]): unknown {
 const toWei = (v: unknown): bigint => (typeof v === 'string' && /^0x[0-9a-fA-F]+$/.test(v) ? BigInt(v) : 0n);
 
 export function DappApprovalEvm(props: DappApprovalEvmProps) {
-  const { pending, hosted, session, settle, frame, satoriTab, stillMay, unshown, over, onSendOut } = props;
+  const { pending, hosted, session, settle, frame, satoriTab, stillMay, unshown, over, onSendOut, onMaybeSent } = props;
   const [wallet, setWallet] = useState<EvmWalletInfo | null>(null);
   const [choices, setChoices] = useState<EvmWalletInfo[]>([]);
   const [chain, setChain] = useState<EvmChainInfo | null>(null);
@@ -446,6 +448,7 @@ export function DappApprovalEvm(props: DappApprovalEvmProps) {
       }
       await settle({ result: result.txid });
     } catch (err) {
+      if (err instanceof EvmUnansweredSendError) onMaybeSent?.();
       setActionError(err instanceof Error ? err.message : String(err));
     } finally {
       setWorking(false);

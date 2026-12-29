@@ -15,7 +15,15 @@ import { pressPhoneBack } from '../../test/pressBack';
 import { MemoryStorageAdapter, getStorage, setStorageForTests } from '../../services/storage';
 import { resetUnansweredEvmSendsForTests } from '../../store/evmSend';
 import { useLiveStore } from '../../store/liveStore';
-import { decodeSignedTx, signTx, toHexData, type EvmTxRequest } from '../../services/chain/evm';
+import {
+  decodeSignedTx,
+  privateKeyToEvmKey,
+  publicKeyToEvmAddress,
+  recoverTxPublicKey,
+  signTx,
+  toHexData,
+  type EvmTxRequest,
+} from '../../services/chain/evm';
 import type { NativeSatoriKeys, NativeSatoriSection, SatoriSectionAnswer, SatoriSectionRequest } from '../../platform/types';
 import type { DappHostSession } from '../dapp/DappApproval';
 import SatoriPageHost from './SatoriPageHost';
@@ -113,12 +121,17 @@ const REQUESTS = {
 };
 type Method = keyof typeof REQUESTS;
 
-const sign = vi.fn((request: EvmTxRequest) => signTx(request, ME_KEY));
+/** Another account of the wallet, its key made for this test. */
+const OTHER_KEY = new Uint8Array(32).fill(7);
+/** The wallet has one service: it signs as whichever account is open in it. */
+let openKey = ME_KEY;
+const openAddress = () => (openKey === ME_KEY ? ME : privateKeyToEvmKey(OTHER_KEY.slice()).address);
+const sign = vi.fn((request: EvmTxRequest) => signTx(request, openKey));
 const signTyped = vi.fn(() => ({ address: ME, signature: '0xtyped' }));
 const signText = vi.fn(() => ({ address: ME, signature: '0xsig' }));
 const session = (over: Partial<DappHostSession> = {}) =>
   ({
-    service: { signEvmTransaction: sign, signTypedDataEvm: signTyped, personalSignEvm: signText, getAddress: () => ME },
+    service: { signEvmTransaction: sign, signTypedDataEvm: signTyped, personalSignEvm: signText, getAddress: openAddress },
     unlocked: true,
     activeWalletId: 'w1',
     sendNeedsPassword: false,
@@ -171,6 +184,7 @@ beforeEach(async () => {
   heard = [];
   covered = false;
   turnOn.ask = null;
+  openKey = ME_KEY;
   tab = render(<OnTheTab />);
 });
 afterEach(() => {
@@ -509,6 +523,134 @@ describe('a send that is out stays on its screen until it ends', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Close' })));
     await asked('eth_signTypedData_v4', 3);
     expect(screen.queryByTestId('dapp-send-to')).toBeNull();
+  });
+});
+
+describe('another account is opened in the wallet while the screen is kept', () => {
+  const asks = { sendNeedsPassword: true };
+  const opened = { ...asks, activeWalletId: 'w2' };
+  const confirmed = async () => {
+    await asked();
+    await tap('dapp-approve');
+    await screen.findByTestId('dapp-confirm', {}, { timeout: 5000 });
+    type('right');
+  };
+
+  it('while the password is still being checked: nothing is sent from that account', async () => {
+    let right: (ok: boolean) => void = () => undefined;
+    const slow = { ...asks, verifyPassword: () => new Promise<boolean>((r) => void (right = r)) };
+    const view = render(host(slow));
+    await confirmed();
+    await tap('dapp-confirm');
+    await turn(AWAY[0][1], view, true, slow);
+    openKey = OTHER_KEY;
+    view.rerender(host({ ...slow, activeWalletId: 'w2' }));
+    await act(async () => right(true));
+    await settle();
+    // Signed by that account it was, and stopped before the node.
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(node.taken).toHaveLength(0);
+    expect(heard).toEqual([]);
+  });
+
+  // Its screen is kept with the send as it was reviewed, and with the wallet's service that is now another account's.
+  it('after a send that failed meanwhile: confirmed again, nothing is sent from that account', async () => {
+    const view = render(host(asks));
+    await confirmed();
+    node.refuseNext = 'insufficient funds for gas * price + value';
+    const out = await sendOut();
+    await turn(AWAY[0][1], view, true, asks);
+    await act(async () => out.release());
+    await settle();
+    openKey = OTHER_KEY;
+    view.rerender(host(opened));
+    await turn(AWAY[0][1], view, false, opened);
+    await tap('dapp-confirm');
+    await settle();
+    expect(node.taken).toHaveLength(0);
+    expect(screen.getByTestId('dapp-error').textContent).toBe('The account changed since this was reviewed. Nothing was sent.');
+    // Back on the account the screen was reviewed for, it can be confirmed.
+    openKey = ME_KEY;
+    await act(async () => view.rerender(host(asks)));
+    type('right');
+    await tap('dapp-confirm');
+    await waitFor(() => expect(heard).toHaveLength(1));
+    expect(publicKeyToEvmAddress(recoverTxPublicKey(hexToBytes(node.taken[0].slice(2))))).toBe(ME);
+  });
+});
+
+describe('a send the node took and never answered for', () => {
+  // It may well be on the chain: "Declined" would be said of money that has moved, and the person would send it again.
+  it.each([
+    ['Reject', async () => tap('dapp-reject')],
+    ['the phone\'s Back', async () => act(async () => pressPhoneBack())],
+  ])('%s: the section is not told it was declined, but that it may have been sent', async (_name, leave) => {
+    render(host());
+    await reviewed();
+    node.lost = true;
+    await tap('dapp-confirm');
+    await screen.findByTestId('dapp-error', {}, { timeout: 20_000 });
+    expect(node.taken).toHaveLength(1);
+    await leave();
+    await waitFor(() => expect(heard).toHaveLength(1));
+    expect(heard).toEqual([
+      { id: 1, code: -32603, message: 'It may have been sent. Check your wallet\'s activity before you try again.' },
+    ]);
+    expect(approval()).toBeNull();
+  }, 40_000);
+
+  it('the tab left and the request reviewed anew: a no is still not said to be one', async () => {
+    render(host());
+    await reviewed();
+    node.lost = true;
+    await tap('dapp-confirm');
+    await screen.findByTestId('dapp-error', {}, { timeout: 20_000 });
+    await turn(AWAY[0][1], tab, true);
+    await turn(AWAY[0][1], tab, false);
+    await screen.findByTestId('dapp-approve');
+    await tap('dapp-reject');
+    await waitFor(() => expect(heard).toHaveLength(1));
+    expect(heard[0]).toMatchObject({ id: 1, code: -32603 });
+  }, 40_000);
+});
+
+describe('the second of two, asked as soon as the first is answered', () => {
+  // The shell is free for the next request before the page hears that its answer was taken.
+  const next = (method: Method, id: number) =>
+    vi.mocked(section.answer).mockImplementationOnce(async (a) => {
+      heard.push(a);
+      asks({ id, account: ME, method, params: JSON.stringify(REQUESTS[method]) });
+      await new Promise<void>((r) => setTimeout(r, 50));
+    });
+
+  it('a permit, then its transaction: the second comes up, is reviewed and sent', async () => {
+    next('eth_sendTransaction', 2);
+    render(host());
+    await asked('eth_signTypedData_v4');
+    await tap('dapp-approve');
+    await waitFor(() => expect(screen.queryByTestId('dapp-send-to')).toBeTruthy());
+    await settle();
+    await tap('dapp-approve');
+    await tap('dapp-confirm');
+    await waitFor(() => expect(heard).toHaveLength(2));
+    expect(heard).toEqual([{ id: 1, result: '0xtyped' }, { id: 2, result: hashOfTaken() }]);
+    expect(approval()).toBeNull();
+  });
+
+  it('a transaction sent, then another: the second comes up with no yes given, and a no answers it', async () => {
+    next('eth_sendTransaction', 2);
+    render(host());
+    await reviewed();
+    await tap('dapp-confirm');
+    await settle();
+    expect(screen.queryByTestId('dapp-confirm')).toBeNull();
+    expect(button('dapp-approve')).toBeTruthy();
+    await tap('dapp-reject');
+    await waitFor(() => expect(heard).toHaveLength(2));
+    expect(heard[1]).toMatchObject({ id: 2, code: 4001 });
+    expect(node.taken).toHaveLength(1);
+    expect(approval()).toBeNull();
+    expect(covered).toBe(false);
   });
 });
 

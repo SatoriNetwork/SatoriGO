@@ -29,6 +29,8 @@ interface Signing {
   over?: boolean;
   /** Let go, and sent all the same. */
   sent?: boolean;
+  /** A send of it went unanswered: it may have been sent, however the screen is left. */
+  maybeSent?: boolean;
 }
 
 /** The section's request that waits for the person, if one does. */
@@ -132,6 +134,7 @@ export default function SatoriPageHost({ section, session }: { section: NativeSa
           unshown={!shown}
           over={signing.over}
           onSendOut={(out) => change(id, out ? { out, kept: true } : { out })}
+          onMaybeSent={() => change(id, { maybeSent: true })}
           stillMay={async () => {
             const may = await stillAllowed(signing.ask, section, nativeSatoriKeys!, () => useLiveStore.getState().wallets);
             if (!may) change(id, null);
@@ -140,7 +143,8 @@ export default function SatoriPageHost({ section, session }: { section: NativeSa
           }}
           settle={async (outcome) => {
             if (now.current?.over && typeof outcome.result === 'string') return change(id, { sent: true });
-            await answerSection(signing.ask, outcome, section, nativeSatoriKeys!);
+            const maybeSent = now.current?.maybeSent;
+            await answerSection(signing.ask, { ...outcome, maybeSent }, section, nativeSatoriKeys!);
             change(id, null);
           }}
           frame={(children) => hostedFrame(id, children)}
