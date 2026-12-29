@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { createPublicClient, http } from 'viem';
 import { memoryDb } from '../../test/memory-db.js';
 import { createActivity } from './activity.js';
-import { CADENCE_S, HEARTBEAT_S, KEEP_S, SLEEP_S } from './health.js';
+import { CADENCE_S, HEARTBEAT_S, KEEP_S, SLEEP_S, healthOf } from './health.js';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 }); // DuckDB's wasm starts in the first beforeEach: slow on a busy box
 
@@ -70,6 +70,30 @@ describe('sessions', () => {
     const b = make();
     await b.start();
     expect(b.rows().at(-1).data.missed).toBe(false);
+  });
+
+  test("a day's job in an app left behind: the poll starts, the heartbeat then opens the missed session, the poll's row lands: Home says it caught up", async () => {
+    const a = make();
+    await a.start();
+    const poll = (at) => ({ poll: { at, streams: 100, new: 100, predicted: 100 }, submit: { at: at + 20, total_submitted: 100, successful: 100 } });
+    const home = (started) => {
+      const h = healthOf({ now: started + 6 * 60, rows: a.rows(), central: { registration: { ok: true }, nextPoll: started + CADENCE_S, polling: false },
+        storage: { persisted: true }, backedUp: true });
+      return { title: h.title, line: h.line, checkIn: h.checkIn, tile: h.channels.network };
+    };
+    await a.central(poll(clock));
+    for (const day of [1, 2]) { // the second day too: the first day's caught up row does not count for it
+      clock += 86400 + day; // the page does not run for a day
+      const started = clock;
+      clock += 5; // the job's poll is under way when the heartbeat sees the gap
+      await a.beat();
+      expect(home(started)).toEqual({ title: 'Was asleep', line: 'Catching up in 11 h.', checkIn: true,
+        tile: { state: 'idle', tone: 'idle', text: 'Catching up in 11 h' } });
+      clock += 20;
+      await a.central(poll(started));
+      expect(home(started)).toEqual({ title: 'Predicted', line: 'Caught up 6 min ago.', checkIn: false,
+        tile: { state: 'ok', tone: 'idle', text: '100 sent 6 min ago' } });
+    }
   });
 });
 

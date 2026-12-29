@@ -191,7 +191,8 @@ function centralReasons({ now, rows, sessions, central, work }) {
 
   // was asleep: the latest session that missed work, until the next normal cycle (the second good one after it)
   const woke = rows.filter((r) => r.kind === 'open' && r.data?.missed).at(-1);
-  const after = woke ? cycles.filter((r) => isGood(r) && r.at >= woke.at) : [];
+  // a row's `at` is its poll's start: one under way as the session opened has an earlier one, but is written after it
+  const after = woke ? cycles.filter((r) => isGood(r) && (r.at >= woke.at || r.id > woke.id)) : [];
   if (woke && after.length < 2) {
     const caught = after[0];
     const catching = atOnce ? 'Catching up now…' : `Catching up ${next}`;
