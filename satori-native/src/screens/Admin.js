@@ -1,6 +1,7 @@
 // The Admin page (the site's ui/admin.js), only for the Satori contract's admin: a card per lever: the capabilities, the
 // games' approval, the official relayer, the registration fee, the off-chain reporter, an official adapter, and handing
-// the admin on. Every change wants the wallet's signature: the logic refuses it, in the card it was asked from.
+// the admin on. Every change wants the wallet's signature, asked on the wallet's own Sign screen; a no or a failure is
+// said in the card it was asked from.
 import { useState } from 'react';
 import { View } from 'react-native';
 import { formatEther, zeroAddress } from 'viem';

@@ -1,7 +1,7 @@
 // The Dev Fee page (the site's ui/devfee.js), only for a wallet in the dev fee's splitters: how it splits, a card for
 // each of its slots (its share, what it can claim, Claim; folded: who can trigger its payout, Move your slot), Redirect
 // for a branch it holds a slot in, and Authority for a splitter it holds or was offered. Every action wants the wallet's
-// signature: the logic refuses it, in the card it was asked from.
+// signature, asked on the wallet's own Sign screen; a no or a failure is said in the card it was asked from.
 import { useState } from 'react';
 import { View } from 'react-native';
 import { formatEther, zeroAddress } from 'viem';

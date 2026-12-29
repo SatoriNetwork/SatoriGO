@@ -1,7 +1,7 @@
 // The Safe page (the site's ui/safe.js), only for an owner of the Safe that holds the token's keys: the Safe (its address
 // and how many must sign), its waiting transactions (Sign, Execute), then for each key it holds, what it is and a folded
 // card per action, which proposes it to the Safe. Drawn from neuron/safe.js's SAFE_KEYS. Everything wants the wallet's
-// signature: the logic refuses it, in the card it was asked from.
+// signature, asked on the wallet's own Sign screen; a no or a failure is said in the card it was asked from.
 import { useState } from 'react';
 import { View } from 'react-native';
 import { SAFE_KEYS } from '../neuron/safe.js';

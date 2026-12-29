@@ -1,7 +1,7 @@
 // The special keys' pages (the site's ui/roles.js), one for each entry of neuron/roles.js's ROLES, only for its holder or
 // the one it was offered to: what the key is and its values now, then a card per action (its value now, a field, typed
 // twice for the ones that can't be taken back, or one button). All its words are ROLES'. Every action wants the wallet's
-// signature: the logic refuses it, in the card it was asked from.
+// signature, asked on the wallet's own Sign screen; a no or a failure is said in the card it was asked from.
 import { useState } from 'react';
 import { View } from 'react-native';
 import { ROLES } from '../neuron/roles.js';

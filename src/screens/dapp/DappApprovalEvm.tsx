@@ -5,6 +5,8 @@
 // keeps the lifecycle it already owns (loading the request, the liveness ping,
 // the port, "closed without deciding = rejected", settle-once); this component
 // owns only what is EVM: the account picker, what is shown, and the signing.
+// SatoriPageHost renders it too, for what the Android app's Satori section asks
+// to have signed (`satoriTab`), and keeps that lifecycle itself.
 //
 // Keys stay in THIS extension page, exactly as on the Evrmore side: the wallet
 // is unlocked here (or the hosting window lends its unlocked service), signs,
