@@ -34,7 +34,7 @@ class SatoriKeysStore(folder: File, crypto: VaultCrypto) {
             .put("name", requireNotNull(given.opt("name") as? String) { "no name" })
             .put("alias", key(given, "alias"))
             .put("nostr", key(given, "nostr"))
-            .put("link", JSONObject().put("message", words(link, "message")).put("signature", words(link, "signature")))
+            .put("link", signed(link))
             .put("created", created)
         files.set(name, entry.toString())
     }
@@ -70,9 +70,7 @@ class SatoriKeysStore(folder: File, crypto: VaultCrypto) {
 
     /** A fresh link the account signed, in place of the one in its entry. */
     fun relink(address: String, link: JSONObject) {
-        val entry = entry(address)
-            .put("link", JSONObject().put("message", words(link, "message")).put("signature", words(link, "signature")))
-        files.set(fileName(address), entry.toString())
+        files.set(fileName(address), entry(address).put("link", signed(link)).toString())
     }
 
     private fun entry(address: String) = JSONObject(requireNotNull(read(address)) { "Satori is off for the account" })
@@ -88,6 +86,10 @@ class SatoriKeysStore(folder: File, crypto: VaultCrypto) {
 
     private fun words(link: JSONObject, field: String) =
         requireNotNull((link.opt(field) as? String)?.takeIf(String::isNotEmpty)) { "no $field in the link" }
+
+    /** A link as an entry holds it: these two, and nothing else that came with them. */
+    private fun signed(link: JSONObject) =
+        JSONObject().put("message", words(link, "message")).put("signature", words(link, "signature"))
 
     private companion object {
         val ADDRESS = Regex("0x[0-9a-fA-F]{40}")

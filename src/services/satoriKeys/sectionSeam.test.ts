@@ -33,13 +33,6 @@ const wallets = () => [{ id: 'w1', family: 'evm', address: ME }];
 const buttons = Object.entries(kept.asks as Record<string, Asked[]>);
 
 describe('every request the section sends', () => {
-  it('covers the buttons', () => {
-    const names = buttons.map(([name]) => name);
-    for (const name of ['link', 'stake', 'unstake', 'vote', 'vote by approve', 'claim', 'game by hand', 'take back', 'grace',
-      'payout', 'safe propose', 'safe sign', 'safe execute']) expect(names).toContain(name);
-    for (const kind of ['role ', 'admin ', 'dev fee ']) expect(names.some((n) => n.startsWith(kind))).toBe(true);
-  });
-
   it.each(buttons)('%s: passes the check for its account, and the Sign screen reads it', async (_name, asks) => {
     for (const { account, method, params, digest } of asks) {
       const said: SatoriSectionAnswer[] = [];

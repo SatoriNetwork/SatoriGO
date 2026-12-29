@@ -61,7 +61,6 @@ import { errorWords, isHttps, serial } from './util.js';
 import { defaultsFrom, BUILD_DEFAULTS } from './config.js';
 import { phone } from './platform/phone';
 
-
 const WALLET_TASKS = ['stake', 'unstake', 'claim'];
 /** The website: what an invite link opens. */
 const ORIGIN = 'https://app.satorinet.io';

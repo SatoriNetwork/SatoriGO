@@ -18,6 +18,9 @@ import { DappApprovalEvm } from '../dapp/DappApprovalEvm';
 import { SatoriKeysSheet, SatoriNeedsBase, SatoriSent } from '../satoriKeys/SatoriKeysSheet';
 import { useTabInFront } from './tabFront';
 
+/** The wallet's wallets as they are when asked. */
+const wallets = () => useLiveStore.getState().wallets;
+
 /** The request on the screen, or waiting for it, and how its send stands. */
 interface Signing {
   ask: SectionAsk;
@@ -62,7 +65,7 @@ function useSectionAsk(section: NativeSatoriSection) {
       }
       heard.current = request.id;
       put(null);
-      void sectionAsk(request, section, keys, () => useLiveStore.getState().wallets).then((ask) => {
+      void sectionAsk(request, section, keys, wallets).then((ask) => {
         if (heard.current === request.id) put(ask && { ask });
       });
     });
@@ -136,7 +139,7 @@ export default function SatoriPageHost({ section, session }: { section: NativeSa
           onSendOut={(out) => change(id, out ? { out, kept: true } : { out })}
           onMaybeSent={() => change(id, { maybeSent: true })}
           stillMay={async () => {
-            const may = await stillAllowed(signing.ask, section, nativeSatoriKeys!, () => useLiveStore.getState().wallets);
+            const may = await stillAllowed(signing.ask, section, nativeSatoriKeys!, wallets);
             if (!may) change(id, null);
             // Nor where the request was let go since the yes.
             return may && now.current?.ask.pending.id === id && !now.current.over;

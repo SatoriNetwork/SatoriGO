@@ -2,10 +2,11 @@
 // stands in (SatoriFrameModule.kt). The keys that move money stay there: each signature is asked of the person on the
 // wallet's own Sign screen, one at a time.
 import { NativeModules } from 'react-native';
-import { BaseError } from 'viem';
+import { BaseError, toHex } from 'viem';
+import { MAINNET } from '../chain/mainnet.js';
 
 /** Base, the one chain the wallet signs for here. */
-const CHAIN = '0x2105';
+const CHAIN = toHex(MAINNET.chainId);
 /** What the wallet is asked: what the logic's signer signs with a wallet (chain/index.js toAccount). */
 const ASKED = new Set(['eth_sendTransaction', 'eth_signTypedData_v4', 'personal_sign']);
 
