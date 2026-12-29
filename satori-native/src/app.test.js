@@ -1163,6 +1163,24 @@ describe('what only the wallet signs', () => {
     expect([state.voteError, state.baseBusy]).toEqual([DECLINED, '']);
   });
 
+  it('a request that waits for the person is the only one: a wake and the day\'s job ask nothing and leave it', async () => {
+    await section();
+    let no;
+    w.answer = () => new Promise((_, reject) => { no = reject; });
+    const staking = app.actions.walletAction('card', 'baseDelegate');
+    await vi.waitFor(() => expect(what()).toHaveLength(1), { timeout: 20_000 }); // the alias's own steps go first
+    kv.set('daily', { on: true, minute: 0 });
+    wake();
+    expect((await app.runDaily()).ran).toBe(true);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(what()).toEqual([[ONE, 'eth_sendTransaction']]);
+    expect(platform.reload).not.toHaveBeenCalled();
+    expect(state.baseBusy).toBe('stake');
+    no(Object.assign(new Error('User rejected the request.'), { code: 4001 }));
+    await staking;
+    expect([state.baseError, state.baseBusy]).toEqual([DECLINED, '']);
+  }, 30_000);
+
   it('signs with the account it is on now, and an earlier account\'s signer signs nothing', async () => {
     await section();
     const earlier = signers.at(-1);

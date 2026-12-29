@@ -18,7 +18,7 @@ import { ROLES } from './neuron/roles.js';
 import { adminOps } from './neuron/admin.js';
 import { devFeeOps } from './neuron/devfee.js';
 import { SAFE_KEYS, proposeSafe, safesOf } from './neuron/safe.js';
-import { createChain } from './chain/index.js';
+import { createChain, toAccount } from './chain/index.js';
 import { safeService } from './chain/safe.js';
 import { fakeSatori, E18, SAFE, SPLIT_C } from '../test/fake-satori.js';
 import { fakeSafeService } from '../test/fake-safe-service.js';
@@ -230,6 +230,33 @@ describe('the Safe', () => {
     const nonce = safe.nonce + 0n;
     const { safeTxHash } = await proposeSafe(chain, service, other, { ...safe, nonce }, [], 'root', 'renounce', '');
     await button('safe sign', () => base.safeSign(SAFE, safeTxHash));
+  });
+});
+
+// The wallet's refusals that are not the person's no reach viem with no code (walletProvider.js), and viem asks again
+// what fails so, where it is not told otherwise. A lost answer may be of a transaction already sent.
+describe('a refusal that is not the person\'s no', () => {
+  const LOST = "Your wallet's answer was lost. Check its activity before you try again.";
+  const lost = async () => { throw Object.assign(new Error(LOST), { code: '4900' }); };
+
+  it('asks for a transaction once, and says the wallet\'s words', async () => {
+    const { base } = await section((s) => { s.delegateOf[me] = alias.evmAddress.toLowerCase(); });
+    ask.mockClear();
+    ask.mockImplementationOnce(lost);
+    await expect(base.undelegate()).rejects.toThrow(LOST);
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for a signature once: typed data, and text', async () => {
+    const { wallet } = await section();
+    const signer = toAccount(wallet());
+    for (const sign of [() => signer.signTypedData({ domain: { chainId: 8453 }, types: { A: [{ name: 'a', type: 'uint256' }] },
+      primaryType: 'A', message: { a: 1n } }), () => signer.signMessage({ message: 'a link' })]) {
+      ask.mockClear();
+      ask.mockImplementationOnce(lost);
+      await expect(sign()).rejects.toThrow(LOST);
+      expect(ask).toHaveBeenCalledTimes(1);
+    }
   });
 });
 
