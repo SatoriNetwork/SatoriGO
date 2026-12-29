@@ -770,6 +770,30 @@ describe('a send the node took and never answered for', () => {
     );
   }, 40_000);
 
+  // The yes asks about the account again, and a no of the wallet's own ends the request as the person's does.
+  it.each<[string, () => void]>([
+    ['Satori has been turned off for the account', () => (on = [])],
+    ['the account has been removed from the wallet', () => useLiveStore.setState({ wallets: [] as never })],
+    ['the phone cannot say which accounts have Satori on', () => void (phone.keys!.list = () => Promise.reject(new Error('Unread.')))],
+  ])('pressed again where %s: the section is not refused, but told that it may have been sent', async (_name, turns) => {
+    render(host());
+    await reviewed();
+    node.lost = true;
+    await tap('dapp-confirm');
+    await screen.findByTestId('dapp-error', {}, { timeout: 20_000 });
+    node.lost = false;
+    turns();
+    await tap('dapp-confirm');
+    await waitFor(() => expect(heard).toHaveLength(1));
+    expect(heard).toEqual([
+      { id: 1, code: -32603, message: 'It may have been sent. Check your wallet\'s activity before you try again.' },
+    ]);
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(node.taken).toHaveLength(1);
+    expect(approval()).toBeNull();
+    expect(covered).toBe(false);
+  }, 40_000);
+
   // The wallet's next send of the account asks what became of those bytes, and then holds them no longer.
   it('the wallet has since learned that it was sent: confirmed again, nothing more is sent', async () => {
     render(host());

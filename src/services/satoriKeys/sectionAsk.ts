@@ -18,6 +18,8 @@ export interface SectionAsk {
   pending: PendingEvmRequest;
   account: string;
   message?: string;
+  /** A send of it went to the node unanswered: from then on, however it ends, it is not refused. */
+  maybeSent?: boolean;
 }
 
 type Wallets = () => readonly { id: string; family?: string; address: string }[];
@@ -117,28 +119,32 @@ export async function stillAllowed(
     await walletOf(ask.account, keys, wallets);
     return true;
   } catch (e) {
-    await refuse(section, Number(ask.pending.id), e);
+    await answerSection(ask, { refused: e }, section, keys);
     return false;
   }
 }
 
-/** The person's answer to `ask`, sent to the section: a signature, or a sent transaction's hash. A signed link is
- *  kept in the account's entry first: where that fails, the signature does not leave the wallet. `maybeSent`: a send
- *  of this request's went to the node unanswered, so a no is not said to be one. */
+/** The one answer to a request that passed, sent to the section: a signature or a sent transaction's hash, or a no,
+ *  the person's or, `refused` being why, the wallet's own. Where it may have been sent, neither no is said: Satori
+ *  could send it again as new, a second payment. A signed link is kept in the account's entry first: where that fails,
+ *  the signature does not leave the wallet. */
 export async function answerSection(
   ask: SectionAsk,
-  outcome: { result?: unknown; error?: unknown; maybeSent?: boolean },
+  outcome: { result?: unknown; error?: unknown; refused?: unknown },
   section: NativeSatoriSection,
   keys: NativeSatoriKeys,
 ): Promise<void> {
   const id = Number(ask.pending.id);
   const { result } = outcome;
   if (typeof result !== 'string') {
-    await section.answer(
-      outcome.maybeSent
-        ? { id, code: FAILED, message: "It may have been sent. Check your wallet's activity before you try again." }
-        : { id, code: DECLINED, message: 'Declined in the wallet app.' },
-    );
+    if (ask.maybeSent) {
+      const message = "It may have been sent. Check your wallet's activity before you try again.";
+      await section.answer({ id, code: FAILED, message });
+    } else if (outcome.refused) {
+      await refuse(section, id, outcome.refused);
+    } else {
+      await section.answer({ id, code: DECLINED, message: 'Declined in the wallet app.' });
+    }
     return;
   }
   if (ask.message !== undefined) {

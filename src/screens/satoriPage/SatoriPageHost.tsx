@@ -33,8 +33,6 @@ interface Signing {
   over?: boolean;
   /** Let go, and sent all the same. */
   sent?: boolean;
-  /** A send of it went unanswered: it may have been sent, however the screen is left. */
-  maybeSent?: boolean;
 }
 
 /** The section's request that waits for the person, if one does. */
@@ -104,7 +102,7 @@ export default function SatoriPageHost({ section, session }: { section: NativeSa
 
   // The end of a send is before the person: from here on the request is as any other.
   useEffect(() => {
-    if (signing?.kept && !signing.out && !signing.maybeSent && shown) change(signing.ask.pending.id, { kept: false });
+    if (signing?.kept && !signing.out && !signing.ask.maybeSent && shown) change(signing.ask.pending.id, { kept: false });
   }, [signing, shown, change]);
 
   if (!gone) return null;
@@ -138,7 +136,7 @@ export default function SatoriPageHost({ section, session }: { section: NativeSa
           unshown={!shown}
           over={signing.over}
           onSendOut={(out) => change(id, out ? { out, kept: true } : { out })}
-          onMaybeSent={() => change(id, { maybeSent: true })}
+          onMaybeSent={() => change(id, { ask: { ...signing.ask, maybeSent: true } })}
           stillMay={async () => {
             const may = await stillAllowed(signing.ask, section, nativeSatoriKeys!, wallets);
             if (!may) change(id, null);
@@ -147,8 +145,7 @@ export default function SatoriPageHost({ section, session }: { section: NativeSa
           }}
           settle={async (outcome) => {
             if (now.current?.over && typeof outcome.result === 'string') return change(id, { sent: true });
-            const maybeSent = now.current?.maybeSent;
-            await answerSection(signing.ask, { ...outcome, maybeSent }, section, nativeSatoriKeys!);
+            await answerSection(signing.ask, outcome, section, nativeSatoriKeys!);
             change(id, null);
           }}
           frame={(children) => hostedFrame(id, children)}
