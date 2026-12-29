@@ -4,7 +4,7 @@ The React Native part of the Android app: the Satori section, as native screens,
 
 ## The source it is copied from
 
-Logic is copied as code from the Satori website (app.satorinet.io) at its source commit `af4267d`: the same file names and tests, under `src/`. A copied file changes only where the phone or the app needs it, or a test needs keys and paths of its own (the list below says which); what stands in for a browser feature goes behind `src/platform/`. A `docs/...` path in a copied file's comment is a file of the site's own repo, not of this one.
+Logic is copied as code from the Satori website (app.satorinet.io) at its source commit `9cd0f0a`: the same file names and tests, under `src/`. A copied file changes only where the phone or the app needs it, or a test needs keys and paths of its own (the list below says which); what stands in for a browser feature goes behind `src/platform/`. A `docs/...` path in a copied file's comment is a file of the site's own repo, not of this one.
 
 Files that differ from the source, and why. Every other copied file of the logic is the site's, byte for byte.
 

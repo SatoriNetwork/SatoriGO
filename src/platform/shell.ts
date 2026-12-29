@@ -1,7 +1,7 @@
 // Which shell the UI runs in, as one decision: the phone app (and the dev
 // server's `?native` preview of it, see main.tsx) or a browser extension.
 //
-// `__NATIVE__` alone is not enough for anything the owner looks at: it is false
+// `__NATIVE__` alone is not enough for anything a preview has to show: it is false
 // in `npm run dev`, so the `?native` preview would show the extension's
 // version of every screen. The preview marks `<html data-native>` (main.tsx);
 // this reads that mark, only where `import.meta.env.DEV` is true, so no build

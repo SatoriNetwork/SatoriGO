@@ -83,8 +83,8 @@ function checkRecord(r) {
 }
 
 /**
- * The record to store in place of `old`: any alias or Nostr key `old` held that `next` doesn't is kept in `retired`.
- * Keys are only ever added, never lost.
+ * The record to store in place of `old`: any alias or Nostr key `old` held that `next` doesn't is kept in `retired`
+ * (an upgrade once dropped an alias that held ETH). Keys are only ever added, never lost.
  */
 export function keepRetired(old, next, now = Math.floor(Date.now() / 1000)) {
   const jobs = (r) => JOBS.filter((j) => r[j]).map((j) => r[j].alias);
