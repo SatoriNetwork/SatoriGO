@@ -61,6 +61,20 @@ android {
     }
 }
 
+// The test of the day's run (satori-native/scripts/daily-run/), built only when asked for, so that nothing of it is in a
+// release or a test build: the test APK (its id and key, so that what a phone holds stays) with a hand adb reaches
+// (src/dailytest), which books a run minutes ahead and watches it. The only build type that run makes.
+if (findProperty('satoriDailyTest') == 'true') {
+    android.buildTypes {
+        dailytest {
+            initWith qa
+            matchingFallbacks = ['release']
+        }
+    }
+    android.sourceSets.dailytest.res.srcDir 'src/qa/res'
+    androidComponents.beforeVariants(androidComponents.selector().all()) { it.enable = it.buildType == 'dailytest' }
+}
+
 gradle.taskGraph.whenReady { graph ->
     def tasks = graph.allTasks.collect { it.name }
     if (tasks.any { it.contains('Qa') && it.startsWith('package') } && !testKeyDir) {

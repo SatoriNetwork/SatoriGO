@@ -185,3 +185,16 @@ MAIN_PATHS_WORDS_FILE=<file with 12 words> node --no-warnings scripts/main-paths
 
 Node 24; `ADB=` and `INSTALL=` say how adb and the install are run where `adb` and `adb install -r` are not it. The words are of a wallet made for this and holding nothing: the same one every run, so the Service gets one account, not one a run. It removes the app of that package first and changes no setting of the phone. On a phone with a lock screen, `MAIN_PATHS_PIN=<pin>` opens it where it comes up in a run and answers the app where it asks for the phone's lock, and the run locks the phone at its end. A restart of the phone's SystemUI ends the run after the row it happened in. Two rows read and write the app's own files as root, by the `su` an emulator's image has (the second spoils the account's sealed keys and puts them back); on a phone with no root they fail. One line a row, PASS or FAIL with what it read, a picture and the screen's words each in the out folder, and it exits 1 when a row failed. `MAIN_PATHS_DUE=1` adds a last row, a day's run that is due: it sets the phone's time zone for the length of the run (put back after), so only on a phone that is the script's own, and waits for new observations (they come hourly), up to 50 minutes.
 
+## The day's run with the app closed
+
+`scripts/daily-run/run.mjs` asks whether the run starts by itself on an idle phone, on a short day: a start is set a few minutes ahead through the app's own scheduling, and the app's process is killed. A control keeps the phone on its charger; every other state has it unplugged with its screen off, and may add one thing (deep Doze, the rare or restricted standby bucket, a restart, battery saver). Every state is forced by adb and read back before the wait. A start not made in time is recorded with the scheduler's and Doze's words at that moment, and then the phone is woken, to see whether it starts.
+
+It needs an emulator (root by `su`) with Satori on for its accounts, its first prediction sent, and a test build of its own:
+
+```
+(cd platforms/android && ./gradlew assembleDailytest -PsatoriDailyTest=true)   # install over the test app: same id and key
+node --no-warnings scripts/daily-run/run.mjs [out-folder]
+```
+
+`platforms/android/app/src/dailytest` is all that build adds: a receiver adb's shell alone can reach, which books a run, and a stand-in for the section's task, which holds the processor and asks the Service's public pages for as long as a whole run takes. The first and last start of a state are whole runs and send real predictions (the script makes the day's run due for them by writing its record); the ones between are stood in for. While it runs it raises Android's job quota for the rare and restricted buckets, which the short day would use up in minutes, and puts it back. The phone is restarted before the first state, and `PIN=<pin>` opens its lock after a restart where it has one. Its head lists the settings (`STATES`, `STARTS`, `LEAD`, `GRACE`, `WAY`, `PIN`). It writes `table.md`, one line a start, and exits 1 when a start was missed, unfinished or without network.
+

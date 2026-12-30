@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Made as the process starts, before any job: what starts the run finds it already watched. -->
+        <provider
+            android:name=".dailytest.Watch"
+            android:authorities="${applicationId}.dailytest"
+            android:exported="false" />
+        <!-- adb's shell alone holds DUMP: no other app can book a run. -->
+        <receiver
+            android:name=".dailytest.Hand"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>
