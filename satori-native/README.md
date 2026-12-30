@@ -198,3 +198,11 @@ node --no-warnings scripts/daily-run/run.mjs [out-folder]
 
 `platforms/android/app/src/dailytest` is all that build adds: a receiver adb's shell alone can reach, which books a run, and a stand-in for the section's task, which holds the processor and asks the Service's public pages for as long as a whole run takes. The first and last start of a state are whole runs and send real predictions (the script makes the day's run due for them by writing its record); the ones between are stood in for. While it runs it raises Android's job quota for the rare and restricted buckets, which the short day would use up in minutes, and puts it back. The phone is restarted before the first state, and `PIN=<pin>` opens its lock after a restart where it has one. Its head lists the settings (`STATES`, `STARTS`, `LEAD`, `GRACE`, `WAY`, `PIN`). It writes `table.md`, one line a start, and exits 1 when a start was missed, unfinished or without network.
 
+`scripts/daily-run/leave.mjs` asks whether the job is booked however the person leaves the app: by Home, by a swipe from recents or by another tab, once the run finished or while it goes, with a day due as the app is opened and with the first prediction ever (then also while the section still loads). One line a case: the job, what it is set for, and the next start by the day's record. It books nothing itself. In the middle of a run the emulator's recents screen takes no fling: the app's task is then removed by adb, the call a fling makes, and the row says so.
+
+```
+PIN=<the app's lock> node --no-warnings scripts/daily-run/leave.mjs [out-folder]
+```
+
+It runs on the app as built for testing (no build of its own), on a 720x1600 emulator set to UTC, with Satori on for its accounts, and its runs send real predictions. The `first` cases delete the app's databases, so it copies the app's files aside and puts them back at the end. Its head lists the cases (`CASES`); `leave.sh` is its part on the phone.
+
