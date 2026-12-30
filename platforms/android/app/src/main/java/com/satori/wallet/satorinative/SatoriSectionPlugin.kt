@@ -37,14 +37,12 @@ class SatoriSectionPlugin : Plugin(), SatoriNativeView.Events {
         fun at(name: String) = call.getDouble(name) ?: 0.0
         val look = Look(call.getBoolean("dark") != false, at("top"), at("edge"))
         val shown = view ?: SatoriNativeView(activity as MainActivity, this, look, cover.on).also { view = it }
-        DailyPhone.native(context).shown(true)
         shown.show(look)
     }
 
     @PluginMethod
     fun hide(call: PluginCall) = onScreen(call) {
         tab.once { view?.hide() }
-        DailyPhone.native(context).shown(false)
     }
 
     /** `{on}`. Answered only once done, the view's visibility set: what is asked over the tab waits for that. */
@@ -81,12 +79,10 @@ class SatoriSectionPlugin : Plugin(), SatoriNativeView.Events {
 
     override fun handleOnPause() {
         view?.front(false)
-        DailyPhone.native(context).front(false)
     }
 
     override fun handleOnResume() {
         view?.front(true)
-        DailyPhone.native(context).front(true)
     }
 
     override fun handleOnConfigurationChanged(newConfig: Configuration) {
@@ -96,7 +92,6 @@ class SatoriSectionPlugin : Plugin(), SatoriNativeView.Events {
     override fun handleOnDestroy() {
         view?.destroy()
         view = null
-        DailyPhone.native(context).shown(false)
     }
 
     // Under the view the app's page is not seen, its bar with it: nor is it there for a screen reader.

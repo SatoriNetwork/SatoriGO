@@ -74,6 +74,16 @@ class DailyTest {
         assertEquals(listOf("set 0"), phone.asked)
     }
 
+    // The app says it as a run begins, and at its every change while a day is due: set anew each time, a job waiting
+    // out Android's backoff after a failed run would run at once, again and again.
+    @Test
+    fun aRunDueWithAJobThereLeavesItAsItIs() {
+        app.daily.said(phone.next(600))
+        phone.time += 601 * MINUTE
+        app.daily.said(phone.next(-1))
+        assertEquals(listOf("set 600"), phone.asked)
+    }
+
     @Test
     fun withNoNextStartNoJobIsSetAndTheOneSetIsTakenBack() {
         app.daily.said(phone.next(600))
@@ -241,7 +251,7 @@ class DailyTest {
     }
 
     @Test
-    fun aReadAnsweredOnceARunHasStartedSetsNothingAndEndsNothing() {
+    fun aWordOfAChangeOnceARunHasStartedSetsNothingAndEndsNothing() {
         app.start()
         app.daily.said(phone.next(600))
         assertEquals(emptyList<String>(), phone.asked)

@@ -332,6 +332,14 @@ describe('after a failure, and when next', () => {
     expect((await daily.status()).next).toBe(null);
   });
 
+  test('with no wallet there is no next start, until one is there again', async () => {
+    const env = setup();
+    env.wallets = [];
+    expect((await env.daily.status()).next).toBe(null);
+    env.wallets = WALLETS;
+    expect((await env.daily.status()).next).toBe(at(26, 9));
+  });
+
   test("a failed run's wait never reaches past the next day's time", async () => {
     const { t, daily } = setup({ offchain: async () => { throw new Error('down'); } });
     t.now = at(27, 8, 59);

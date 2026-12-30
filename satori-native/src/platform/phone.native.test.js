@@ -41,3 +41,10 @@ test("what only the wallet signs is asked of the wallet in the app, for the acco
   expect(await phone().provider(me).request({ method: 'personal_sign', params })).toBe('0xfeed');
   expect(NativeModules.SatoriFrame.ask).toHaveBeenCalledWith(me, 'personal_sign', JSON.stringify(params));
 });
+
+test('the next start is said to the app as the day\'s job says it, to book by', async () => {
+  NativeModules.SatoriDaily = { said: jest.fn(async () => null) };
+  await phone().platform.nextStart(1_800_000_000);
+  await phone().platform.nextStart(null);
+  expect(NativeModules.SatoriDaily.said.mock.calls).toEqual([['{"next":1800000000}'], ['{"next":null}']]);
+});

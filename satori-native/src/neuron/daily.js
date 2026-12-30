@@ -157,9 +157,10 @@ export function createDaily({ store, wallets, runWallet, now = () => Date.now() 
     setOn: (on) => changed((s) => { s.on = !!on; }),
     async status() {
       const s = await read();
-      const mine = s.last && ofList(s.last.wallets, await wallets());
+      const list = await wallets();
+      const mine = s.last && ofList(s.last.wallets, list);
       return {
-        on: s.on, minute: s.minute, time: clock(s.minute), due: isDue(s, now()), next: nextRun(s, now()), running: !!running,
+        on: s.on, minute: s.minute, time: clock(s.minute), due: isDue(s, now()), next: list.length ? nextRun(s, now()) : null, running: !!running,
         last: mine ? { ...s.last, wallets: mine, left: mine.filter(unfinished).length } : null,
       };
     },

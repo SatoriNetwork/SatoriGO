@@ -16,7 +16,7 @@
 //   keys:     { accounts() → [{ address, name }] Satori is on for, newest first; read(address) → its entry (`created`:
 //               when it was turned on) or null; record(entry) → the keys record of it (session.js); restKey() → what
 //               seals and opens it }
-//   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, version }
+//   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, nextStart(unix s | null), version }
 //   provider: (address) → the app's wallet for that account, EIP-1193 (shell/walletProvider.js)
 //   store:    { appGet, appPut, readWallets, writeWallets } (wallets.js's)
 import './platform/globals'; // first: the day's job loads this file with no frame to install them
@@ -198,9 +198,15 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
     },
     runWallet: inPage,
   });
-  /** The daily run as it is now, for Settings' row. */
+  /**
+   * The daily run as it is now: for Settings' row, and its next start to the app, which books the day's job by it. Told
+   * at every change, while the section runs: the app can be left in any way, some with no time for anything to be read.
+   */
   function readDaily() {
-    daily.status().then((s) => { state.daily = s; }).catch((err) => console.warn('[satori] daily run: reading it', err));
+    daily.status().then((s) => {
+      state.daily = s;
+      return platform.nextStart?.(s.next);
+    }).catch((err) => console.warn('[satori] daily run: reading it', err));
   }
   /** The daily run, if it is due. */
   function runDue() {
@@ -987,6 +993,7 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
 
   /** The accounts Satori is on for: the one in use opened; with none, the screen that says where to turn it on. */
   async function openAccounts() {
+    readDaily();
     try {
       const { list, on, accounts } = await syncWallets();
       wallets = list;
@@ -1024,7 +1031,6 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
     Object.assign(state, { version: VERSION, phone: true, fatal: '', storage: { persisted: true, usage: null, quota: null } });
     if (state.tab === 'home' && readPref(GAME_KEY, ['in', 'out'], 'out') === 'in') state.tab = 'game';
     if (screened) forScreen();
-    readDaily();
     await openAccounts();
     if (state.screen !== 'home') runDue(); // not running: the other accounts' run all the same
   }

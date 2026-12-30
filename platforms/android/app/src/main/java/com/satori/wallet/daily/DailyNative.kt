@@ -12,13 +12,12 @@ interface TaskEngine {
      * Start the task, and give what ends it (one over already stays so); [over] later, once it has ended, however it
      * ended. Null: React Native is gone, and nothing is started.
      */
-    fun start(run: Boolean, over: () -> Unit): (() -> Unit)?
+    fun start(over: () -> Unit): (() -> Unit)?
 }
 
 /**
  * The day's run, as React Native's headless task. The task is what [Daily] makes for a run and closes, with the section
- * on the screen too, so that Daily's cut-off always has it to close. What stands is read as the section or the app is
- * left.
+ * on the screen too, so that Daily's cut-off always has it to close.
  */
 class DailyNative(private val daily: Daily, private val engine: TaskEngine, private val log: (String) -> Unit = {}) {
     private class Task {
@@ -26,66 +25,37 @@ class DailyNative(private val daily: Daily, private val engine: TaskEngine, priv
         var end: (() -> Unit)? = null
     }
 
-    /** The task asked for: the run's (true), and the one that reads what stands (false). */
-    private val tasks = HashMap<Boolean, Task>()
-
-    /** Whether the section was ever shown: before that nothing of React Native is started for it. */
-    private var made = false
-    private var shown = false
-    private var front = true
+    /** The task asked for. */
+    private var task: Task? = null
 
     /** A run. Closed, its task is ended. */
     fun page(): Page {
-        ask(true)
-        // Forgotten as it is ended: its end is then not taken for a run that failed.
-        return Page { tasks.remove(true)?.end?.invoke() }
-    }
-
-    /** The app's tab is on the section, or has left it. */
-    fun shown(on: Boolean) {
-        val left = shown && !on
-        shown = on
-        if (on) made = true
-        if (left) left()
-    }
-
-    /** The app came to the front, or left it. */
-    fun front(on: Boolean) {
-        val left = front && !on
-        front = on
-        if (left && made) left()
-    }
-
-    /**
-     * React Native is gone, or started anew, its tasks with it: none of them ends by itself. A run going is one that
-     * could not be had, and a reading is asked anew when next wanted.
-     */
-    fun lost() {
-        tasks.clear()
-        daily.failed()
-    }
-
-    // Nothing is read while a run goes: to set the job would stop it, and the run's own end sets it.
-    private fun left() {
-        if (true !in tasks) ask(false)
-    }
-
-    private fun ask(run: Boolean) {
-        // One not started yet is asked again: React Native may never come up for the first asking.
-        if (tasks[run]?.end != null) return
-        val task = Task()
-        tasks[run] = task
+        val mine = Task()
+        task = mine
         engine.whenUp {
-            if (tasks[run] !== task) return@whenUp // done with, or asked again, before React Native was up
+            if (task !== mine) return@whenUp // done with before React Native was up
             val over = {
-                if (tasks[run] === task) {
-                    tasks.remove(run)
+                if (task === mine) {
+                    task = null
                     // Over with no word: after one, Daily has no run going and this says nothing.
-                    if (run) daily.failed()
+                    daily.failed()
                 }
             }
-            task.end = engine.start(run, over)
-            if (task.end == null) over() else log("task started, run=$run")
+            mine.end = engine.start(over)
+            if (mine.end == null) over() else log("task started")
         }
+        // Forgotten as it is ended: its end is then not taken for a run that failed.
+        return Page {
+            val was = task
+            task = null
+            was?.end?.invoke()
+        }
+    }
+
+    /** React Native is gone, or started anew, its tasks with it: none of them ends by itself, and a run going is one
+     *  that could not be had. */
+    fun lost() {
+        task = null
+        daily.failed()
     }
 }

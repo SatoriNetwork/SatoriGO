@@ -23,8 +23,9 @@ interface Kept {
 
 /**
  * The phone app's side of the Satori section's daily run. The section runs it (every account in turn, once
- * a day, going on where one was cut off) and says when the next would start; the app asks for it
- * then, open or not, of the headless task, never of two.
+ * a day, going on where one was cut off) and says when the next would start, at each change while it runs; the job is
+ * set by that at once, so that no way of leaving the app matters. At that time the app asks for the run, open or not,
+ * of the headless task, never of two.
  * Nothing of the run is kept here.
  *
  * One instance in the app's process, on the main thread only.
@@ -80,7 +81,7 @@ class Daily(
         end(again = true)
     }
 
-    /** A word of the task asked (satori-native/src/dailytask.js). */
+    /** A word of the section's: the run's task's (satori-native/src/dailytask.js), or of a change (app.js). */
     fun said(text: String) {
         val word = try {
             JSONObject(text)
@@ -88,7 +89,7 @@ class Daily(
             return
         }
         if (going == null) {
-            // What stands, or the answer of a run that was cut off here.
+            // What stands now, or the answer of a run that was cut off here.
             if (word.has("next")) follow(word)
         } else if (word.has("failed")) {
             log("the run failed")
@@ -102,7 +103,7 @@ class Daily(
             end(again = still)
             if (!still) follow(word)
         }
-        // Else a word of what stood before this run was asked for.
+        // Else a word of a change: the run's own answer says the next start, and to set the job now would stop it.
     }
 
     /** The app started. A force stop takes its job (some phones do so as it is swiped away): set again. */
@@ -125,9 +126,14 @@ class Daily(
     private fun follow(word: JSONObject) {
         val at = nextOf(word)
         kept.at = at
-        if (at != null) return set(at)
-        log("no next run")
-        jobs.cancel()
+        if (at == null) {
+            log("no next run")
+            return jobs.cancel()
+        }
+        // Due already, with a job there: it has the run. It may be waiting out Android's backoff after a run that
+        // failed, and set anew it would run at once, and again at each word while the run is due.
+        if (at - now() < SOON_MS && jobs.pending()) return
+        set(at)
     }
 
     private fun set(at: Long) {

@@ -111,9 +111,11 @@ switch is in the section's own settings.
 
 There is one job, 7303 (`daily/DailyJob`), set for the next start the section says: it waits for a
 network and is kept over a restart of the phone, and where the section says none (off, or no
-prediction made yet) there is none. The next start is read when the Satori tab or the app is left and
-after each run. The job is never set more than 25 hours ahead. After a force stop the app sets the job
-again when it is opened.
+prediction made yet, or no account on) there is none. The section says the next start as it changes while
+it runs (the first prediction, a run begun or ended, the switch) and the job is set by that at once, so
+it is there however the app is left, a swipe from recents too. Turned off in the wallet with the section
+not running, the job stays until its next start, which finds nothing to run and takes it away. The job
+is never set more than 25 hours ahead. After a force stop the app sets the job again when it is opened.
 
 A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is
 run again by Android's backoff (30 seconds, doubled each time, up to 5 hours). There is no

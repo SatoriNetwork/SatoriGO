@@ -7,7 +7,6 @@ import { createApp } from './app.js';
 import { privateKeyToAccount } from 'viem/accounts';
 import { E18, fakeSatori } from '../test/fake-satori.js';
 import { DECLINED } from './chain/index.js';
-import { createDailyTask } from './dailytask.js';
 import { openNodeDb } from './db/driver-node.js';
 import { openDb } from './db/index.js';
 import { NEED_ALIAS_GAS, NEED_GAS } from './neuron/base.js';
@@ -95,7 +94,8 @@ beforeEach(() => {
     throw new TypeError('no network in this test');
   }));
   for (const level of ['info', 'warn', 'error']) vi.spyOn(console, level).mockImplementation(() => {});
-  platform = { copy: vi.fn(async () => {}), share: vi.fn(async () => {}), reload: vi.fn(), onWake: (fn) => { wake = fn; return () => {}; }, version: 'android-1+abc' };
+  platform = { copy: vi.fn(async () => {}), share: vi.fn(async () => {}), reload: vi.fn(), onWake: (fn) => { wake = fn; return () => {}; },
+    nextStart: vi.fn(async () => {}), version: 'android-1+abc' };
   keys = {
     accounts: async () => on.map((a) => ({ address: a, name: a === ONE ? 'Savings' : '' })),
     read: async (a) => {
@@ -1065,38 +1065,6 @@ describe('the day\'s run', () => {
     await noError();
   }, 30_000);
 
-  // {run:false}: what Kotlin asks as the section or the app is left, here with a run cut off (its answer from the
-  // Service held, as a frozen run's is) and no run task standing
-  for (const open of [false, true]) {
-    it(`asked only for the next start while a run is going${open ? ', the section on the screen' : ''}: says now, and leaves the run be`, async () => {
-      const { registered, submitted, hold } = service();
-      const words = [];
-      const task = createDailyTask({ app: () => app, say: async (text) => void words.push(JSON.parse(text)) });
-      const first = hold(open ? 2 : 1);
-      if (open) await app.start();
-      const ran = task({ run: true });
-      await first.asked();
-      const before = () => ({ record: structuredClone(kv.get('daily')), held: [...held], registered: registered.length,
-        submitted: submitted.length, screen: state.screen });
-      const was = before();
-      const now = Date.now() / 1000;
-      vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval'] }); // the answer needs no timer
-      await task({ run: false });
-      vi.useRealTimers();
-      expect(words).toHaveLength(1);
-      expect(Object.keys(words[0])).toEqual(['next']);
-      expect(words[0].next).toBeGreaterThanOrEqual(Math.floor(now));
-      expect(words[0].next).toBeLessThanOrEqual(Math.ceil(Date.now() / 1000));
-      expect(before()).toEqual(was);
-      first.release();
-      await ran;
-      expect(words[1]).toMatchObject({ ran: true, wallets: 2 });
-      expect(registered).toHaveLength(2);
-      expect(submitted).toHaveLength(2);
-      expect(twice).toEqual([]);
-    }, 30_000);
-  }
-
   it('fails when the keys cannot be read, with nothing open, and runs the next time', async () => {
     const accounts = keys.accounts;
     keys.accounts = async () => { throw new Error('the key store is locked'); };
@@ -1104,6 +1072,57 @@ describe('the day\'s run', () => {
     expect(held).toEqual([]);
     keys.accounts = accounts;
     expect((await run()).ran).toBe(true);
+  }, 30_000);
+});
+
+// The app books the day's job by what it is told here: at every change, so that no way of leaving it matters.
+describe('the next start, told to the app as it changes', () => {
+  const told = () => platform.nextStart.mock.calls.map(([next]) => next);
+  const last = () => told().at(-1);
+  const now = () => Date.now() / 1000;
+  const done = () => kv.set('daily', { on: true, minute: 0, day: '2999-01-01' });
+
+  it('as the section opens: what the record says then', async () => {
+    kv.set('daily', { on: true, minute: 0 });
+    await app.start(); // due: now, or the wait of a try that has failed by then
+    await until(() => expect(last()).toBeGreaterThan(now() - 5));
+  }, 30_000);
+
+  it('the first prediction of all saves the time of day, and the day\'s run is due from it', async () => {
+    const { submitted } = service();
+    await app.start();
+    await until(() => expect(submitted).toHaveLength(1));
+    await until(() => expect(last()).toEqual(expect.any(Number)));
+    expect(kv.get('daily').minute).toEqual(expect.any(Number));
+  }, 30_000);
+
+  it('as a run ends: what stands then, here the next try of a part that failed', async () => {
+    service(); // the Service answers, the chain does not
+    kv.set('daily', { on: true, minute: 0 });
+    expect((await app.runDaily()).left).toBe(1);
+    const { next } = await app.dailyStatus();
+    expect(next).toBeGreaterThan(now() + 60);
+    await until(() => expect(last()).toBe(next));
+  }, 30_000);
+
+  it('Satori\'s day switched off: none, and on again: a time', async () => {
+    done();
+    await app.start();
+    await until(() => expect(last()).toEqual(expect.any(Number)));
+    await app.actions.setDaily(false);
+    await until(() => expect(last()).toBe(null));
+    await app.actions.setDaily(true);
+    await until(() => expect(last()).toEqual(expect.any(Number)));
+  }, 30_000);
+
+  it('no account with Satori on: none, and one turned on again: a time', async () => {
+    done();
+    on = [];
+    await app.start();
+    await until(() => expect(last()).toBe(null));
+    on = [ONE];
+    wake();
+    await until(() => expect(last()).toEqual(expect.any(Number)));
   }, 30_000);
 });
 

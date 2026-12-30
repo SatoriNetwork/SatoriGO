@@ -100,7 +100,7 @@ const shown = (r) => `charging=${r.charging} screen=${r.screen} deep=${r.deep} l
 // ── what starts the run ──
 // A way sets a start through the app's own code, and reads whether the phone still holds it.
 const WAYS = {
-  // today's: daily/DailyPhone.kt's one job, booked as the app books it when it is left
+  // today's: daily/DailyPhone.kt's one job, booked as the app books it
   job: {
     set: (at, lengthMs) => sh(`am broadcast -n ${HAND} --el at ${at * 1000} --el length_ms ${lengthMs}`),
     state() {

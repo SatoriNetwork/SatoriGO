@@ -29,7 +29,7 @@ class SatoriDailyEngine(private val context: Context) : TaskEngine {
         host.start()
     }
 
-    override fun start(run: Boolean, over: () -> Unit): (() -> Unit)? {
+    override fun start(over: () -> Unit): (() -> Unit)? {
         // None where React Native went again between coming up and here (a crash of the section's).
         val context = SatoriReact.host(context).currentReactContext ?: return null
         val tasks = HeadlessJsTaskContext.getInstance(context)
@@ -43,10 +43,9 @@ class SatoriDailyEngine(private val context: Context) : TaskEngine {
                 over()
             }
         })
-        val data = Arguments.createMap().apply { putBoolean("run", run) }
         // Allowed in the foreground: the wallet or the section on the screen has React Native resumed. Its own end
         // comes a minute after Daily's cut-off: JavaScript's timers stop with no task going.
-        mine = tasks.startTask(HeadlessJsTaskConfig("SatoriDaily", data, Daily.LIMIT_MS + 60_000, true))
+        mine = tasks.startTask(HeadlessJsTaskConfig("SatoriDaily", Arguments.createMap(), Daily.LIMIT_MS + 60_000, true))
         // Ended on the React Native it was started on: a new one numbers its tasks from the start again.
         return { tasks.finishTask(mine) }
     }

@@ -20,6 +20,8 @@ export const phone = () => ({
     copy: writeText,
     share: ({ url }) => Share.share({ message: url }),
     reload: () => NativeModules.SatoriFrame.reload(),
+    // the day's job is booked by it (daily/Daily.kt)
+    nextStart: (next) => sayDaily(JSON.stringify({ next })),
     onWake(fn) {
       const back = AppState.addEventListener('change', (to) => to === 'active' && fn());
       // SatoriNativeView.kt: the view shown again, as after the wallet's question, which leaves the app in front
