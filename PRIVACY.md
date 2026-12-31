@@ -410,13 +410,16 @@ the Satori Service, and the alias's own transactions, whose fees are paid from
 the Base ETH you send to the alias. Sending from your wallet is the wallet's own
 screen.
 
-**The daily run's ring.** With the tab on for an account, the app registers this
-phone with Google's push service (Firebase Cloud Messaging) and tells the Satori
-Service the id Google gave it, the phone's time zone, the time of day your run is
-due and when the last runs were set to start, started and ended. It is signed in
-by the alias of the account in use, so the Service knows that alias and the phone
-belong together. It is used for one thing: where your day's prediction has not
-come, the Service sends a message through Google that starts it.
+**The daily run's ring.** With the tab on for an account, once a first
+prediction has set the time of day your run is due, the app registers this phone
+with Google's push service (Firebase Cloud Messaging) and tells the Satori
+Service the id Google gave it, the phone's time zone, that time of day and when
+the last runs were set to start, started and ended. It is signed in by the alias
+of the account in use, so the Service knows that alias and the phone belong
+together. It is used for one thing: where your day's prediction has not come, the
+Service sends a message through Google that starts it. With the run off, or
+predictions to the Service paused, the app tells it no time of day, so that it
+sends none.
 
 **What stays on the phone, and for how long.** Turning Satori off, or removing the
 account from the app, removes its two keys. The database stays. Turning Satori off

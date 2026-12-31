@@ -17,6 +17,7 @@ export function createRingReport({ native, send }) {
   const line = serial();
   let last = ''; // what was last taken: nothing is told again that has not changed
   return ({ status, paused = false, answered = false }) => line(async () => {
+    if (status.minute == null) return; // never had a time (0 is midnight): nothing to ring, so not registered either
     const mine = await native.phone(answered);
     const { fid, tz, starts } = JSON.parse(mine);
     if (!fid) return; // no push in this build or on this phone: nothing to ring

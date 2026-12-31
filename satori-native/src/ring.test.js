@@ -29,6 +29,16 @@ describe('the phone told to the Satori Service', () => {
     expect(native.told).not.toHaveBeenCalled();
   });
 
+  // native.phone registers the phone with Google's push: not before the run is wanted.
+  it('tells and registers nothing while the run has never had a time, and midnight is one', async () => {
+    await report({ status: { on: true, minute: null, next: null } });
+    await report({ status: { on: false, minute: null, next: null }, paused: true, answered: true });
+    expect(native.phone).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    await report({ status: { ...status, minute: 0 } });
+    expect(sent().map((b) => b.minute)).toEqual([0]);
+  });
+
   it('asks to be rung no more with the run off, or predictions to the Service paused', async () => {
     await report({ status: { ...status, on: false, next: null } });
     await report({ status, paused: true });
