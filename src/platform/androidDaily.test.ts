@@ -207,7 +207,7 @@ describe('The daily run on Android', () => {
 
   // How long each stands is Notice's (DailyTest); that the notification is given it, only this sees.
   it('posts a ring’s notice with its end', () => {
-    expect(notice()).toContain('post(context, of(context, text).setTimeoutAfter(notice.standsMs).build())');
+    expect(notice()).toContain('.notify(ID, of(context, text).setTimeoutAfter(notice.standsMs).build())');
   });
 
   it('asks to notify only over the section as seen, once a process, not where it may and not after a no', () => {

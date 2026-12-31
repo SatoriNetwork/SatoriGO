@@ -2,7 +2,6 @@ package com.satori.wallet.daily
 
 import android.Manifest
 import android.app.Activity
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -48,11 +47,9 @@ internal object DailyNotice {
             Notice.NOTHING_DUE -> R.string.daily_nothing
             Notice.LATER -> R.string.daily_later
         }
-        post(context, of(context, text).setTimeoutAfter(notice.standsMs).build())
+        context.getSystemService(NotificationManager::class.java)
+            .notify(ID, of(context, text).setTimeoutAfter(notice.standsMs).build())
     }
-
-    private fun post(context: Context, notification: Notification) =
-        context.getSystemService(NotificationManager::class.java).notify(ID, notification)
 
     fun clear(context: Context) = context.getSystemService(NotificationManager::class.java).cancel(ID)
 }
