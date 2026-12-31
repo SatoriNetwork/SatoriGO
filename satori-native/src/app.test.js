@@ -720,8 +720,7 @@ describe('the day\'s run', () => {
     expect(platform.askNotices).not.toHaveBeenCalled();
   }, 30_000);
 
-  // There is no alias to sign in by: the phone's own side takes it off push instead, at the Service's next ring
-  // (daily/Daily.kt `rung`, DailyTest.kt).
+  // There is no alias to sign in by: the Service rings no phone it has not heard from in 7 days.
   it('with the last account turned off or removed, has nothing to sign in by and tells the Service no more', async () => {
     const { phoned } = service();
     platform.ring = { phone: vi.fn(async () => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [] })), told: vi.fn(async () => {}) };

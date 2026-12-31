@@ -146,9 +146,6 @@ describe('The daily run on Android', () => {
     expect(manifest).toContain('<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />');
     expect(manifest).toContain('<meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />');
     expect(push().match(/\.register\(\)/g)).toHaveLength(1);
-    // And off it where a ring finds no run wanted: `rung`'s (DailyTest).
-    expect(phone()).toContain('unpush = { DailyPush.off(app) }');
-    expect(push()).toContain('FirebaseMessaging.getInstance().unregister()');
   });
 
   // The repository is public: the file Firebase starts by is read from outside it, and a build without it has no push.

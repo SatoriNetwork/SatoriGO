@@ -119,7 +119,6 @@ private class Process(phone: Phone, private val able: Boolean = true) {
         notice = { phone.asked.add("notice $it") },
         push = { then -> then(phone.fid) },
         zone = { phone.zone },
-        unpush = { phone.asked.add("off push") },
         renew = { then -> phone.asked.add("react anew"); phone.anew = then },
     )
 
@@ -537,12 +536,10 @@ class DailyTest {
         assertEquals(listOf("notice NOTHING_DUE"), rungAfter(phone.ran(1439)))
     }
 
-    // With no account left the section has nobody to tell the Service by (app.test.js): the phone takes itself off
-    // Google's push, and the Service's next ring is answered that there is no such phone.
     @Test
-    fun aRingWithNoRunWantedShowsAndStartsNothingAndTakesThePhoneOffPush() {
+    fun aRingWithNoRunWantedShowsAndStartsNothing() {
         app.daily.rung(high = true)
-        assertEquals(listOf("off push"), phone.asked)
+        assertEquals(emptyList<String>(), phone.asked)
     }
 
     // The last starts' times, for the Satori Service.

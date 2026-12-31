@@ -69,7 +69,6 @@ class Daily(
     private val notice: (Notice) -> Unit = {},
     private val push: ((String?) -> Unit) -> Unit = { it(null) },
     private val zone: () -> String = { TimeZone.getDefault().id },
-    private val unpush: () -> Unit = {},
     private val renew: (() -> Unit) -> Unit = { it() },
 ) {
     private val times = Times(kept)
@@ -170,12 +169,11 @@ class Daily(
      * The server's ring from outside, for a phone whose own alarm has not done it. With a run due and none held, one is
      * held at once: by the service ([ringed]), which Android lets a message of high priority start from the background,
      * and for one Google has lowered ([high] false) by the job. The person is shown it either way, as a ring that shows
-     * nothing is lowered later.
+     * nothing is lowered later. With no run wanted it does nothing: the section has no account left to tell the
+     * Service by, which rings no phone it has not heard from in 7 days.
      */
     fun rung(high: Boolean) {
-        // No run wanted, yet rung: the section had no account left to tell the Service by. The next ring is then
-        // answered that there is no such phone. An account turned on again registers it anew (ring.js).
-        val at = kept.at ?: return unpush()
+        val at = kept.at ?: return
         // Ahead after a run that failed is its wait to try again: not sent is not the same as nothing to send.
         if (going == null && at - now() >= SOON_MS) return notice(if (kept.owed) Notice.LATER else Notice.NOTHING_DUE)
         notice(Notice.SENDING)
