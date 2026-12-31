@@ -119,9 +119,12 @@ describe('The daily run on Android', () => {
     expect(phone()).toContain('ringed = PhoneService(app)');
   });
 
-  it('holds a run by a service whose type outlasts a short one, with the permission for it', () => {
-    expect(read('AndroidManifest.xml')).toMatch(/android:name="\.daily\.DailyService"[^>]*android:foregroundServiceType="dataSync"/);
-    expect(read('AndroidManifest.xml')).toContain('android.permission.FOREGROUND_SERVICE_DATA_SYNC');
+  // A run is seconds to two minutes: a short service, which takes no permission of its own and no daily cap. Android
+  // gives it some three minutes; at its timeout it stops, and the alarm behind the run takes up what is left.
+  it('holds a run by a short service, which stops at its timeout, 14\u2019s or 15\u2019s', () => {
+    expect(read('AndroidManifest.xml')).toMatch(/android:name="\.daily\.DailyService"[^>]*android:foregroundServiceType="shortService"/);
+    expect(read('AndroidManifest.xml')).not.toContain('FOREGROUND_SERVICE_DATA_SYNC');
+    expect(service()).toContain('override fun onTimeout(startId: Int) = stopSelf()');
     expect(service()).toContain('override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()');
   });
 

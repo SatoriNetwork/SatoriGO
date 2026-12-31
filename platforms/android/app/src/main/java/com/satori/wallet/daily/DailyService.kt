@@ -33,7 +33,10 @@ class DailyService : Service() {
         return START_NOT_STICKY
     }
 
-    // Android 15 gives a data sync service six hours a day, and ends the app where one stays past them.
+    // A short service's time is up (some three minutes; Android 14 calls the first, 15 the second), and Android ends an
+    // app whose service stays past it: stopped, its run's page closed below, and the alarm behind the run takes it up.
+    override fun onTimeout(startId: Int) = stopSelf()
+
     override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 
     override fun onDestroy() {
