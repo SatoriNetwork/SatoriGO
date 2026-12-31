@@ -41,8 +41,13 @@ interface Kept {
     var owed: Boolean
 }
 
-/** What a ring from outside shows the person. */
-enum class Notice { SENDING, NOTHING_DUE, LATER }
+/** What a ring from outside shows the person, and how long it stands at most: none has anything to open by a tap. */
+enum class Notice(val standsMs: Long) {
+    /** The service takes it over where one holds the run; else it goes once no run can still be going. */
+    SENDING(Daily.LIMIT_MS),
+    NOTHING_DUE(60 * 60_000L),
+    LATER(60 * 60_000L),
+}
 
 /**
  * The phone app's side of the Satori section's daily run. The section runs it (every account in turn, once

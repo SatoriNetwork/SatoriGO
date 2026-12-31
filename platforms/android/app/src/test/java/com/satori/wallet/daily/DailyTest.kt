@@ -535,6 +535,14 @@ class DailyTest {
         assertEquals(listOf("notice NOTHING_DUE"), rungAfter(phone.ran(1439)))
     }
 
+    // None has anything to open by a tap, so each goes by itself. The one for a run stays while one can still be going.
+    @Test
+    fun everyNoticeOfARingEndsByItself() {
+        assertEquals(Daily.LIMIT_MS, Notice.SENDING.standsMs)
+        assertEquals(60 * MINUTE, Notice.NOTHING_DUE.standsMs)
+        assertEquals(60 * MINUTE, Notice.LATER.standsMs)
+    }
+
     @Test
     fun aRingWithNoRunWantedShowsAndStartsNothing() {
         app.daily.rung(high = true)

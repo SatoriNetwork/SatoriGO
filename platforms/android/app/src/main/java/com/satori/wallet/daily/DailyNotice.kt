@@ -43,13 +43,12 @@ internal object DailyNotice {
 
     /** Shown for a ring: nothing where the person has not allowed the app's notifications. */
     fun show(context: Context, notice: Notice) {
-        val shown = when (notice) {
-            // The service takes it over where one holds the run; else it goes by itself once no run can still be going.
-            Notice.SENDING -> of(context, R.string.daily_notice).setTimeoutAfter(Daily.LIMIT_MS)
-            Notice.NOTHING_DUE -> of(context, R.string.daily_nothing).setAutoCancel(true)
-            Notice.LATER -> of(context, R.string.daily_later).setAutoCancel(true)
+        val text = when (notice) {
+            Notice.SENDING -> R.string.daily_notice
+            Notice.NOTHING_DUE -> R.string.daily_nothing
+            Notice.LATER -> R.string.daily_later
         }
-        post(context, shown.build())
+        post(context, of(context, text).setTimeoutAfter(notice.standsMs).build())
     }
 
     private fun post(context: Context, notification: Notification) =
