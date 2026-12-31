@@ -20,6 +20,8 @@ export const phone = () => ({
     copy: writeText,
     share: ({ url }) => Share.share({ message: url }),
     reload: () => NativeModules.SatoriFrame.reload(),
+    // this phone's push id and the last starts' times, for the Satori Service's ring (ring.js)
+    ring: { phone: (answered) => NativeModules.SatoriDaily.phone(answered), told: (text) => NativeModules.SatoriDaily.told(text) },
     // the day's job is booked by it (daily/Daily.kt)
     nextStart: (next) => sayDaily(JSON.stringify({ next })),
     onWake(fn) {

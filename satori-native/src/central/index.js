@@ -6,6 +6,7 @@
 //   await c.observations()                   // GET /observations/batch?limit=100
 //   await c.history(uuid, { limit, since })  // GET /observations/history: one stream's past (beyond Lite; may 404)
 //   await c.submitPredictions(items)         // login (alias) → POST /predictions/batch; one retry on 401
+//   await c.phone(body)                     // login → POST /peer/phone: this phone, for the Service's ring (src/ring.js)
 //   await c.rewardAddress() / c.setRewardAddress(address | null)   // login → GET / POST /peer/reward-address
 //   await c.lenderStatus(wallet) / c.openPools()   // GET /lender/status, /pool/open: the pool this wallet stakes with, the open ones
 //   await c.stakeWithPool(address) / c.unstakeFromPool()   // login → POST / DELETE /lender/lend (docs/design/central.md#the-pool)
@@ -220,6 +221,9 @@ export function createCentral({ url, alias, version, fetch: fetchFn = globalThis
     poolMembership: () => signedIn((token) => call('GET', '/api/v1/pool/membership', bearer(token)), 'read'),
     /** Leave the pool that lists this alias as its worker. */
     leavePool: () => signedIn((token) => call('DELETE', '/api/v1/pool/membership', bearer(token)), 'clear'),
+
+    /** This phone, for the Satori Service's ring on a late day, signed in by the alias (src/ring.js). */
+    phone: (body) => signedIn((token) => call('POST', '/api/v1/peer/phone', json(token), JSON.stringify(body)), 'save'),
 
     /** Log in, POST the batch; on a 401 log in again and retry once (server.py:210). */
     submitPredictions(predictions) {

@@ -35,6 +35,7 @@ import { connectedWallet } from './keys/connect.js';
 import { linkMessage } from './keys/link.js';
 import { directionToDisplay, orientationFor } from './chain/streamOrientation.js';
 import { createCentral } from './central/index.js';
+import { createRingReport } from './ring.js';
 import { cycle, registerSession, createPoller, centralStatus as statusOf, firstPollAt, SERVICE_PAUSED } from './neuron/index.js';
 import { catchUpAll } from './neuron/schedule.js';
 import { modelsOf, modelDetail, DESTS } from './neuron/models.js';
@@ -205,8 +206,20 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
   function readDaily() {
     daily.status().then((s) => {
       state.daily = s;
+      // With no screen, the day's job tells it itself, before the section ends (dayJob).
+      if (screened) tellPhone(s);
       return platform.nextStart?.(s.next);
     }).catch((err) => console.warn('[satori] daily run: reading it', err));
+  }
+  const ringReport = platform.ring && createRingReport({ native: platform.ring, send: (body) => central.phone(body) });
+  /** This phone told to the Satori Service (ring.js), by the account in use. Never throws: it is told again later. */
+  async function tellPhone(status, answered) {
+    if (!ringReport || !central || state.screen !== 'home') return;
+    try {
+      await ringReport({ status, paused: !!(await db.get(SERVICE_PAUSED)), answered });
+    } catch (err) {
+      console.warn('[satori] daily run: telling the Service of this phone', err);
+    }
   }
   /** The daily run, if it is due. */
   function runDue() {
@@ -235,6 +248,7 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
       await begun;
       const r = await daily.run();
       await settle().catch((err) => console.warn('[satori] daily run: what the account follows', err));
+      await tellPhone(await daily.status(), true);
       return r;
     } finally {
       await Promise.all(sends); // out before end() stops the relays, also where the run or settle() fails

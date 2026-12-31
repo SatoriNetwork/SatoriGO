@@ -474,12 +474,17 @@ function service() {
   const sockets = [];
   const registered = [];
   const submitted = [];
+  const phoned = [];
   const holds = new Map();
   const relay = { stored: [], published: [], asked: [], opens: 0, slow: 0 };
   let polls = 0;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
-  vi.stubGlobal('fetch', vi.fn(async (url, { body } = {}) => {
+  vi.stubGlobal('fetch', vi.fn(async (url, { body, headers } = {}) => {
     const path = new URL(String(url)).pathname;
+    if (path === '/api/v1/peer/phone') {
+      phoned.push({ authorization: headers.authorization, body: JSON.parse(body) });
+      return json({});
+    }
     if (path === '/api/v1/auth/challenge') return json({ challenge: 'c' });
     if (path === '/api/v1/auth/login') return json({ access_token: 't' });
     if (path === '/api/v1/peer/register') {
@@ -540,7 +545,7 @@ function service() {
   };
   relays = ['wss://relay.test'];
   app = make();
-  return { sockets, registered, submitted, relay, hold, open: () => sockets.filter((x) => x.readyState !== 3) };
+  return { phoned, sockets, registered, submitted, relay, hold, open: () => sockets.filter((x) => x.readyState !== 3) };
 }
 
 /** The intervals and the long timers that are set and not ended. */
@@ -678,6 +683,23 @@ describe('the day\'s run', () => {
     on = [TWO, ONE];
     due();
   });
+
+  // The Service rings a phone whose run has not come: told as the run answers, under the alias that predicts.
+  it('tells the Service of this phone before the day\u2019s job ends, signed in as its predictions are', async () => {
+    const { phoned } = service();
+    const handed = [];
+    platform.ring = {
+      phone: vi.fn(async (answered) => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [{ set: 1, answered }] })),
+      told: vi.fn(async (text) => void handed.push(text)),
+    };
+    app = make();
+    await run();
+    expect(platform.ring.phone).toHaveBeenLastCalledWith(true);
+    const { minute, next } = await app.dailyStatus();
+    expect(phoned.at(-1)).toEqual({ authorization: 'Bearer t',
+      body: { fid: 'this-phone', tz: 'Europe/Paris', minute, next, starts: [{ set: 1, answered: true }] } });
+    expect(handed).toHaveLength(1);
+  }, 30_000);
 
   it('opens on the account turned on since the last look, the app closed', async () => {
     on = [ONE];
