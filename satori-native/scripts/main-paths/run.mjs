@@ -204,8 +204,6 @@ async function setUp() {
   adbBytes(['uninstall', PKG], { mayFail: true });
   const install = process.env.INSTALL?.split(' ');
   adbBytes(install ? [apk] : ['install', '-r', apk], install ? { command: install } : {});
-  // else Android's prompt for it comes over the section once a run is booked (daily/DailyNotice.kt), and covers a row
-  sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
   began = now();
   openApp();
 
@@ -275,12 +273,20 @@ async function turnOn() {
   tap(yes);
   const up = await until('the section', sectionUp);
   turnedOn = { pressed, from: pressed - 2, to: now() + 2 };
-  await until('its Home', (n) => !!byId(n, 'page-home'), 60);
-  const at = await look();
+  // read from the look that found it: the first prediction may bring the next row's prompt over it at any moment
+  const at = await until('its Home', (n) => !!byId(n, 'page-home'), 60);
   notFailed(at);
   const bar = ['tab-game', 'tab-home', 'tab-menu', 'tab-app-wallet'].filter((id) => byId(at, id));
   if (bar.length !== 4) throw new Error(`the section's bar reads ${bar.join(' ')}`);
   return `the sheet asked, Turn on, the section's Home; its bar ${bar.join(' ')}; ${up.length} nodes read`;
+}
+
+/** Android's prompt for notifications, which the section asks once the first prediction has booked a run (DailyNotice.kt). */
+async function askedToNotify() {
+  await press("Android's prompt for notifications", (ns) => byId(ns, 'permission_allow_button'), 200);
+  await until('the section back under it', sectionUp, 30);
+  if (!/POST_NOTIFICATIONS: granted=true/.test(sh(`dumpsys package ${PKG}`))) throw new Error('Allow gave no leave to notify');
+  return 'the prompt came over the section, Allow, the section again';
 }
 
 let firstSent; // the device's second at which the first predictions went out
@@ -612,6 +618,7 @@ try {
   firstSystemUi = systemUi();
   await row('1-setup', '1 install and the wallet', setUp, { needed: true });
   await row('2-turn-on', '2 the tab, the sheet, the section', turnOn, { needed: true });
+  await row('2b-notices', '2b asked to notify, Allow', askedToNotify);
   if (FORK) {
     await signRows({ row, until, press, look, scrollTo, keep, tap, key, sh, adbBytes, sleep, own, byId, byText, holds,
       sectionUp, walletUp, textsOf, wallet }, FORK);
