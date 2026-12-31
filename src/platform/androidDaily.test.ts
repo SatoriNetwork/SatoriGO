@@ -195,4 +195,12 @@ describe('The daily run on Android', () => {
     expect(phone()).toContain('notice = { DailyNotice.show(app, it) },');
     expect(phone()).toContain('push = { then -> DailyPush.id(app, then) },');
   });
+
+  // A ring may come to a process new since the run: what it left owed, and the times not yet taken, are read from disk.
+  it('keeps what is owed and the starts’ times in the app’s preferences', () => {
+    expect(phone()).toContain('get() = preferences.getBoolean(OWED, false)');
+    expect(phone()).toContain('set(value) = preferences.edit().putBoolean(OWED, value).apply()');
+    expect(phone()).toContain('get() = preferences.getString(TIMES, null)');
+    expect(phone()).toContain('if (value == null) remove(TIMES) else putString(TIMES, value) }.apply()');
+  });
 });
