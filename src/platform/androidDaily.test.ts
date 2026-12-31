@@ -218,4 +218,14 @@ describe('The daily run on Android', () => {
       /if \(ContextCompat\.checkSelfPermission\(activity, leave\) == PackageManager\.PERMISSION_GRANTED\) return\s*if \(ActivityCompat\.shouldShowRequestPermissionRationale\(activity, leave\)\) return\s*asked = true\s*ActivityCompat\.requestPermissions\(/,
     );
   });
+
+  // The engine is the JavaScript thread's, and the section is asked for the next start only once it has read the zone,
+  // back on the UI thread; with no React Native running, or its JavaScript thread gone, at once.
+  it('reads a new time zone on the JavaScript thread, and only then asks the section', () => {
+    const react = kotlin('satorinative/SatoriReact.kt');
+    expect(react).toContain('host?.currentReactContext ?: return then()');
+    expect(react).toMatch(
+      /val asked = running\.runOnJSQueueThread \{\s*val read = running\.javaScriptContextHolder\?\.get\(\)\?\.let\(::resetTimezone\)\s[^}]*UiThreadUtil\.runOnUiThread \{ then\(\) \}\s*\}\s*if \(!asked\) then\(\)\s*\}/,
+    );
+  });
 });
