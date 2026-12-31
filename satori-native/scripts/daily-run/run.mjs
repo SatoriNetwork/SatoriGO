@@ -173,7 +173,10 @@ async function reboot() {
     await sleep(5);
   }
   const locked = () => !sh('am get-started-user-state 0').includes('RUNNING_UNLOCKED');
-  if (locked() && process.env.PIN) sh(`input keyevent 224; wm dismiss-keyguard; sleep 2; input text ${process.env.PIN}; input keyevent 66; sleep 5`);
+  // a phone just started is slow, and what is typed before its PIN screen is up is lost: typed again then
+  for (let i = 0; i < 3 && locked() && process.env.PIN; i++) {
+    sh(`input keyevent 224; wm dismiss-keyguard; sleep 2; input text ${process.env.PIN}; input keyevent 66; sleep 5`);
+  }
   if (locked()) throw new Broken("the phone's lock is still up after the restart: PIN=<pin> opens it");
   await sleep(30); // what starts at boot and at the first unlock starts
 }
