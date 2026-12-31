@@ -111,13 +111,17 @@ switch is in the section's own settings.
 
 Behind the phone's own alarm stands a ring from outside: the Satori Service, where no prediction of this phone
 has come, sends a data-only message of priority high by Firebase (`daily/DailyPush`, `data: {kind: "daily"}`).
-The app shows a notification at once and holds the run by the foreground service (`daily/DailyService`, a short
-one: a run takes seconds to two minutes, and one still going at Android's limit of some three is stopped, for the
-alarm behind it to take up); a message Google has lowered may start none, so the job holds it then. No run is started while one is held or once the day's has answered. The section registers
-the phone, signed in by the alias of the account in use (`satori-native/src/ring.js`, `POST /api/v1/peer/phone`),
-and tells it each start's times (`daily/DailyTimes`). A build needs `SATORI_GOOGLE_SERVICES`
-(google-services.json, base64, kept outside the repository); without it, and on a phone with no Google
-services, there is no push and the alarm does it all.
+The app posts a notification before that call returns and holds the run by the foreground service
+(`daily/DailyService`, a short one: a run takes seconds to two minutes, and one still going at Android's limit of
+some three is stopped, for the alarm behind it to take up). A message Google has lowered may start none, so the job
+holds it then, as it does where Android refuses the service. No run is started while one is held or once the day's
+has answered. From Android 13 the notification needs the person's leave, which is asked while the section is on
+screen and a run is booked, once a process and not again after a no (`daily/DailyNotice`). The section registers the
+phone, signed in by the alias of the account in use (`satori-native/src/ring.js`, `POST /api/v1/peer/phone`), and
+tells it each start's times (`daily/DailyTimes`). With the last account off there is no alias left to say so by: at
+the next ring the phone takes itself off Google's push, and the server, answered `UNREGISTERED`, drops it. A build
+needs `SATORI_GOOGLE_SERVICES` (google-services.json, base64, kept outside the repository); without it, and on a
+phone with no Google services, there is no push and the alarm does it all.
 
 The next start is an alarm at that very time, `setExactAndAllowWhileIdle` (`daily/DailyReceiver`): it rings
 with the phone in Doze, and from Android 12 an exact alarm is not counted against the app's standby bucket,
