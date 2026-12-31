@@ -175,4 +175,9 @@ describe('The daily run on Android', () => {
     expect(service()).toMatch(/if \(!held\) \{\s*up = false\s*stopSelf\(\)\s*\}/);
     expect(phone()).toContain('if (DailyService.up) context.stopService(service)');
   });
+
+  // A ring Google had lowered is held by the job, and no service takes its notice over.
+  it('takes a ring’s notice away as the job ends', () => {
+    expect(job()).toMatch(/\.start \{ again ->[\s\S]*?DailyNotice\.clear\(this\)\s*jobFinished\(params, again\)/);
+  });
 });
