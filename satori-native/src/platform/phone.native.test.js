@@ -54,3 +54,14 @@ test('the app is asked for leave to notify', async () => {
   await phone().platform.askNotices();
   expect(NativeModules.SatoriDaily.askNotices).toHaveBeenCalledTimes(1);
 });
+
+// The Satori Service's ring (ring.js): whether the run is answering marks its start, and what was taken is let go.
+test('the app is asked for this phone as the run answers or not, and told what was taken', async () => {
+  NativeModules.SatoriDaily = { phone: jest.fn(async () => '{}'), told: jest.fn(async () => null) };
+  const { ring } = phone().platform;
+  expect(await ring.phone(true)).toBe('{}');
+  await ring.phone(false);
+  expect(NativeModules.SatoriDaily.phone.mock.calls).toEqual([[true], [false]]);
+  await ring.told('{"starts":[]}');
+  expect(NativeModules.SatoriDaily.told).toHaveBeenCalledWith('{"starts":[]}');
+});
