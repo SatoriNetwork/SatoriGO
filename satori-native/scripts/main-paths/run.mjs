@@ -204,6 +204,8 @@ async function setUp() {
   adbBytes(['uninstall', PKG], { mayFail: true });
   const install = process.env.INSTALL?.split(' ');
   adbBytes(install ? [apk] : ['install', '-r', apk], install ? { command: install } : {});
+  // else Android's prompt for it comes over the section once a run is booked (daily/DailyNotice.kt), and covers a row
+  sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
   began = now();
   openApp();
 
@@ -459,9 +461,10 @@ async function leftByHome() {
   key(3);
   const lines = await quiet();
   const booked = alarm(PKG);
-  if (!booked?.exact) throw new Error(`no exact alarm of the app pending (${booked?.text ?? 'none'}); the Daily's lines: ${say(lines) || 'none'}`);
-  // in the phone's own time, as dumpsys says it
-  return `exact alarm, ${booked.text.match(/origWhen[= ]\S+(?: [\d:.]+)?/)?.[0]}; Daily: ${say(lines.slice(-4))}`;
+  if (!booked?.exact || !(booked.at > now())) {
+    throw new Error(`no exact alarm of the app ahead (${booked?.text ?? 'none'}); the Daily's lines: ${say(lines) || 'none'}`);
+  }
+  return `exact alarm for ${new Date(booked.at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC; Daily: ${say(lines.slice(-4))}`;
 }
 
 /** The task removed and the process gone: not by force-stop, which takes an app's jobs and alarms with it. */
