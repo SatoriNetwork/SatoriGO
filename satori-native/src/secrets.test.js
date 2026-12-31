@@ -127,8 +127,7 @@ const make = ({ before } = {}) => createApp({ db: databases(before),
     copy: async (...a) => note('clipboard', a), share: async (...a) => note('share', a) } });
 
 /** The day's job as Kotlin starts it, the app closed. */
-const job = async (run = true) => createDailyTask({ app: () => app, say: async (text) => note('said', text),
-  sleep: async () => {} })({ run });
+const job = async () => createDailyTask({ app: () => app, say: async (text) => note('said', text) })();
 
 const until = (check) => vi.waitFor(check, { timeout: 20_000, interval: 20 });
 
@@ -236,8 +235,7 @@ describe("the section's two secrets go nowhere", () => {
 
   it('in the day’s run with the app closed', async () => {
     app = make();
-    await job(true);
-    await job(false);
+    await job();
     expect(run()).toMatchObject({ ran: true, wallets: 2, left: 0 });
     expect(day.chain.s.batches).toHaveLength(1);
     expect(search()).toEqual([]);
@@ -249,7 +247,7 @@ describe("the section's two secrets go nowhere", () => {
   ])('when %s', async (_, what, said) => {
     down[what] = true;
     app = make();
-    await job(true);
+    await job();
     await app.stop();
     app = make();
     await app.start();
@@ -263,7 +261,7 @@ describe("the section's two secrets go nowhere", () => {
   it('when only the relays refuse', async () => {
     down.relays = true;
     app = make();
-    await job(true);
+    await job();
     expect(run()).toMatchObject({ ran: true, left: 0 });
     expect([...refused].sort()).toEqual(['EVENT', 'REQ']);
     logged('closed subscription');
@@ -274,13 +272,13 @@ describe("the section's two secrets go nowhere", () => {
   it('when the database fails a write, or will not open', async () => {
     let statements = 0; // the file opens, then fills up in the middle
     app = make({ before: () => { if (++statements > 60) throw new Error('database or disk is full'); } });
-    await job(true);
+    await job();
     await app.stop();
     logged('database or disk is full');
     app = make({ before: () => { throw Object.assign(new Error('file is not a database'), { dbFile: true }); } });
     await app.start();
     expect(state.fatal).not.toBe('');
-    await job(true);
+    await job();
     expect(search()).toEqual([]);
   }, 120_000);
 
@@ -293,7 +291,7 @@ describe("the section's two secrets go nowhere", () => {
     app = make();
     await app.start();
     expect(state.fatal).toContain('not readable');
-    await job(true);
+    await job();
     expect(search()).toEqual([]);
   }, 60_000);
 
@@ -305,19 +303,19 @@ describe("the section's two secrets go nowhere", () => {
     app = make();
     await app.start();
     expect(state.fatal).toBe(said);
-    await job(true);
+    await job();
     await app.stop();
     NativeModules.SatoriKeys = { ...vaultOf, accounts: async () => { throw new Error('keystore'); } };
     app = make();
     await app.start();
     expect(state.fatal).toBe(said);
-    await job(true);
+    await job();
     await app.stop();
     NativeModules.SatoriKeys = { ...vaultOf, read: async () => null };
     app = make();
     await app.start();
     expect(state.screen).toBe('setup');
-    await job(true);
+    await job();
     logged('could not be read');
     expect(search()).toEqual([]);
   }, 60_000);
