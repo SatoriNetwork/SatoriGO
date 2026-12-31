@@ -109,6 +109,16 @@ Every account Satori is on for predicts once a day. The section runs it, keeps w
 or not, as the headless task `SatoriDaily` (`satorinative/SatoriDailyEngine`), with no screen. Its
 switch is in the section's own settings.
 
+Behind the phone's own alarm stands a ring from outside: the Satori Service, where no prediction of this phone
+has come, sends a data-only message of priority high by Firebase (`daily/DailyPush`, `data: {kind: "daily"}`).
+The app shows a notification at once and holds the run by the foreground service (`daily/DailyService`, a data
+sync one: a short service is ended after three minutes); a message Google has lowered may start none, so the
+job holds it then. No run is started while one is held or once the day's has answered. The section registers
+the phone, signed in by the alias of the account in use (`satori-native/src/ring.js`, `POST /api/v1/peer/phone`),
+and tells it each start's times (`daily/DailyTimes`). A build needs `SATORI_GOOGLE_SERVICES`
+(google-services.json, base64, kept outside the repository); without it, and on a phone with no Google
+services, there is no push and the alarm does it all.
+
 The next start is an alarm at that very time, `setExactAndAllowWhileIdle` (`daily/DailyReceiver`): it rings
 with the phone in Doze, and from Android 12 an exact alarm is not counted against the app's standby bucket,
 as an inexact one is, which a little used app then waits hours for. The permission for it is `USE_EXACT_ALARM`
