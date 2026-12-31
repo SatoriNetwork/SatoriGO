@@ -19,8 +19,8 @@ private class Phone {
     var zone = "Europe/Paris"
     var owed = false
 
-    /** What waits for React Native to be made anew. */
-    var anew: (() -> Unit)? = null
+    /** What waits for React Native to read the zone again. */
+    var rezoned: (() -> Unit)? = null
 
     /** Google's push id, null in a build or on a phone with none. */
     var fid: String? = "this-phone"
@@ -119,7 +119,7 @@ private class Process(phone: Phone, private val able: Boolean = true) {
         notice = { phone.asked.add("notice $it") },
         push = { then -> then(phone.fid) },
         zone = { phone.zone },
-        renew = { then -> phone.asked.add("react anew"); phone.anew = then },
+        rezone = { then -> phone.asked.add("react rezone"); phone.rezoned = then },
     )
 
     fun start() = daily.start { finished.add(it) }
@@ -354,33 +354,32 @@ class DailyTest {
         assertEquals(emptyList<String>(), phone.asked)
     }
 
-    // React Native's engine keeps the zone it started with (Hermes caches it, and React Native never has it look
+    // React Native's engine keeps the zone it first read (Hermes caches it, and React Native never has it look
     // again): one that runs would say the next start, and save a first prediction's time, by the zone left.
     @Test
-    fun aNewTimeZoneHasReactNativeMadeAnewBeforeTheSectionIsAsked() {
+    fun aNewTimeZoneIsReadByReactNativeBeforeTheSectionIsAsked() {
         app.daily.zoneChanged() // nothing booked: the section on the screen keeps time all the same
-        assertEquals(listOf("react anew"), phone.asked)
-        phone.anew!!()
+        assertEquals(listOf("react rezone"), phone.asked)
+        phone.rezoned!!()
         app.daily.said(phone.next(600))
         phone.asked.clear()
         app.daily.zoneChanged()
-        assertEquals(listOf("react anew"), phone.asked)
-        phone.anew!!()
-        assertEquals(listOf("react anew", "alarm 30", "hold"), phone.asked)
+        assertEquals(listOf("react rezone"), phone.asked)
+        phone.rezoned!!()
+        assertEquals(listOf("react rezone", "alarm 30", "hold"), phone.asked)
     }
 
-    // The run goes with the runtime (DailyNative.lost), and another is asked of the new one.
+    // The run goes on: its answer comes by the new zone already.
     @Test
-    fun aNewTimeZoneAsARunGoesEndsItAndAsksAnother() {
+    fun aNewTimeZoneAsARunGoesAsksForNoSecondOne() {
         app.daily.said(phone.next(-1))
         app.start()
         app.next()
         phone.asked.clear()
         app.daily.zoneChanged()
-        app.daily.failed()
-        phone.anew!!()
-        assertEquals(listOf(true), app.finished)
-        assertEquals(listOf("react anew", "alarm 30", "hold"), phone.asked)
+        phone.rezoned!!()
+        assertEquals(emptyList<Boolean>(), app.finished)
+        assertEquals(listOf("react rezone", "alarm 30"), phone.asked)
     }
 
     // Its answer, when it comes, is by the new clock already.

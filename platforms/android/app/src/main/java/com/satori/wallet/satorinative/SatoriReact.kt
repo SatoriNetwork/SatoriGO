@@ -6,10 +6,8 @@ import android.util.Log
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactHost
-import com.facebook.react.ReactInstanceEventListener
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
-import com.facebook.react.bridge.ReactContext
 import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import com.facebook.react.defaults.DefaultReactHost
@@ -41,22 +39,22 @@ object SatoriReact {
     }.also { host = it }
 
     /**
-     * A React Native that runs, started anew, and [then] once it is up again; with none running, [then] at once, as the
-     * next one reads the phone as it then is. Its run goes with it, to be asked again. On the UI thread.
+     * A React Native that runs reads the phone's time zone again, and then [then]; with none running, [then] at once, as
+     * the next one reads it as it comes up. Its engine, Hermes, keeps the one it first read, and React Native never has
+     * it look again (src/main/jni/zone). Nothing of what runs is started anew. On the UI thread.
      */
-    fun anew(context: Context, then: () -> Unit) {
-        val running = host?.takeIf { it.currentReactContext != null } ?: return then()
-        running.addReactInstanceEventListener(object : ReactInstanceEventListener {
-            override fun onReactContextInitialized(context: ReactContext) {
-                running.removeReactInstanceEventListener(this)
-                UiThreadUtil.runOnUiThread { then() }
-            }
-        })
-        val view = SatoriNativeView.up
-        if (view != null) return view.reload()
-        DailyPhone.native(context).lost()
-        running.reload("the phone's time zone changed")
+    fun rezone(then: () -> Unit) {
+        val running = host?.currentReactContext ?: return then()
+        val asked = running.runOnJSQueueThread {
+            val read = running.javaScriptContextHolder?.get()?.let(::resetTimezone)
+            if (read != true) Log.w("Satori", "the new time zone was not read")
+            UiThreadUtil.runOnUiThread { then() }
+        }
+        if (!asked) then()
     }
+
+    // In React Native's own build of the app's library, which `host` has loaded.
+    private external fun resetTimezone(runtime: Long): Boolean
 
     // Not thrown on, as React Native's own handler does: that closes the whole app, the wallet with it. React Native
     // ends its instance itself; its view comes down, and a run in it ends.

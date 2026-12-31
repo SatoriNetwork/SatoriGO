@@ -150,7 +150,8 @@ nothing to run and takes it away. It is never set more than 25 hours ahead. The 
 again after a restart of the phone or an update of the app, and, after a force stop, when the app is opened.
 The day's time is a local one: after a change of the clock or the time zone a run is held at once, which
 runs only what is due and says the next start by the new clock. React Native's engine (Hermes) keeps the
-zone it started with, so a new time zone first starts a running one anew, the section on screen with it.
+zone it first read, and React Native never has it look again, so a new time zone first has a running one read
+it: `resetTimezoneCache`, which only C++ reaches (`src/main/jni/zone`). Nothing on the screen is started anew.
 
 A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is run
 again by Android's backoff (30 seconds, doubled each time) or at the alarm behind it, whichever comes

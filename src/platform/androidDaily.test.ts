@@ -89,10 +89,19 @@ describe('The daily run on Android', () => {
     expect(receiver()).toContain('Intent.ACTION_TIME_CHANGED -> daily.clockChanged()');
   });
 
-  it('makes React Native anew for a new time zone, which its engine does not look for', () => {
+  // Hermes' own call for it, which only C++ reaches (src/main/jni): nothing on the screen is started anew.
+  it('has a running React Native read a new time zone, which its engine does not look for', () => {
     expect(receiver()).toContain('Intent.ACTION_TIMEZONE_CHANGED -> daily.zoneChanged()');
-    expect(phone()).toContain('renew = { then -> SatoriReact.anew(app, then) },');
-    expect(kotlin('satorinative/SatoriReact.kt')).toContain('running.reload(');
+    expect(phone()).toContain('rezone = { then -> SatoriReact.rezone(then) },');
+    const react = kotlin('satorinative/SatoriReact.kt');
+    expect(react).toContain('running.runOnJSQueueThread {');
+    expect(react).toContain('external fun resetTimezone(runtime: Long): Boolean');
+    expect(react).not.toContain('.reload(');
+    const native = (name: string) => readFileSync(new URL(`../../platforms/android/app/${name}`, import.meta.url), 'utf8');
+    expect(native('src/main/jni/zone/zone.cpp')).toContain('Java_com_satori_wallet_satorinative_SatoriReact_resetTimezone');
+    expect(native('src/main/jni/zone/zone.cpp')).toContain('->resetTimezoneCache();');
+    expect(native('src/main/jni/CMakeLists.txt')).toContain('zone/zone.cpp');
+    expect(native('build.gradle')).toContain("externalNativeBuild.cmake.path 'src/main/jni/CMakeLists.txt'");
   });
 
   it('starts the section’s headless task', () => {

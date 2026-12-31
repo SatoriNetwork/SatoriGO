@@ -37,7 +37,7 @@ object DailyPhone {
             ringed = PhoneService(app),
             notice = { DailyNotice.show(app, it) },
             push = { then -> DailyPush.id(app, then) },
-            renew = { then -> SatoriReact.anew(app, then) },
+            rezone = { then -> SatoriReact.rezone(then) },
         ).also { daily = it }
     }
 

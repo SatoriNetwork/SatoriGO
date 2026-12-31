@@ -26,6 +26,8 @@ android {
     namespace = "com.satori.wallet"
     compileSdk = rootProject.ext.compileSdkVersion
     buildFeatures { resValues = true }
+    // React Native's native build, with our few lines of C++ in it (src/main/jni).
+    externalNativeBuild.cmake.path 'src/main/jni/CMakeLists.txt'
     signingConfigs {
         satoriTest {
             if (testKeyDir) {
