@@ -109,21 +109,31 @@ Every account Satori is on for predicts once a day. The section runs it, keeps w
 or not, as the headless task `SatoriDaily` (`satorinative/SatoriDailyEngine`), with no screen. Its
 switch is in the section's own settings.
 
-There is one job, 7303 (`daily/DailyJob`), set for the next start the section says: it waits for a
-network and is kept over a restart of the phone, and where the section says none (off, or no
-prediction made yet, or no account on) there is none. The section says the next start as it changes while
-it runs (the first prediction, a run begun or ended, the switch) and the job is set by that at once, so
-it is there however the app is left, a swipe from recents too. Turned off in the wallet with the section
-not running, the job stays until its next start, which finds nothing to run and takes it away. The job
-is never set more than 25 hours ahead. After a force stop the app sets the job again when it is opened.
+The next start is an alarm, `setAndAllowWhileIdle` (`daily/DailyReceiver`): it rings with the phone in
+Doze and asks the person for no permission. It is inexact, so Android may ring it up to three quarters of
+the wait late, an hour at most: it is set 35 minutes before the time, and rung early it is set again for
+the time itself, so the run starts at its time or within half an hour of it. When it rings at the time, an
+expedited job, 7303 (`daily/DailyJob`), holds the run to its end with the network, in Doze too; where
+Android refuses one (the day's share used up) a plain job is asked, which an idle phone holds back.
+Android 11 and older have no expedited job: a foreground service holds the run (`daily/DailyService`),
+with a notice while it goes.
 
-A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is
-run again by Android's backoff (30 seconds, doubled each time, up to 5 hours). There is no
-foreground service and no notice. A run's log: `adb logcat -s Daily`.
+The section says the next start as it changes while it runs (the first prediction, a run begun or ended,
+the switch) and the alarm is set by that at once, so it is there however the app is left, a swipe from
+recents too. Where the section says none (off, or no prediction made yet, or no account on) there is none.
+Turned off in the wallet with the section not running, the alarm stays until its next start, which finds
+nothing to run and takes it away. It is never set more than 25 hours ahead. The kept start sets the alarm
+again after a restart of the phone or an update of the app, and, after a force stop, when the app is opened.
+The day's time is a local one: after a change of the clock or the time zone a run is held at once, which
+runs only what is due and says the next start by the new clock.
 
-`Daily` and `DailyNative` have no Android in them and are tested on the JVM; `DailyJob` and `DailyPhone`
-are Android around them, and `src/platform/androidDaily.test.ts` reads what no JVM test sees. To run a
-job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
+A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is run
+again by Android's backoff (30 seconds, doubled each time, up to 5 hours), or on Android 11 and older half
+an hour later. A run's log: `adb logcat -s Daily`.
+
+`Daily` and `DailyNative` have no Android in them and are tested on the JVM; `DailyReceiver`, `DailyJob`,
+`DailyService` and `DailyPhone` are Android around them, and `src/platform/androidDaily.test.ts` reads what
+no JVM test sees. To run a job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
 
 ## What differs from iOS
 

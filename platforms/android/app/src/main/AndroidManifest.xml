@@ -46,6 +46,24 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- Its alarm, and after a restart of the phone, an update of the app, a change of clock or time zone. -->
+        <receiver
+            android:name=".daily.DailyReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Before Android 12, holds the run to its end; from 12 an expedited DailyJob does. -->
+        <service
+            android:name=".daily.DailyService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
         <receiver
             android:name=".phonedata.RestartReceiver"
             android:exported="false">

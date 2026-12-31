@@ -1,13 +1,18 @@
 package com.satori.wallet.daily
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.satori.wallet.satorinative.SatoriDailyEngine
 
 /** The daily run's name in the phone's log. */
@@ -22,7 +27,8 @@ object DailyPhone {
     fun daily(context: Context): Daily = daily ?: context.applicationContext.let { app ->
         val main = Handler(Looper.getMainLooper())
         Daily(
-            PhoneJob(app, main),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PhoneJob(app, main) else PhoneService(app),
+            PhoneAlarm(app),
             PreferencesKept(app.getSharedPreferences("daily", Context.MODE_PRIVATE)),
             { after, what -> main.postDelayed(what, after) },
             { native(app).page() },
@@ -49,24 +55,46 @@ private class PreferencesKept(private val preferences: SharedPreferences) : Kept
 }
 
 /**
- * [Jobs] as Android's own JobScheduler runs them: kept over a restart, only with a network. Set and
- * cancelled in a task of its own, after a run's end has been told (jobFinished posts that): done while
- * the job still counts as running, Android stops it first, as if something had gone wrong.
+ * The alarm, [DailyReceiver]'s: rung with the phone idle too, and asking the person for nothing. Android keeps it from
+ * the minute Android rings at, not from a restart of the phone.
  */
-private class PhoneJob(private val context: Context, private val main: Handler) : Jobs {
-    private val scheduler get() = context.getSystemService(JobScheduler::class.java)
+private class PhoneAlarm(private val context: Context) : Alarm {
+    private val alarms get() = context.getSystemService(AlarmManager::class.java)
 
-    override fun set(afterMs: Long) {
+    private val ring get() = PendingIntent.getBroadcast(
+        context, 0,
+        Intent(context, DailyReceiver::class.java).setAction(DailyReceiver.RING).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    override fun set(at: Long) = alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring)
+
+    override fun cancel() = alarms.cancel(ring)
+}
+
+/**
+ * The holder from Android 12: an expedited job, which runs with the phone idle, network and all, and asks nothing of the
+ * person. Scheduled at once, while the alarm still holds the phone awake; cancelled in a task of its own, after a run's
+ * end has been told (jobFinished posts that): done while the job still counts as running, Android stops it first, as if
+ * something had gone wrong.
+ */
+private class PhoneJob(private val context: Context, private val main: Handler) : Holder {
+    private val scheduler get() = context.getSystemService(JobScheduler::class.java)
+    private val drop = Runnable { scheduler.cancel(ID) }
+
+    override fun now() {
+        main.removeCallbacks(drop)
         val job = JobInfo.Builder(ID, ComponentName(context, DailyJob::class.java))
-            .setMinimumLatency(afterMs)
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .setPersisted(true)
-            .build()
-        main.post { scheduler.schedule(job) }
+        // Refused once the day's share of expedited jobs is used up: a plain one then, which an idle phone holds.
+        val expedited = scheduler.schedule(job.setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS
+        if (!expedited) scheduler.schedule(job.setExpedited(false).build())
+        Log.i(TAG, if (expedited) "expedited job asked" else "plain job asked")
     }
 
     override fun cancel() {
-        main.post { scheduler.cancel(ID) }
+        main.post(drop)
     }
 
     override fun pending() = scheduler.getPendingJob(ID) != null
@@ -75,4 +103,21 @@ private class PhoneJob(private val context: Context, private val main: Handler) 
         /** Beside the alerts' two (AlertsPhone). */
         const val ID = 7303
     }
+}
+
+/**
+ * The holder before Android 12, which has no expedited job: a foreground service, which those versions let an app
+ * start from the background.
+ */
+private class PhoneService(private val context: Context) : Holder {
+    private val service get() = Intent(context, DailyService::class.java)
+
+    override fun now() = ContextCompat.startForegroundService(context, service)
+
+    // Not one asked for and not up yet: stopped before its notice is shown, Android ends the app.
+    override fun cancel() {
+        if (DailyService.up) context.stopService(service)
+    }
+
+    override fun pending() = DailyService.up
 }

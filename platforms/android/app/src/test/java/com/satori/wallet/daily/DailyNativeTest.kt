@@ -56,22 +56,26 @@ private class App {
     private val time = 1_000_000_000_000L
     private val posted = mutableListOf<Pair<Long, () -> Unit>>()
 
-    /** What was asked of Android's scheduler. */
+    /** What was asked of Android's alarm and holder. */
     val asked = mutableListOf<String>()
 
     /** The jobs Android was told are done, and whether each is to be run again. */
     val finished = mutableListOf<Boolean>()
     val engine = Engine()
 
-    private val jobs = object : Jobs {
-        override fun set(afterMs: Long) = Unit.also { asked.add("set ${afterMs / MINUTE}") }
-        override fun cancel() = Unit.also { asked.add("cancel") }
+    private val holder = object : Holder {
+        override fun now() = Unit.also { asked.add("hold") }
+        override fun cancel() = Unit.also { asked.add("drop") }
         override fun pending() = false
+    }
+    private val alarm = object : Alarm {
+        override fun set(at: Long) = Unit.also { asked.add("alarm ${(at - time) / MINUTE}") }
+        override fun cancel() = Unit.also { asked.add("alarm off") }
     }
     private val kept = object : Kept {
         override var at: Long? = null
     }
-    val daily: Daily = Daily(jobs, kept, { after, what -> posted.add(after to what) }, { native.page() }, { time })
+    val daily: Daily = Daily(holder, alarm, kept, { after, what -> posted.add(after to what) }, { native.page() }, { time })
     val native: DailyNative = DailyNative(daily, engine)
 
     private fun come(after: Long) {
@@ -112,7 +116,7 @@ class DailyNativeTest {
         assertEquals(emptyList<String>(), answered)
         main.forEach { it() }
         assertEquals(listOf("resolve after [false]"), answered)
-        assertEquals(listOf("set 600"), app.asked)
+        assertEquals(listOf("drop", "alarm 565"), app.asked)
     }
 
     // The job's run.
@@ -137,7 +141,7 @@ class DailyNativeTest {
         app.daily.said(app.ran())
         app.engine.tell()
         assertEquals(listOf(false), app.finished)
-        assertEquals(listOf("set 600"), app.asked)
+        assertEquals(listOf("drop", "alarm 565"), app.asked)
     }
 
     @Test

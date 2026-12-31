@@ -8,24 +8,33 @@ fun interface Page {
     fun close()
 }
 
-/** Android's one job for the run. */
-interface Jobs {
-    /** Run once, [afterMs] from now or later, in place of the one set before. */
-    fun set(afterMs: Long)
+/** Android's one alarm for the run, which rings with the phone idle too. */
+interface Alarm {
+    /** Ring at [at] or some time after it, in place of the time set before. */
+    fun set(at: Long)
     fun cancel()
+}
+
+/** What holds a run to its end with no screen: Android's job, a foreground service before Android 12. */
+interface Holder {
+    /** Start a run now, in place of one not started yet. */
+    fun now()
+    fun cancel()
+
+    /** A run is asked for or going. */
     fun pending(): Boolean
 }
 
-/** The start the job was last set for, in the app's own keeping: what takes Android's job away leaves this. */
+/** The next start as last said, in the app's own keeping: what takes Android's alarm away leaves this. */
 interface Kept {
     var at: Long?
 }
 
 /**
  * The phone app's side of the Satori section's daily run. The section runs it (every account in turn, once
- * a day, going on where one was cut off) and says when the next would start, at each change while it runs; the job is
- * set by that at once, so that no way of leaving the app matters. At that time the app asks for the run, open or not,
- * of the headless task, never of two.
+ * a day, going on where one was cut off) and says when the next would start, at each change while it runs; the alarm is
+ * set by that at once, so that no way of leaving the app matters. At that time the app holds a run, open or not, which
+ * asks the headless task, never two.
  * Nothing of the run is kept here.
  *
  * One instance in the app's process, on the main thread only.
@@ -34,7 +43,8 @@ interface Kept {
  * @param open makes the task, null where it cannot
  */
 class Daily(
-    private val jobs: Jobs,
+    private val holder: Holder,
+    private val alarm: Alarm,
     private val kept: Kept,
     private val main: (Long, () -> Unit) -> Unit,
     private val open: (Daily) -> Page?,
@@ -47,11 +57,11 @@ class Daily(
 
     private var going: Run? = null
 
-    /** Android started the job. [finished] tells it the job is done: true where Android is to run it again. */
+    /** The holder is up. [finished] tells it the run is done: true where it is to be run again. */
     fun start(finished: (Boolean) -> Unit) {
         val run = Run(finished)
         going = run
-        // The job is answered first: making the task can take longer than Android waits for that.
+        // The holder is answered first: making the task can take longer than Android waits for that.
         main(0) { if (going === run) hidden(run) }
         main(LIMIT_MS) {
             if (going === run) {
@@ -66,7 +76,7 @@ class Daily(
         run.page = open(this) ?: return end(again = false)
     }
 
-    /** Android took the job back. True where its run was going, and is to be run again. */
+    /** Android took the holder back. True where its run was going, and is to be run again. */
     fun stop(): Boolean {
         val run = going ?: return false
         going = null
@@ -97,20 +107,40 @@ class Daily(
         } else if (word.has("ran")) {
             log("answered: " + listOf("ran", "why", "wallets", "left").filter(word::has).joinToString(" ") { "$it=${word.get(it)}" })
             // Due still, straight after a run: something stands in its way (another page holding the site,
-            // say). Set for now it would run again at once, for ever: Android's own backoff is the wait.
+            // say). Held anew it would run again at once, for ever: the holder's backoff is the wait.
             val at = nextOf(word)
             val still = at != null && at - now() < SOON_MS
             end(again = still)
             if (!still) follow(word)
         }
-        // Else a word of a change: the run's own answer says the next start, and to set the job now would stop it.
+        // Else a word of a change: the run's own answer says the next start, and to drop what holds it would stop it.
     }
 
-    /** The app started. A force stop takes its job (some phones do so as it is swiped away): set again. */
-    fun appStarted() {
+    /**
+     * The kept start, held to: the alarm rang, the app started (a force stop takes the alarm, and some phones do one
+     * as the app is swiped away), the phone was restarted or the app updated. Rung before the time, as it is set to be,
+     * it is set again. One run a day whatever asks: the section runs only one that is due.
+     */
+    fun keptStart() {
+        if (going != null) return
         val at = kept.at ?: return
-        if (!jobs.pending()) set(at)
+        if (at > now()) return book(at)
+        log("due")
+        holder.now()
     }
+
+    /**
+     * The phone's clock or time zone changed. The section's day is a local one, so the kept start is the old clock's:
+     * a run is held, which runs only what is due and says the next start by the new one.
+     */
+    fun clockChanged() {
+        if (going != null || kept.at == null) return
+        log("the clock or the time zone changed")
+        holder.now()
+    }
+
+    /** A run to be run again, for a holder that has no backoff of Android's. */
+    fun later() = alarm.set(now() + AGAIN_MS)
 
     private fun end(again: Boolean) {
         val run = going ?: return
@@ -122,30 +152,44 @@ class Daily(
     /** The next start a word says, in the phone's milliseconds; the site counts in seconds. */
     private fun nextOf(word: JSONObject): Long? = word.optLong("next").takeIf { it > 0 }?.let { it * 1000 }
 
-    /** The job for the next start the site says, or none where it says none: off, or no time saved yet. */
+    /** Booked for the next start the section says, or nothing where it says none: off, or no time saved yet. */
     private fun follow(word: JSONObject) {
         val at = nextOf(word)
         kept.at = at
         if (at == null) {
             log("no next run")
-            return jobs.cancel()
+            alarm.cancel()
+            return holder.cancel()
         }
-        // Due already, with a job there: it has the run. It may be waiting out Android's backoff after a run that
-        // failed, and set anew it would run at once, and again at each word while the run is due.
-        if (at - now() < SOON_MS && jobs.pending()) return
-        set(at)
+        if (at - now() >= SOON_MS) return book(at)
+        // Due already, and held: that has the run. It may be waiting out Android's backoff after a run that failed, and
+        // asked anew it would run at once, and again at each word while the run is due.
+        if (!holder.pending()) holder.now()
     }
 
-    private fun set(at: Long) {
+    /**
+     * A start still ahead: the alarm for it, and nothing held until then. Android rings an alarm of ours up to three
+     * quarters of its wait late, an hour at most: it is set [AHEAD_MS] early, and rung before the time it is set again,
+     * for the time itself, so that either way the run is no more than half an hour late.
+     */
+    private fun book(at: Long) {
+        holder.cancel()
+        val early = at - AHEAD_MS
         // The site's next start is never more than a day off, an hour more where the clocks change: further
         // is the phone's clock having moved, and would leave days with no run.
-        val after = (at - now()).coerceIn(0, FURTHEST_MS)
-        log("next run in ${after / 60_000} min")
-        jobs.set(after)
+        val to = minOf(if (early > now()) early else at, now() + FURTHEST_MS)
+        log("next run in ${(at - now()) / 60_000} min, alarm in ${(to - now()) / 60_000}")
+        alarm.set(to)
     }
 
     companion object {
         const val FURTHEST_MS = 25 * 60 * 60_000L
+
+        /** Under 40 minutes (three quarters of it is 30) and over 30 (the hour, less this): 35 leaves both 4 minutes. */
+        const val AHEAD_MS = 35 * 60_000L
+
+        /** The wait before a run is asked again of a holder with no backoff. */
+        const val AGAIN_MS = 30 * 60_000L
 
         /**
          * A run is cut off here, and the job run again goes on with the wallets left. Android stops a job at

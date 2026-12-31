@@ -6,7 +6,7 @@ import org.junit.Test
 
 private const val MINUTE = 60_000L
 
-/** Android's job, the app's keeping of it, and the main thread, shared by one process and the next. */
+/** Android's alarm and holder, the app's keeping of the start, and the main thread, shared by one process and the next. */
 private class Phone {
     var time = 1_000_000_000_000L
 
@@ -15,10 +15,17 @@ private class Phone {
     var pending = false
     var kept: Long? = null
 
-    val jobs = object : Jobs {
-        override fun set(afterMs: Long) = Unit.also { asked.add("set ${afterMs / MINUTE}"); pending = true }
-        override fun cancel() = Unit.also { asked.add("cancel"); pending = false }
+    /** The alarm as last set: the time asked for and when it was asked. */
+    var alarm: Pair<Long, Long>? = null
+
+    val holder = object : Holder {
+        override fun now() = Unit.also { asked.add("hold"); pending = true }
+        override fun cancel() = Unit.also { asked.add("drop"); pending = false }
         override fun pending() = pending
+    }
+    val alarms = object : Alarm {
+        override fun set(at: Long) = Unit.also { asked.add("alarm ${(at - time) / MINUTE}"); alarm = at to time }
+        override fun cancel() = Unit.also { asked.add("alarm off"); alarm = null }
     }
     val box = object : Kept {
         override var at: Long?
@@ -43,7 +50,8 @@ private class Process(phone: Phone, private val able: Boolean = true) {
     /** The jobs Android was told are done, and whether each is to be run again. */
     val finished = mutableListOf<Boolean>()
     val daily: Daily = Daily(
-        phone.jobs,
+        phone.holder,
+        phone.alarms,
         phone.box,
         { after, what -> posted.add(after to what) },
         { _ -> if (able) Page { closed++ }.also { made++ } else null },
@@ -66,53 +74,176 @@ class DailyTest {
     private val phone = Phone()
     private val app = Process(phone)
 
-    // The job from a status.
+    // The booking from a status.
 
     @Test
-    fun aRunDueAlreadyIsSetForNow() {
+    fun aRunDueAlreadyIsHeldNow() {
         app.daily.said(phone.next(-30))
-        assertEquals(listOf("set 0"), phone.asked)
+        assertEquals(listOf("hold"), phone.asked)
     }
 
-    // The app says it as a run begins, and at its every change while a day is due: set anew each time, a job waiting
-    // out Android's backoff after a failed run would run at once, again and again.
+    // The app says it as a run begins, and at its every change while a day is due: asked anew each time, a run waiting
+    // out Android's backoff after a failed one would run at once, again and again.
     @Test
-    fun aRunDueWithAJobThereLeavesItAsItIs() {
-        app.daily.said(phone.next(600))
-        phone.time += 601 * MINUTE
-        app.daily.said(phone.next(-1))
-        assertEquals(listOf("set 600"), phone.asked)
+    fun aRunDueAndHeldAlreadyIsLeftAsItIs() {
+        app.daily.said(phone.next(-30))
+        app.daily.said(phone.next(-29))
+        assertEquals(listOf("hold"), phone.asked)
     }
 
     @Test
-    fun withNoNextStartNoJobIsSetAndTheOneSetIsTakenBack() {
+    fun aStartAheadIsAnAlarmSetBeforeItAndWhatWasHeldIsDropped() {
         app.daily.said(phone.next(600))
+        assertEquals(listOf("drop", "alarm 565"), phone.asked)
+    }
+
+    @Test
+    fun aStartSoonIsAnAlarmForItsTime() {
+        app.daily.said(phone.next(20))
+        assertEquals(listOf("drop", "alarm 20"), phone.asked)
+    }
+
+    @Test
+    fun withNoNextStartNothingIsBookedAndWhatWasIsTakenBack() {
+        app.daily.said(phone.next(600))
+        phone.asked.clear()
         app.daily.said(phone.next(null))
-        assertEquals(listOf("set 600", "cancel"), phone.asked)
+        assertEquals(listOf("alarm off", "drop"), phone.asked)
         assertEquals(null, phone.kept)
     }
 
     @Test
     fun aNextStartThatIsNoTimeIsNoneAndEndsNothing() {
         app.daily.said("""{"next":"soon"}""")
-        assertEquals(listOf("cancel"), phone.asked)
+        assertEquals(listOf("alarm off", "drop"), phone.asked)
     }
 
     @Test
-    fun aWordThatSaysNothingOfTheNextStartLeavesTheJobAsItIs() {
+    fun aWordThatSaysNothingOfTheNextStartLeavesTheBookingAsItIs() {
         app.daily.said(phone.next(600))
+        phone.asked.clear()
         app.daily.said("""{"failed":true}""")
         app.daily.said("not a word of the script's")
-        assertEquals(listOf("set 600"), phone.asked)
+        assertEquals(emptyList<String>(), phone.asked)
     }
 
     // The phone's clock put back since the start was written down, say.
     @Test
-    fun aStartMoreThanADayAndAnHourAheadIsSetNoLaterThanThat() {
+    fun aStartMoreThanADayAndAnHourAheadRingsNoLaterThanThat() {
         app.daily.said(phone.next(5 * 1440))
-        phone.pending = false
-        Process(phone).daily.appStarted()
-        assertEquals(listOf("set 1500", "set 1500"), phone.asked)
+        Process(phone).daily.keptStart()
+        assertEquals(listOf("drop", "alarm 1500", "drop", "alarm 1500"), phone.asked)
+    }
+
+    // The alarm. Android rings it at its time or after, up to three quarters of the wait later and an hour at most.
+
+    /** Rings the alarm as early or as late as Android may, until the run is held: the minutes after its time. */
+    private fun heldAfter(minutes: Long, late: Boolean): Double {
+        val phone = Phone()
+        val at = (phone.time / 1000 + minutes * 60) * 1000
+        Process(phone).daily.said("""{"next":${at / 1000}}""")
+        var rings = 0
+        while ("hold" !in phone.asked) {
+            val (to, asked) = phone.alarm!!
+            phone.alarm = null
+            phone.time = to + if (late) minOf((to - asked) * 3 / 4, 60 * MINUTE) else 0L
+            Process(phone).daily.keptStart()
+            assertTrue("rung again and again", ++rings < 4)
+        }
+        return (phone.time - at).toDouble() / MINUTE
+    }
+
+    @Test
+    fun howeverAndroidRingsTheRunStartsAtItsTimeOrWithin30Minutes() {
+        for (minutes in listOf(1L, 3, 20, 34, 35, 36, 50, 80, 115, 600, 1440)) {
+            for (late in listOf(false, true)) {
+                val after = heldAfter(minutes, late)
+                assertTrue("$minutes min ahead, late=$late: held $after min after its time", after >= 0 && after <= 30)
+            }
+        }
+    }
+
+    // A restart of the phone takes the alarm, an update of the app is followed the same way.
+
+    @Test
+    fun theKeptStartAheadIsSetAgain() {
+        app.daily.said(phone.next(600))
+        phone.alarm = null
+        phone.time += 60 * MINUTE
+        Process(phone).daily.keptStart()
+        assertEquals(listOf("drop", "alarm 565", "drop", "alarm 505"), phone.asked)
+    }
+
+    // Also over what an app before this one left set for later, which Android would hold while the phone is idle.
+    @Test
+    fun theKeptStartDueIsHeldNowEvenOverWhatIsBooked() {
+        app.daily.said(phone.next(600))
+        phone.pending = true
+        phone.time += 601 * MINUTE
+        phone.asked.clear()
+        Process(phone).daily.keptStart()
+        assertEquals(listOf("hold"), phone.asked)
+    }
+
+    @Test
+    fun theAlarmAsARunGoesAsksForNoSecondOne() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        phone.asked.clear()
+        app.daily.keptStart()
+        assertEquals(emptyList<String>(), phone.asked)
+    }
+
+    @Test
+    fun withNoRunWantedNothingIsBooked() {
+        app.daily.keptStart()
+        app.daily.said(phone.next(null))
+        phone.asked.clear()
+        Process(phone).daily.keptStart()
+        assertEquals(emptyList<String>(), phone.asked)
+    }
+
+    // A change of the phone's clock or time zone. The day's time is a local one, so the kept start is the old clock's:
+    // the section is asked, by a run, which runs only what is due and says the next start by the new one.
+
+    @Test
+    fun aChangeOfClockOrZoneHoldsARunAndItsAnswerSetsTheAlarmAnew() {
+        app.daily.said(phone.next(600))
+        phone.time -= 3 * 1440 * MINUTE // the clock set back: the alarm is days off
+        phone.asked.clear()
+        app.daily.clockChanged()
+        assertEquals(listOf("hold"), phone.asked)
+        app.start()
+        app.next()
+        app.daily.said("""{"ran":false,"why":"not due","next":${(phone.time + 600 * MINUTE) / 1000}}""")
+        assertEquals(listOf("hold", "drop", "alarm 565"), phone.asked)
+        assertEquals(listOf(false), app.finished)
+    }
+
+    @Test
+    fun aChangeOfClockWithNothingBookedAsksNothing() {
+        app.daily.clockChanged()
+        app.daily.said(phone.next(null))
+        phone.asked.clear()
+        app.daily.clockChanged()
+        assertEquals(emptyList<String>(), phone.asked)
+    }
+
+    // Its answer, when it comes, is by the new clock already.
+    @Test
+    fun aChangeOfClockAsARunGoesAsksForNoSecondOne() {
+        app.daily.said(phone.next(600))
+        app.start()
+        phone.asked.clear()
+        app.daily.clockChanged()
+        assertEquals(emptyList<String>(), phone.asked)
+    }
+
+    // A holder with no backoff of Android's (the foreground service before Android 12).
+    @Test
+    fun aRunToBeRunAgainCanBeAskedLater() {
+        app.daily.later()
+        assertEquals(listOf("alarm 30"), phone.asked)
     }
 
     // The run.
@@ -143,17 +274,17 @@ class DailyTest {
         app.daily.said(phone.ran(1440))
         assertEquals(1, app.closed)
         assertEquals(listOf(false), app.finished)
-        assertEquals(listOf("set 1440"), phone.asked)
+        assertEquals(listOf("drop", "alarm 1405"), phone.asked)
         app.next(Daily.LIMIT_MS)
         assertEquals(listOf(false), app.finished)
     }
 
     @Test
-    fun aRunTheSiteAnswersAsOffLeavesNoJob() {
+    fun aRunTheSiteAnswersAsOffLeavesNothingBooked() {
         app.start()
         app.next()
         app.daily.said("""{"ran":false,"why":"off","next":null}""")
-        assertEquals(listOf("cancel"), phone.asked)
+        assertEquals(listOf("alarm off", "drop"), phone.asked)
         assertEquals(listOf(false), app.finished)
     }
 
@@ -256,31 +387,5 @@ class DailyTest {
         app.daily.said(phone.next(600))
         assertEquals(emptyList<String>(), phone.asked)
         assertEquals(emptyList<Boolean>(), app.finished)
-    }
-
-    // The app started.
-
-    @Test
-    fun aJobTakenFromAndroidIsSetAgainAsTheAppStarts() {
-        app.daily.said(phone.next(600))
-        phone.pending = false // a force stop
-        phone.time += 60 * MINUTE
-        Process(phone).daily.appStarted()
-        assertEquals(listOf("set 600", "set 540"), phone.asked)
-    }
-
-    @Test
-    fun aJobStillThereIsLeftAsTheAppStarts() {
-        app.daily.said(phone.next(600))
-        Process(phone).daily.appStarted()
-        assertEquals(listOf("set 600"), phone.asked)
-    }
-
-    @Test
-    fun withNoRunWantedNoneIsSetAsTheAppStarts() {
-        app.daily.appStarted()
-        app.daily.said(phone.next(null))
-        Process(phone).daily.appStarted()
-        assertEquals(listOf("cancel"), phone.asked)
     }
 }

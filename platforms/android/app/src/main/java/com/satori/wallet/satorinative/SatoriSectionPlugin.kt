@@ -23,9 +23,9 @@ class SatoriSectionPlugin : Plugin(), SatoriNativeView.Events {
     private val tab = Asked(::atDraw, ::later)
     private val cover = Cover(::atDraw, ::later)
 
-    // The daily run's job, set again where a force stop had taken it.
+    // The daily run's alarm, set again where a force stop had taken it.
     override fun load() {
-        DailyPhone.daily(context).appStarted()
+        DailyPhone.daily(context).keptStart()
     }
 
     /** `{top, edge, dark}`: onto the tab. The first time makes the view, but not one that crashed:
