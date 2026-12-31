@@ -1,5 +1,6 @@
 // Is the day's run booked however the person leaves? Each case opens the app, leaves it the way a person does, and
-// asks of the phone: is the job there, what is it set for, and what does the day's record say the next start is.
+// asks of the phone: is the run booked (an alarm, or the
+// job that holds a run), what for, and what does the day's record say the next start is.
 // See satori-native/README.md.
 //
 //   PIN=<the app's lock> node scripts/daily-run/leave.mjs [out-folder]
@@ -15,15 +16,15 @@
 // The app's files are copied aside first and put back at the end, a `first` case deleting them.
 // Exit 1 when a case is wrong; 2 when the test could not do what it says.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaily } from '../../src/neuron/daily.js';
+import { booked, push } from './booked.mjs';
 import { root, sh, sleep } from '../main-paths/phone.mjs';
 
 const PKG = 'com.satori.wallet.test';
 const DATA = `/data/data/${PKG}`;
 const STORE = `${DATA}/files/satori-device.db`; // db/device.js: what the day's run keeps is app:daily there
-const JOB = 7303; // daily/DailyPhone.kt's
 const ASIDE = '/data/local/tmp/leave-aside.tar'; // there for as long as the phone's files are not the ones it holds
 const ON_PHONE = '/data/local/tmp/leave.sh';
 const OUT = resolve(process.argv[2] ?? 'leave-out');
@@ -65,24 +66,14 @@ async function nextOf(text, now) {
   return (await daily.status()).next;
 }
 
-/** The job as the phone holds it: null, or { state, at: the time it is set for }. */
-function job() {
-  const state = sh(`cmd jobscheduler get-job-state ${PKG} ${JOB} 2>&1`).trim().replace(/\s+/g, ' ');
-  if (/unknown|Could not find/.test(state)) return null;
-  const block = sh(`dumpsys jobscheduler ${PKG}`).split(/\n(?= *JOB #)/).find((b) => new RegExp(`JOB #\\S+/${JOB}:`).test(b)) ?? '';
-  const [, sign, time] = block.match(/Run time: earliest=([+-]?)([\ddhms]+)/) ?? [];
-  const unit = { d: 86400, h: 3600, m: 60, s: 1, ms: 0.001 };
-  const after = [...(time ?? '').matchAll(/(\d+)(ms|d|h|m|s)/g)].reduce((sum, [, n, u]) => sum + n * unit[u], 0);
-  return { state, at: time === undefined ? null : Math.round(phoneNow() + (sign === '-' ? -after : after)) };
-}
 const running = (j) => !!j && /active/.test(j.state);
 
-/** The phone once what the leaving started is over: the job, the record and its next. */
+/** The phone once what the leaving started is over: what is booked, the record and its next. */
 async function settled(left, atLeast) {
   let text = null;
   let changed = left;
   for (;;) {
-    const [now, held, read] = [phoneNow(), job(), record()];
+    const [now, held, read] = [phoneNow(), booked(PKG), record()];
     if (read !== text) [text, changed] = [read, now];
     const next = await nextOf(text, now);
     const due = next != null && next <= now + 30;
@@ -98,7 +89,8 @@ function verdict({ now, held, next, due }) {
   if (!held) return 'WRONG: no job';
   if (running(held)) return 'WRONG: still running';
   if (due) return held.at <= now + 60 ? 'ok' : 'WRONG: due, set for later';
-  return Math.abs(held.at - next) <= 90 ? 'ok' : 'WRONG: set for another time';
+  // an alarm is set 35 minutes before a start further off than that (daily/Daily.kt)
+  return Math.abs(held.at - next) <= 90 || Math.abs(held.at - (next - 35 * 60)) <= 90 ? 'ok' : 'WRONG: set for another time';
 }
 
 const rows = [];
@@ -185,7 +177,8 @@ try {
   kept = before;
   stayOn = sh('settings get global stay_on_while_plugged_in').trim();
   sh('svc power stayon true; dumpsys deviceidle unforce; dumpsys battery reset');
-  sh(`echo ${readFileSync(new URL('leave.sh', import.meta.url)).toString('base64')} | base64 -d > ${ON_PHONE}`);
+  push('open.sh');
+  push('leave.sh');
   say(`${PKG} ${sh(`dumpsys package ${PKG} | grep -m1 -o 'versionCode=[0-9]*'`).trim()}, Android ${sh('getprop ro.build.version.release').trim()}`);
   for (const name of cases) await run(name);
   const wrong = rows.filter((r) => r.verdict !== 'ok');
