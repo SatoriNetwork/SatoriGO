@@ -20,15 +20,21 @@ class SatoriDailyModule(context: ReactApplicationContext) : ReactContextBaseJava
     fun said(text: String, promise: Promise) =
         promise.said(text, { UiThreadUtil.runOnUiThread(it) }) { DailyPhone.daily(reactApplicationContext) }
 
+    // Each a block, never `= runOnUiThread { }`, which returns a Boolean: React Native refuses the whole module where one
+    // of its methods returns anything (SatoriModulesTest).
     @ReactMethod
-    fun phone(answered: Boolean, promise: Promise) = UiThreadUtil.runOnUiThread {
-        DailyPhone.daily(reactApplicationContext).phone(answered) { promise.resolve(it) }
+    fun phone(answered: Boolean, promise: Promise) {
+        UiThreadUtil.runOnUiThread {
+            DailyPhone.daily(reactApplicationContext).phone(answered) { promise.resolve(it) }
+        }
     }
 
     @ReactMethod
-    fun told(text: String, promise: Promise) = UiThreadUtil.runOnUiThread {
-        DailyPhone.daily(reactApplicationContext).told(text)
-        promise.resolve(null)
+    fun told(text: String, promise: Promise) {
+        UiThreadUtil.runOnUiThread {
+            DailyPhone.daily(reactApplicationContext).told(text)
+            promise.resolve(null)
+        }
     }
 
     @ReactMethod
