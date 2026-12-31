@@ -14,7 +14,7 @@ import android.content.Context
 class SmokeJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val engine = SatoriDailyEngine(this)
-        engine.whenUp { if (engine.start(true) { jobFinished(params, false) } == null) jobFinished(params, false) }
+        engine.whenUp { if (engine.start { jobFinished(params, false) } == null) jobFinished(params, false) }
         return true
     }
 
