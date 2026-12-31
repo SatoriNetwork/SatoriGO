@@ -184,4 +184,10 @@ describe('The daily run on Android', () => {
   it('takes no push of another kind for a ring', () => {
     expect(push()).toMatch(/fun onMessageReceived\(message: RemoteMessage\) \{\s*if \(message\.data\["kind"\] != "daily"\) return/);
   });
+
+  // Registering can hang with no network: the section's call is answered in time, and only once.
+  it('gives the push id once, none where registering takes too long', () => {
+    expect(push()).toContain('main.postDelayed({ answer(null) }, ID_LIMIT_MS)');
+    expect(push()).toMatch(/fun answer\(id: String\?\) \{\s*if \(answered\) return\s*answered = true\s*then\(id\)/);
+  });
 });
