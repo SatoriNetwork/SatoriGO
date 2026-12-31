@@ -641,6 +641,21 @@ class DailyTest {
         assertEquals(listOf(mapOf("set" to set, "pushed" to first)), phone.starts(app))
     }
 
+    // Cut off while the Service was still being told: the run answered all the same.
+    @Test
+    fun anAnsweredStartStaysAnsweredWhateverEndsItsHolder() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        phone.told(app, answered = true)
+        val answered = phone.seconds()
+        phone.time += MINUTE
+        app.next(Daily.LIMIT_MS)
+        val start = phone.starts(app).single()
+        assertEquals("answered", start["how"])
+        assertEquals(answered, start["ended"])
+    }
+
     @Test
     fun theTimesAreKeptUntilToldAndAStartStillGoingUntilItHasEnded() {
         app.daily.said(phone.next(-1))
