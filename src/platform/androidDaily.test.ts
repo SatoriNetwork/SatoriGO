@@ -24,10 +24,32 @@ describe('The daily run on Android', () => {
     );
   });
 
-  it('rings by an alarm an idle phone honours, which asks the person for nothing', () => {
-    expect(phone()).toContain('setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring)');
-    expect(phone()).not.toMatch(/setExact|setAlarmClock/);
-    expect(read('AndroidManifest.xml')).not.toMatch(/EXACT_ALARM|IGNORE_BATTERY_OPTIMIZATIONS/);
+  it('rings by an exact alarm an idle phone honours, which a little used app is not held back for', () => {
+    expect(phone()).toContain('override fun exactly(at: Long) = alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring)');
+    expect(phone().match(/\bsetExact\w*\(/g)).toEqual(['setExactAndAllowWhileIdle(']);
+    expect(phone()).not.toContain('setAlarmClock');
+    expect(kotlin('daily/Daily.kt').match(/alarm\.exactly\(/g)).toHaveLength(1);
+  });
+
+  // From Android 13 one the person is not asked for; 12 and 12L have only the one they can turn off. 8 to 11 need none.
+  it('holds the permissions for it, the one of Android 12 up to 12L only, and asks for no battery exemption', () => {
+    const manifest = read('AndroidManifest.xml');
+    const held = [...manifest.matchAll(/<uses-permission\s+android:name="android\.permission\.(\w*EXACT_ALARM)"([^>]*?)\s*\/>/g)];
+    expect(held.map((m) => [m[1], m[2].trim()])).toEqual([
+      ['USE_EXACT_ALARM', ''],
+      ['SCHEDULE_EXACT_ALARM', 'android:maxSdkVersion="32"'],
+    ]);
+    expect(manifest).not.toContain('IGNORE_BATTERY_OPTIMIZATIONS');
+  });
+
+  // An exact alarm set where the person turned them off throws, and the app would end at every open.
+  it('sets an inexact alarm instead where exact ones are turned off, and waits for no word of that changing', () => {
+    expect(phone()).toContain(
+      'override fun mayBeExact() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()',
+    );
+    expect(phone()).toContain('override fun about(at: Long) = alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring)');
+    expect(kotlin('daily/Daily.kt')).toContain('if (alarm.mayBeExact()) alarm.exactly(at) else alarm.about(at)');
+    expect(read('AndroidManifest.xml')).not.toContain('SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED');
   });
 
   it('is held from Android 12 by an expedited job with a network, a plain one where Android refuses that', () => {

@@ -1,6 +1,5 @@
 package com.satori.wallet.daily
 
-import android.os.Build
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -9,10 +8,16 @@ fun interface Page {
     fun close()
 }
 
-/** Android's one alarm for the run, which rings with the phone idle too. */
+/** Android's one alarm for the run, which rings with the phone idle too. Set, it takes the place of the one before. */
 interface Alarm {
-    /** Ring at [at] or some time after it, in place of the time set before. */
-    fun set(at: Long)
+    /** Whether Android lets the app ring at the very time: from Android 12 the person may have a say. */
+    fun mayBeExact(): Boolean
+
+    /** Ring at [at]. Only where [mayBeExact]: elsewhere Android throws. */
+    fun exactly(at: Long)
+
+    /** Ring at [at] or some time after it. */
+    fun about(at: Long)
     fun cancel()
 }
 
@@ -50,8 +55,6 @@ class Daily(
     private val kept: Kept,
     private val main: (Long, () -> Unit) -> Unit,
     private val open: (Daily) -> Page?,
-    /** Android's version: how late it may ring an alarm ([aim]). */
-    private val sdk: Int,
     private val now: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
 ) {
@@ -124,9 +127,9 @@ class Daily(
 
     /**
      * The kept start, held to: the alarm rang, the app started (a force stop takes the alarm, and some phones do one
-     * as the app is swiped away), the phone was restarted or the app updated. Still ahead, as a ring may find it, the
-     * alarm is set again; due, the run is asked. A ring while a run goes asks for no second one. One run a day whatever
-     * asks: the section runs only one that is due.
+     * as the app is swiped away), the phone was restarted or the app updated. Still ahead, the alarm is set again;
+     * due, the run is asked. A ring while a run goes asks for no second one. One run a day whatever asks: the section
+     * runs only one that is due.
      */
     fun keptStart() {
         val at = kept.at ?: return
@@ -156,24 +159,17 @@ class Daily(
         holder.now()
     }
 
-    /** The alarm to ring within [AGAIN_MS], to ask again should nothing come of the run asked or going. */
+    /** The alarm to ring [AGAIN_MS] on, to ask again should nothing come of the run asked or going. */
     private fun standBy() {
-        aim(now() + AGAIN_MS)
+        ringAt(now() + AGAIN_MS)
     }
 
     /**
-     * The alarm, aimed so that Android cannot ring it past [at]; gives the time set. Android rings an inexact alarm at
-     * its time or later, by up to three quarters of the wait from setting it: so it is set four sevenths of the way, and
-     * rung before [at] it is set again ([keptStart]). From Android 12 (API 31) it is an hour late at most, so there it
-     * is never needed more than an hour early; Android 8 to 11 (API 26 to 30) have no such cap.
+     * The alarm at [at] itself, exact: Android does not count that one against the app's standby bucket, as it does an
+     * inexact one, which it may then hold for an hour or a day. Where the person has turned exact alarms off (Android
+     * 12 and 12L), the inexact one, at the same time.
      */
-    private fun aim(at: Long): Long {
-        val from = now()
-        var to = from + (at - from) * 4 / 7
-        if (sdk >= Build.VERSION_CODES.S) to = maxOf(to, at - HOUR_MS)
-        alarm.set(to)
-        return to
-    }
+    private fun ringAt(at: Long) = if (alarm.mayBeExact()) alarm.exactly(at) else alarm.about(at)
 
     private fun end(again: Boolean) {
         val run = going ?: return
@@ -205,17 +201,16 @@ class Daily(
         holder.cancel()
         // The site's next start is never more than a day off, an hour more where the clocks change: further
         // is the phone's clock having moved, and would leave days with no run.
-        val to = aim(minOf(at, now() + FURTHEST_MS))
+        val to = minOf(at, now() + FURTHEST_MS)
+        ringAt(to)
         log("next run in ${(at - now()) / 60_000} min, alarm in ${(to - now()) / 60_000}")
     }
 
     companion object {
         const val FURTHEST_MS = 25 * 60 * 60_000L
 
-        /** A run asked is asked again within this, should nothing come of it. */
+        /** A run asked is asked again after this, should nothing come of it. */
         const val AGAIN_MS = 30 * 60_000L
-
-        private const val HOUR_MS = 60 * 60_000L
 
         /**
          * A run is cut off here, and the job run again goes on with the wallets left. Android stops a job at
@@ -225,8 +220,8 @@ class Daily(
         const val LIMIT_MS = 8 * 60_000L
 
         /**
-         * A next start sooner than this is taken as now: a ring is not set again for it (the last seconds would be a
-         * chain of rings), and after a run it is the same run, due still. The site's own waits are longer.
+         * A next start sooner than this is taken as now: no alarm is set for it, and after a run it is the same run,
+         * due still. The site's own waits are longer.
          */
         const val SOON_MS = 30_000L
     }

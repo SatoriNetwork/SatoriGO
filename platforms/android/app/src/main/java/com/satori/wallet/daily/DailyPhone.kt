@@ -32,7 +32,6 @@ object DailyPhone {
             PreferencesKept(app.getSharedPreferences("daily", Context.MODE_PRIVATE)),
             { after, what -> main.postDelayed(what, after) },
             { native(app).page() },
-            sdk = Build.VERSION.SDK_INT,
             log = { Log.i(TAG, it) },
         ).also { daily = it }
     }
@@ -56,8 +55,9 @@ private class PreferencesKept(private val preferences: SharedPreferences) : Kept
 }
 
 /**
- * The alarm, [DailyReceiver]'s: rung with the phone idle too, and asking the person for nothing. Android keeps it from
- * the minute Android rings at, not from a restart of the phone.
+ * The alarm, [DailyReceiver]'s: rung with the phone idle too. For an exact one the manifest holds USE_EXACT_ALARM, from
+ * Android 13, and SCHEDULE_EXACT_ALARM on 12 and 12L; before those it takes no permission. A restart of the phone takes
+ * the alarm.
  */
 private class PhoneAlarm(private val context: Context) : Alarm {
     private val alarms get() = context.getSystemService(AlarmManager::class.java)
@@ -68,7 +68,11 @@ private class PhoneAlarm(private val context: Context) : Alarm {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    override fun set(at: Long) = alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring)
+    override fun mayBeExact() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
+
+    override fun exactly(at: Long) = alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring)
+
+    override fun about(at: Long) = alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring)
 
     override fun cancel() = alarms.cancel(ring)
 }

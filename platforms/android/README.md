@@ -109,18 +109,21 @@ Every account Satori is on for predicts once a day. The section runs it, keeps w
 or not, as the headless task `SatoriDaily` (`satorinative/SatoriDailyEngine`), with no screen. Its
 switch is in the section's own settings.
 
-The next start is an alarm, `setAndAllowWhileIdle` (`daily/DailyReceiver`): it rings with the phone in
-Doze and asks the person for no permission. It is inexact: Android may ring it at the time set or later,
-by up to three quarters of the wait, and from Android 12 by an hour at most (8 to 11 have no such cap).
-So it is aimed by the latest it may ring, never past the time it is for: set four sevenths of the way,
-from Android 12 no more than an hour early, and rung before the time it is set again. An idle phone, which
-rings it at the latest, starts the run at its time. At the time, an expedited job, 7303 (`daily/DailyJob`),
-holds the run to its end with the network, in Doze too; where Android refuses one (the day's share used
-up) a plain job is asked, which an idle phone holds back. Android 11 and older have no expedited job: a
-foreground service holds the run (`daily/DailyService`), with a notice while it goes.
+The next start is an alarm at that very time, `setExactAndAllowWhileIdle` (`daily/DailyReceiver`): it rings
+with the phone in Doze, and Android does not count an exact alarm against the app's standby bucket, as it
+does an inexact one, which a little used app then waits hours for. The permission for it is `USE_EXACT_ALARM`
+from Android 13, which the person is not asked for, and `SCHEDULE_EXACT_ALARM` on 12 and 12L, which they can
+turn off ("Alarms & reminders" in the phone's settings); 8 to 11 need none. Where it is off, the inexact
+`setAndAllowWhileIdle` is set for the same time, and Android may ring it late: by up to three quarters of
+the wait, an hour at most, and longer for a little used app. Android stops the app as it is turned off and
+takes the exact alarm with it: the inexact one stands from the next time the app is opened or the phone
+restarted. At the time, an expedited job, 7303 (`daily/DailyJob`), holds the run to its end with the network,
+in Doze too; where Android refuses one (the day's share used up) a plain job is asked, which an idle phone
+holds back. Android 11 and older have no expedited job: a foreground service holds the run
+(`daily/DailyService`), with a notice while it goes.
 
-While a next start is kept, an alarm always stands. A run asked for has one set behind it, to ring within
-half an hour: should Android drop the job or never start it, or the app's process end with the run going,
+While a next start is kept, an alarm always stands. A run asked for has one set behind it, to ring half an
+hour on: should Android drop the job or never start it, or the app's process end with the run going,
 that ring asks again. It asks for no second run beside one going, and once the run has answered the alarm
 is at the next start.
 

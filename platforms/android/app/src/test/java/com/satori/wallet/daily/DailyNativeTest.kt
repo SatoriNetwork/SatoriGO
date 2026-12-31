@@ -69,13 +69,15 @@ private class App {
         override fun pending() = false
     }
     private val alarm = object : Alarm {
-        override fun set(at: Long) = Unit.also { asked.add("alarm ${(at - time) / MINUTE}") }
+        override fun mayBeExact() = true
+        override fun exactly(at: Long) = Unit.also { asked.add("alarm ${(at - time) / MINUTE}") }
+        override fun about(at: Long) = Unit.also { asked.add("inexact alarm ${(at - time) / MINUTE}") }
         override fun cancel() = Unit.also { asked.add("alarm off") }
     }
     private val kept = object : Kept {
         override var at: Long? = null
     }
-    val daily: Daily = Daily(holder, alarm, kept, { after, what -> posted.add(after to what) }, { native.page() }, sdk = 34, now = { time })
+    val daily: Daily = Daily(holder, alarm, kept, { after, what -> posted.add(after to what) }, { native.page() }, now = { time })
     val native: DailyNative = DailyNative(daily, engine)
 
     private fun come(after: Long) {
@@ -116,7 +118,7 @@ class DailyNativeTest {
         assertEquals(emptyList<String>(), answered)
         main.forEach { it() }
         assertEquals(listOf("resolve after [false]"), answered)
-        assertEquals(listOf("drop", "alarm 540"), app.asked)
+        assertEquals(listOf("drop", "alarm 600"), app.asked)
     }
 
     // The job's run.
@@ -141,7 +143,7 @@ class DailyNativeTest {
         app.daily.said(app.ran())
         app.engine.tell()
         assertEquals(listOf(false), app.finished)
-        assertEquals(listOf("drop", "alarm 540"), app.asked)
+        assertEquals(listOf("drop", "alarm 600"), app.asked)
     }
 
     @Test
