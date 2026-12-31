@@ -190,4 +190,9 @@ describe('The daily run on Android', () => {
     expect(push()).toContain('main.postDelayed({ answer(null) }, ID_LIMIT_MS)');
     expect(push()).toMatch(/fun answer\(id: String\?\) \{\s*if \(answered\) return\s*answered = true\s*then\(id\)/);
   });
+
+  it('shows a ring’s notice on the phone, and gives the section the phone’s push id', () => {
+    expect(phone()).toContain('notice = { DailyNotice.show(app, it) },');
+    expect(phone()).toContain('push = { then -> DailyPush.id(app, then) },');
+  });
 });
