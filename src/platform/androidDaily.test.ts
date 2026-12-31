@@ -180,4 +180,8 @@ describe('The daily run on Android', () => {
   it('takes a ring’s notice away as the job ends', () => {
     expect(job()).toMatch(/\.start \{ again ->[\s\S]*?DailyNotice\.clear\(this\)\s*jobFinished\(params, again\)/);
   });
+
+  it('takes no push of another kind for a ring', () => {
+    expect(push()).toMatch(/fun onMessageReceived\(message: RemoteMessage\) \{\s*if \(message\.data\["kind"\] != "daily"\) return/);
+  });
 });
