@@ -13,7 +13,7 @@ await() {
 patient() { focus | grep -q "Not Responding" && input tap 214 908; }
 prompt_up() { patient; focus | grep -q BiometricPrompt; }
 app_up() { patient; focus | grep -q "$P/com.satori.wallet.MainActivity"; }
-satori_tab() { input tap 620 1549; }
+satori_tab() { patient; input tap 620 1549; }
 # not 0 and MISSED why, where the app could not be opened
 open_app() {
   P=$1
