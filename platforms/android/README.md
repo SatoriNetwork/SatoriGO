@@ -109,21 +109,6 @@ Every account Satori is on for predicts once a day. The section runs it, keeps w
 or not, as the headless task `SatoriDaily` (`satorinative/SatoriDailyEngine`), with no screen. Its
 switch is in the section's own settings.
 
-Behind the phone's own alarm stands a ring from outside: the Satori Service, where no prediction of this phone
-has come, sends a data-only message of priority high by Firebase (`daily/DailyPush`, `data: {kind: "daily"}`).
-The app posts a notification before that call returns and holds the run by the foreground service
-(`daily/DailyService`, a short one: a run takes seconds to two minutes, and one still going at Android's limit of
-some three is stopped, for the alarm behind it to take up). A message Google has lowered may start none, so the job
-holds it then, as it does where Android refuses the service. No run is started while one is held or once the day's
-has answered: the notice then says there is nothing to send, or, after a run that left a wallet to try again,
-that not all is sent yet. From Android 13 the notification needs the person's leave, which is asked while the section is on
-screen and a run is booked, once a process and not again after a no (`daily/DailyNotice`). The section registers the
-phone, signed in by the alias of the account in use (`satori-native/src/ring.js`, `POST /api/v1/peer/phone`), and
-tells it each start's times (`daily/DailyTimes`). With the last account off there is no alias left to say so by: the
-server rings no phone it has not heard from in 7 days, and a ring before then finds no run wanted and shows nothing.
-A build needs `SATORI_GOOGLE_SERVICES` (google-services.json, base64, kept outside the repository); without it, which
-the build says at its end, and on a phone with no Google services, there is no push and the alarm does it all.
-
 The next start is an alarm at that very time, `setExactAndAllowWhileIdle` (`daily/DailyReceiver`): it rings
 with the phone in Doze, and from Android 12 an exact alarm is not counted against the app's standby bucket,
 as an inexact one is, which a little used app then waits hours for. The permission for it is `USE_EXACT_ALARM`
@@ -155,11 +140,28 @@ it: `resetTimezoneCache`, which only C++ reaches (`src/main/jni/zone`). Nothing 
 
 A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is run
 again by Android's backoff (30 seconds, doubled each time) or at the alarm behind it, whichever comes
-first; on Android 11 and older by that alarm. A run's log: `adb logcat -s Daily`.
+first; where a service holds it (Android 11 and older, and a ring from outside), by that alarm alone. A run's
+log: `adb logcat -s Daily`.
+
+Behind the phone's own alarm stands a ring from outside: the Satori Service, where no prediction of this phone
+has come, sends a data-only message of priority high by Firebase (`daily/DailyPush`, `data: {kind: "daily"}`).
+The app posts a notification before that call returns and holds the run by the foreground service
+(`daily/DailyService`, a short one: a run takes seconds to two minutes, and one still going at Android's limit of
+some three is stopped, for the alarm behind it to take up). A message Google has lowered may start none, so the job
+holds it then, as it does where Android refuses the service. No run is started while one is held or once the day's
+has answered: the notice then says there is nothing to send, or, after a run that left a wallet to try again,
+that not all is sent yet. From Android 13 the notification needs the person's leave, which is asked while the section is on
+screen and a run is booked, once a process and not again after a no (`daily/DailyNotice`). The section registers the
+phone, signed in by the alias of the account in use (`satori-native/src/ring.js`, `POST /api/v1/peer/phone`), and
+tells it each start's times (`daily/DailyTimes`). With the last account off there is no alias left to say so by: the
+server rings no phone it has not heard from in 7 days, and a ring before then finds no run wanted and shows nothing.
+A build needs `SATORI_GOOGLE_SERVICES` (google-services.json, base64, kept outside the repository); without it, which
+the build says at its end, and on a phone with no Google services, there is no push and the alarm does it all.
 
 `Daily` and `DailyNative` have no Android in them and are tested on the JVM; `DailyReceiver`, `DailyJob`,
 `DailyService` and `DailyPhone` are Android around them, and `src/platform/androidDaily.test.ts` reads what
-no JVM test sees. To run a job now: `adb shell cmd jobscheduler run -f <application id> 7303`.
+no JVM test sees. To run one now on a phone with root, with a next start kept, say the clock changed:
+`adb shell su 0 am broadcast -a android.intent.action.TIME_SET -n <application id>/com.satori.wallet.daily.DailyReceiver`.
 
 ## What differs from iOS
 

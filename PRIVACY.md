@@ -369,9 +369,9 @@ key, and signs a message linking the alias to your Base address. Your recovery
 phrase and the account's own key are never given to the tab. The same account
 always makes the same two, so they come back with your wallet.
 
-**When it runs.** While you are on it, and once a day by a job Android runs, also
-with the app closed or the wallet locked. Turning Daily predictions off in the
-tab's settings stops the daily job.
+**When it runs.** While you are on it, and once a day, started by an alarm the app
+sets with Android, also with the app closed or the wallet locked. Turning Daily
+predictions off in the tab's settings stops the daily run.
 
 **What it connects to.**
 
@@ -413,13 +413,15 @@ screen.
 **The daily run's ring.** With the tab on for an account, once a first
 prediction has set the time of day your run is due, the app registers this phone
 with Google's push service (Firebase Cloud Messaging) and tells the Satori
-Service the id Google gave it, the phone's time zone, that time of day and when
-the last runs were set to start, started and ended. It is signed in by the alias
-of the account in use, so the Service knows that alias and the phone belong
-together. It is used for one thing: where your day's prediction has not come, the
-Service sends a message through Google that starts it. With the run off, or
-predictions to the Service paused, the app tells it no time of day, so that it
-sends none.
+Service the id Google gave it, the phone's time zone, that time of day, when the
+next run is set and, for the last few runs, when each was set to start, was woken,
+started and ended, and how it ended. It is signed in by the alias of the account
+in use, so the Service knows that alias and the phone belong together. It is used
+for one thing: where your day's prediction has not come, the Service sends a
+message through Google that starts it. From Android 13 the app asks you to let it
+send notifications, so that it can show you what such a message did. With the run
+off, or predictions to the Service paused, the app tells it no time of day, so
+that it sends none.
 
 **What stays on the phone, and for how long.** Turning Satori off, or removing the
 account from the app, removes its two keys. The database stays. Turning Satori off

@@ -250,8 +250,9 @@ confirmed on mainnet (item 7). Nothing below is marketing.
     is the app's own Satori section** (see PRIVACY.md), with these limits:
     - It makes no direct links to other neurons; everything comes over the relays.
     - Buying a stream is not in it.
-    - Android decides when the daily job runs: it can be late, and after a force
-      stop it waits until you open the app.
+    - The daily run starts by itself at its time of day. It can start late where
+      "Alarms & reminders" is turned off for the app (Android 12) or Android holds
+      the work back, and after a force stop it waits until you open the app.
     - A wallet made inside the website this tab used to show is not carried over.
       What that site stored is still on the phone, but the app no longer shows it.
 22. **Assets are Evrmore-only, and there are two unrelated kinds of staking.**
