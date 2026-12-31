@@ -24,13 +24,12 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { adb, root, sh, sleep } from '../main-paths/phone.mjs';
-import { alarm, booked, push } from './booked.mjs';
+import { alarm, booked, JOB, jobBlock, jobState, push } from './booked.mjs';
 import { ring } from './ring.mjs';
 
 const PKG = 'com.satori.wallet.test';
 const HAND = `${PKG}/com.satori.wallet.dailytest.Hand`;
 const STORE = `/data/data/${PKG}/files/satori-device.db`; // db/device.js: what the day's run keeps is app:daily there
-const JOB = 7303; // daily/DailyPhone.kt's, what holds a run
 const OUT = resolve(process.argv[2] ?? 'daily-run-out');
 const LEAD = Number(process.env.LEAD ?? 2);
 const ON_TIME_S = 15; // from an alarm's time to the run open
@@ -129,13 +128,8 @@ function held() {
   return has ? `${has.state}${has.at ? ` for ${clock(has.at)}` : ''}` : 'gone';
 }
 /** The scheduler's and the alarms' own words on ours: what they wait for. */
-function why() {
-  const block = sh(`dumpsys jobscheduler ${PKG}`).split(/\n(?= *JOB #)/)
-    .find((b) => new RegExp(`JOB #\\S+/${JOB}:`).test(b)) ?? '';
-  return block.split(/\n(?=\S)/)[0];
-}
+const why = () => jobBlock(PKG).split(/\n(?=\S)/)[0];
 const alarms = () => sh(`dumpsys alarm | grep -B3 -A6 ${PKG}`);
-const jobState = () => sh(`cmd jobscheduler get-job-state ${PKG} ${JOB} 2>&1`).trim().replace(/\s+/g, ' ');
 const bucketNow = () => sh(`am get-standby-bucket ${PKG}`).trim();
 
 /** What of our alarm is not as it has to be for a run at `at`; nothing, where all is. */
@@ -387,8 +381,8 @@ async function start(name, n, kind) {
 
   const row = { n, state: name, kind, bucket: before.bucket, setFor: at, alarm: flaw || `exact, window 0, held by nothing` };
   const records = [`read back before the wait: ${read}`];
-  const record = (title, text) => records.push(`\n== ${title}, ${clock(phoneNow())}\n${text}`);
-  record('the alarm before the wait', ours?.text ?? 'none');
+  const note = (title, text) => records.push(`\n== ${title}, ${clock(phoneNow())}\n${text}`);
+  note('the alarm before the wait', ours?.text ?? 'none');
   const file = `${n}-${name}`;
   const keep = () => {
     writeFileSync(join(OUT, `${file}.log`), logged(since).map((l) => `${l.t} ${l.tag}: ${l.text}`).join('\n'));
@@ -410,10 +404,10 @@ async function start(name, n, kind) {
     const said = sh(`timeout ${lead + 90} logcat -v brief -T ${since}.000 -s Daily:I | { grep -m1 ": due" && cmd jobscheduler cancel ${PKG} ${JOB}; }`);
     from = phoneNow();
     const next = alarm(PKG);
-    record('the ring, and the job cancelled', `${said.trim()}\njob ${JOB} now: ${jobState()}`);
-    record('the alarm behind it', next?.text ?? 'none');
+    note('the ring, and the job cancelled', `${said.trim()}\njob ${JOB} now: ${jobState(PKG)}`);
+    note('the alarm behind it', next?.text ?? 'none');
     if (!said.includes(': due')) return fail('MISSED', 'no ring at the start');
-    if (!/unknown/.test(jobState())) return fail('FAILED', `the job was not cancelled: ${jobState()}`);
+    if (!/unknown/.test(jobState(PKG))) return fail('FAILED', `the job was not cancelled: ${jobState(PKG)}`);
     const behind = wrong(next, next?.at);
     if (behind) return fail('FAILED', `the alarm behind: ${behind}`);
     due = next.at;
@@ -429,16 +423,16 @@ async function start(name, n, kind) {
     first = await ringPhone();
     from = due = first.sent;
     row.ring = `sent ${clock(first.sent)}, ${arrival(first)}`;
-    record('the ring from outside', `${row.ring}; read back before it: ${shown(idle)}`);
+    note('the ring from outside', `${row.ring}; read back before it: ${shown(idle)}`);
     say(`${n} ${name}: rung from outside, ${arrival(first)}; ${shown(idle)}`);
   }
   const openedSince = (lines) => opened(lines.filter((l) => l.t >= from));
   let open = await awaited(since, due + ON_TIME_S + 30, openedSince, state.ring ? 1 : 10);
   if (!open) {
     // still idle: what holds it, and then on, to the time it is missed
-    record('not started: the job', why() || 'none');
-    record('not started: the alarms', alarms());
-    record('not started: Doze', sh('dumpsys deviceidle'));
+    note('not started: the job', why() || 'none');
+    note('not started: the alarms', alarms());
+    note('not started: Doze', sh('dumpsys deviceidle'));
     say(`${n} ${name}: not started ${ON_TIME_S + 30} s after ${clock(due)}; waiting on, ${held()}`);
     open = await awaited(since, at + MISS_S + ON_TIME_S, openedSince);
   }
@@ -446,20 +440,20 @@ async function start(name, n, kind) {
   const second = open && state.ring && !state.shade && kind !== 'real' ? await ringPhone() : null;
   const atOpen = open ? memory() : null;
   if (open) {
-    record('as the run opened: the job', why() || 'none');
-    record('as the run opened: the alarm', alarm(PKG)?.text ?? 'none');
+    note('as the run opened: the job', why() || 'none');
+    note('as the run opened: the alarm', alarm(PKG)?.text ?? 'none');
   } else {
     const woken = phoneNow();
     sh('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP');
     open = await awaited(since, woken + 120, openedSince);
-    record('woken', open ? `started ${Math.round(open.t - woken)} s after` : 'not started in 2 min of it either');
+    note('woken', open ? `started ${Math.round(open.t - woken)} s after` : 'not started in 2 min of it either');
   }
   row.rang = logged(since).filter((l) => l.tag === 'Daily' && l.text === 'due').map((l) => clock(l.t)).join(', ');
   if (open) {
     const late = open.t - at;
-    if (second) record('a second ring, the run held', arrival(second));
+    if (second) note('a second ring, the run held', arrival(second));
     if (state.shade) {
-      record('as the shade is pulled down: services', sh(`dumpsys activity services ${PKG}`).trim());
+      note('as the shade is pulled down: services', sh(`dumpsys activity services ${PKG}`).trim());
       shade(`${file}.png`);
     }
     Object.assign(row, {
@@ -474,7 +468,7 @@ async function start(name, n, kind) {
       const runs = logged(first.sent).filter(isOpen).length;
       const deep = readBack().deep;
       const left = standing();
-      record('once the run answered: notifications standing', left || 'none');
+      note('once the run answered: notifications standing', left || 'none');
       if (second && !(second.posted < row.ended)) wrongs.push(`the second ring not seen while the run was held (${arrival(second)})`);
       if (runs !== 1) wrongs.push(`${runs} runs, not one`);
       if (deep !== 'IDLE') wrongs.push(`deep Doze left before the answer (${deep})`);
@@ -485,7 +479,7 @@ async function start(name, n, kind) {
       const more = logged(third.sent).filter(isOpen).length;
       if (!third.posted) wrongs.push('the ring after the answer not seen');
       if (more) wrongs.push('a run for the ring after the answer');
-      record('a ring after the answer', `${arrival(third)}, runs since: ${more}\n${standing()}`);
+      note('a ring after the answer', `${arrival(third)}, runs since: ${more}\n${standing()}`);
       shade(`${file}-answered.png`);
       if (second) row.ring += `; again, run held: ${arrival(second)}`;
       row.ring += `; runs opened ${runs}, deep=${deep} at the answer; after the answer: ${arrival(third)}, runs opened ${more}`;
@@ -500,8 +494,8 @@ async function start(name, n, kind) {
   row.bucket = `${before.bucket} → ${bucketNow()}`;
   const ended = exits(at - 5);
   row.exits = ended.map((e) => e.short).join(', ') || 'none';
-  record('processes ended since the ring', ended.map((e) => e.text).join('\n') || 'none');
-  record('after: bucket, memory', `${row.bucket}; ${row.memory}`);
+  note('processes ended since the ring', ended.map((e) => e.text).join('\n') || 'none');
+  note('after: bucket, memory', `${row.bucket}; ${row.memory}`);
   keep();
   say(`${n} ${name}: ${row.verdict}, started ${clock(row.started)} (${row.late ?? '-'} late), network ${row.network ?? '-'}, finished ${row.finished}, ${row.memory}`);
 }

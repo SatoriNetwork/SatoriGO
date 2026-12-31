@@ -1,8 +1,8 @@
-# One case of leave.mjs, run on the phone as root: puts the day's record where the case starts, with no job booked,
+# One case of leave.mjs, run on the phone as root: puts the day's record where the case starts, with nothing booked,
 # opens the app and the Satori section as a person does, waits for the case's moment and leaves as a person does. What it opens
 # the app with is open.sh, beside it on the phone.
 #   sh leave.sh <the app's uid> <due|first> <home|swipe|tab> <done|going|loading> <PIN> <seconds into loading>
-# It books nothing: a job there afterwards is the app's own. The points tapped are those of a 720x1600 screen.
+# It books nothing: what is booked afterwards is the app's own. The points tapped are those of a 720x1600 screen.
 U=$1; STATE=$2; LEAVE=$3; WHEN=$4; PIN=$5; LOADING_S=$6
 P=com.satori.wallet.test
 F=/data/data/$P/files

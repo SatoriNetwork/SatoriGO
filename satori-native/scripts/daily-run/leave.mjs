@@ -1,6 +1,6 @@
 // Is the day's run booked however the person leaves? Each case opens the app, leaves it the way a person does, and
-// asks of the phone: is the run booked (an alarm, or the
-// job that holds a run), what for, and what does the day's record say the next start is.
+// asks of the phone: is the run booked (an alarm, or the job that holds a run), what for, and what does the day's record
+// say the next start is.
 // See satori-native/README.md.
 //
 //   PIN=<the app's lock> node scripts/daily-run/leave.mjs [out-folder]
@@ -85,20 +85,20 @@ async function settled(left, atLeast) {
 }
 
 function verdict({ now, held, next, due }) {
-  if (next == null) return held ? 'WRONG: a job with no run to come' : 'ok';
-  if (!held) return 'WRONG: no job';
+  if (next == null) return held ? 'WRONG: booked with no run to come' : 'ok';
+  if (!held) return 'WRONG: nothing booked';
   if (running(held)) return 'WRONG: still running';
-  if (due) return held.at <= now + 60 ? 'ok' : 'WRONG: due, set for later';
-  // an alarm is set 35 minutes before a start further off than that (daily/Daily.kt)
-  return Math.abs(held.at - next) <= 90 || Math.abs(held.at - (next - 35 * 60)) <= 90 ? 'ok' : 'WRONG: set for another time';
+  const { at = 0 } = held; // the job has no time: it holds a run from now, right only for one that is due
+  if (due) return at <= now + 60 ? 'ok' : 'WRONG: due, set for later';
+  return Math.abs(at - next) <= 90 ? 'ok' : 'WRONG: set for another time';
 }
 
 const rows = [];
 function write(row) {
   rows.push(row);
-  const head = '| case | as it was left | job | set for | the record\'s next | verdict |\n|---|---|---|---|---|---|';
-  writeFileSync(join(OUT, 'table.md'), `${head}\n${rows.map((r) => `| ${[r.name, r.was, r.job, r.at, r.next, r.verdict].join(' | ')} |`).join('\n')}\n`);
-  say(`${row.name.padEnd(20)} job ${row.job}, set for ${row.at}; record's next ${row.next} (left ${row.was}) -> ${row.verdict}`);
+  const head = '| case | as it was left | booked | set for | the record\'s next | verdict |\n|---|---|---|---|---|---|';
+  writeFileSync(join(OUT, 'table.md'), `${head}\n${rows.map((r) => `| ${[r.name, r.was, r.booked, r.at, r.next, r.verdict].join(' | ')} |`).join('\n')}\n`);
+  say(`${row.name.padEnd(20)} ${row.booked}, set for ${row.at}; record's next ${row.next} (left ${row.was}) -> ${row.verdict}`);
 }
 
 async function run(name) {
@@ -107,13 +107,13 @@ async function run(name) {
   writeFileSync(join(OUT, `${name}.log`), out);
   if (!/^(LEFT \d|MISSED )/m.test(out)) phoneNow(); // a phone that is gone ends the test, not one case after another
   const left = Number(out.match(/^LEFT (\d+)/m)?.[1]);
-  if (!left) return write({ name, was: '-', job: '-', at: '-', next: '-', verdict: `not tried: ${out.match(/^MISSED (.*)/m)?.[1] ?? out.trim().slice(-200)}` });
-  if (/^SWIPED tasks=[1-9]/m.test(out)) return write({ name, was: '-', job: '-', at: '-', next: '-', verdict: 'not tried: the app was not swiped away' });
+  if (!left) return write({ name, was: '-', booked: '-', at: '-', next: '-', verdict: `not tried: ${out.match(/^MISSED (.*)/m)?.[1] ?? out.trim().slice(-200)}` });
+  if (/^SWIPED tasks=[1-9]/m.test(out)) return write({ name, was: '-', booked: '-', at: '-', next: '-', verdict: 'not tried: the app was not swiped away' });
   const [, minute, day, , remaining] = out.match(/^LEAVING \d+ minute=(\S*) day=(\S*) run=(\S*) left=(\S*)/m);
   const today = sh('date +%F').trim();
   const was = minute === '' ? 'before a first prediction' : day === today && remaining === '0' ? 'run finished' : 'run going';
   if ((when === 'going' && was !== 'run going') || (when === 'loading' && was === 'run finished')) {
-    return write({ name, was, job: '-', at: '-', next: '-', verdict: 'not tried: the moment had passed' });
+    return write({ name, was, booked: '-', at: '-', next: '-', verdict: 'not tried: the moment had passed' });
   }
   // a section left as it loads is still on its way to the first prediction, which comes well after the leaving
   const then = await settled(left, when === 'loading' ? 90 : 20);
@@ -121,7 +121,7 @@ async function run(name) {
   write({
     name,
     was: /^SWIPED tasks=0 via=removeTask/m.test(out) ? `${was}, its task removed by adb` : was,
-    job: then.held ? then.held.state : 'none',
+    booked: then.held ? then.held.state : 'none',
     at: clock(then.held?.at),
     next: then.due ? `${clock(then.next)} (due)` : clock(then.next),
     verdict: verdict(then),
