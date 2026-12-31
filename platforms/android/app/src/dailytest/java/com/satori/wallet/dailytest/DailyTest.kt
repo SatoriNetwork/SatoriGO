@@ -40,7 +40,7 @@ class Hand : BroadcastReceiver() {
         val at = intent.getLongExtra("at", 0)
         val length = intent.getLongExtra("length_ms", 0)
         plan(context).edit().putLong("length_ms", length).commit()
-        // The word the section says as its next start changes: the app books its job from it, as it does then.
+        // The word the section says as its next start changes: the app sets its alarm by it, as it does then.
         DailyPhone.daily(context).said(JSONObject().put("next", at / 1000).toString())
         log("booked at=$at length_ms=$length")
     }

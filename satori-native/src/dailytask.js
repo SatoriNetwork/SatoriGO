@@ -1,7 +1,7 @@
 // The day's job in the app: React Native's headless task 'SatoriDaily' (index.js), started by the daily job
 // (daily/Daily.kt). It makes the day's run (app.js runDaily) and tells it to Kotlin's SatoriDaily.said as JSON text:
-// { ran, why, wallets, left, next }, or { failed: true }. `next` is when the next run would start (unix s, or null: no
-// job); with the app open it is told there too, at each change (app.js). Of the run's record only counts leave: no
+// { ran, why, wallets, left, next }, or { failed: true }. `next` is when the next run would start (unix s, or null:
+// none); with the app open it is told there too, at each change (app.js). Of the run's record only counts leave: no
 // address, no name.
 import { app } from './app.js'; // first: it installs what the phone's engine lacks
 import { sayDaily } from './platform/phone';

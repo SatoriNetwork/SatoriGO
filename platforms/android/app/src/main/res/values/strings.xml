@@ -6,7 +6,7 @@
     <string name="phone_data_scan_again">Satori cannot send your location: scan your neuron\'s code again</string>
     <string name="phone_data_location_off">Satori cannot read your location: the phone\'s location is turned off</string>
     <string name="phone_data_turn_off">Turn off</string>
-    <!-- The day's run, before Android 12: the notice it must show while it goes. -->
+    <!-- The day's run's one notice: what holds a run shows it, and a ring from outside. -->
     <string name="daily_channel">Daily predictions</string>
     <string name="daily_notice">Satori is sending today\'s predictions</string>
     <string name="daily_nothing">Satori checked: nothing to send right now</string>

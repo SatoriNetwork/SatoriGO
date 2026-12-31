@@ -54,7 +54,6 @@ private class PreferencesKept(private val preferences: SharedPreferences) : Kept
         get() = preferences.getString(TIMES, null)
         set(value) = preferences.edit().run { if (value == null) remove(TIMES) else putString(TIMES, value) }.apply()
 
-
     override var owed: Boolean
         get() = preferences.getBoolean(OWED, false)
         set(value) = preferences.edit().putBoolean(OWED, value).apply()

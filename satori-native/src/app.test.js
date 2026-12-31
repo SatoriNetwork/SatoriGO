@@ -1180,7 +1180,7 @@ describe('the day\'s run', () => {
   }, 30_000);
 });
 
-// The app books the day's job by what it is told here: at every change, so that no way of leaving it matters.
+// The app sets the day's run's alarm by what it is told here: at every change, so that no way of leaving it matters.
 describe('the next start, told to the app as it changes', () => {
   const told = () => platform.nextStart.mock.calls.map(([next]) => next);
   const last = () => told().at(-1);

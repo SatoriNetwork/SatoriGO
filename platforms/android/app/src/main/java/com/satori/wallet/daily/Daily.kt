@@ -304,7 +304,7 @@ class Daily(
         const val AGAIN_MS = 30 * 60_000L
 
         /**
-         * A run is cut off here, and the job run again goes on with the wallets left. Android stops a job at
+         * A run is cut off here, and the next try goes on with the wallets left. Android stops a job at
          * 10 minutes where the phone needs its resources (JobScheduler's documentation), and in the less used
          * standby buckets counts 10 minutes over hours; a wallet takes seconds, two minutes on a slow phone.
          */

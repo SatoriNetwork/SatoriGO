@@ -10,6 +10,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { adbBytes, key, picture, root, screen, scroll, sh, sleep, tap } from './phone.mjs';
+import { alarm, JOB } from '../daily-run/booked.mjs';
 import { needles, walletOf } from './secrets.mjs';
 import { PASSWORD, signRows } from './sign.mjs';
 import { UNREAD } from '../../src/keys/said.js';
@@ -23,7 +24,6 @@ if (!apk || !PKG || words.split(' ').length < 12) {
 }
 const OUT = resolve(folder);
 mkdirSync(OUT, { recursive: true });
-const JOB = 7303; // daily/DailyPhone.kt's
 const PIN = process.env.MAIN_PATHS_PIN; // of the phone's lock screen, where it has one: from here alone, written nowhere
 // The day's run that predicts needs a run day that began after the last prediction: the first is made in one time zone
 // and the run asked for in another, 23 h 45 min ahead of it, so the run day began 15 minutes after the first one did.
@@ -189,16 +189,6 @@ let began; // the phone's second this run began: the log is read from there, and
 const log = (args, from = began) => sh(`logcat -d -t ${from}.000 --uid=${uid()} ${args}`);
 const dailyLines = (from) => log('-v threadtime -s Daily:I', from).split('\n').filter((l) => / Daily\s*:/.test(l));
 const say = (lines) => lines.map((l) => l.replace(/^\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+ .*?: /, '$1 ')).join('; ');
-
-/** Job 7303 as dumpsys has it: its lines of when and on what, or null. */
-function job() {
-  const block = sh(`dumpsys jobscheduler ${PKG}`).split(/\n(?= *JOB #)/).find((b) => new RegExp(`JOB #\\S+/${JOB}:`).test(b) && b.includes(PKG));
-  if (!block) return null;
-  return block.split('\n').filter((l) => /JOB #|Minimum latency|Run time:|Required constraints|Unsatisfied constraints|Ready:/.test(l)).map((l) => l.trim());
-}
-/** '+23h59m55s123ms' → milliseconds. */
-export const span = (text) => [...text.matchAll(/(\d+)(ms|d|h|m|s)/g)]
-  .reduce((sum, [, n, unit]) => sum + Number(n) * { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000, ms: 1 }[unit], 0);
 
 const openApp = () => {
   const main = sh(`cmd package resolve-activity --brief ${PKG}`).trim().split('\n').at(-1);
@@ -468,15 +458,13 @@ async function leftByHome() {
   await inSection();
   key(3);
   const lines = await quiet();
-  const found = job();
-  if (!found) throw new Error(`no job ${JOB} of the app pending; the Daily's lines: ${say(lines) || 'none'}`);
-  const when = found.join(' ').match(/(?:earliest=|Minimum latency: )\+?([0-9dhms]+)/)?.[1];
-  if (!when) throw new Error(`job ${JOB} with no time: ${found.join(' | ')}`);
-  const at = new Date(now() * 1000 + span(when)).toISOString().slice(0, 16).replace('T', ' ');
-  return `job ${JOB} pending, earliest in ${when.replace(/\d+ms$/, '')} (about ${at} UTC); ${found.slice(1).join(' | ')}; Daily: ${say(lines.slice(-4))}`;
+  const booked = alarm(PKG);
+  if (!booked?.exact) throw new Error(`no exact alarm of the app pending (${booked?.text ?? 'none'}); the Daily's lines: ${say(lines) || 'none'}`);
+  // in the phone's own time, as dumpsys says it
+  return `exact alarm, ${booked.text.match(/origWhen[= ]\S+(?: [\d:.]+)?/)?.[0]}; Daily: ${say(lines.slice(-4))}`;
 }
 
-/** The task removed and the process gone: not by force-stop, which takes an app's jobs with it. */
+/** The task removed and the process gone: not by force-stop, which takes an app's jobs and alarms with it. */
 async function close() {
   const before = pid();
   key(3);
@@ -489,13 +477,16 @@ async function close() {
   return `task ${task ?? 'none'} removed, process ${before || 'none'} gone`;
 }
 
-/** The app closed, job 7303 forced: the Daily's lines of the run. */
-async function jobRun(name) {
+/** A change of the clock, said to the app as Android says one (only root may): it holds a run at once, due or not. */
+const clockSet = () => root(`am broadcast -a android.intent.action.TIME_SET -n ${PKG}/com.satori.wallet.daily.DailyReceiver`);
+
+/** The app closed, then `ask` makes it hold a run: the Daily's lines of it. */
+async function closedRun(name, ask) {
+  needRoot();
   const closed = await close();
   sh(`am set-standby-bucket ${PKG} active`);
   const from = now();
-  const forced = sh(`cmd jobscheduler run -f ${PKG} ${JOB}`).trim();
-  if (!forced.startsWith('Running job')) throw new Error(`${closed}; the job could not be forced: ${forced || 'no answer'}`);
+  ask();
   // Daily cuts a run off itself at 8 minutes: that line, like an answer, is followed at once by the job's end
   const end = Date.now() + 540_000;
   const over = (l) => l.includes(`job ${JOB} ended`) || l.includes(`job ${JOB} stopped by Android`);
@@ -505,10 +496,10 @@ async function jobRun(name) {
   const rn = log('-v time', from);
   writeFileSync(join(OUT, `${name}-logcat.txt`), rn);
   const has = (p) => lines.some((l) => p.test(l));
-  const missing = [['job started', /job 7303 started/], ['task started', /task started, run=true/], ['answer', /answered: /],
+  const missing = [['job started', /job 7303 started/], ['task started', /task started/], ['answer', /answered: /],
     ['job ended', /job 7303 ended/], ['next run time', /next run in \d+ min/]].filter(([, p]) => !has(p)).map(([w]) => w);
   const cut = has(/cut off|to be run again|stopped by Android|could not be had|run failed/);
-  const said = `${closed}; ${forced}; new pid ${pid() || 'gone again'}; ${say(lines)}`;
+  const said = `${closed}; new pid ${pid() || 'gone again'}; ${say(lines)}`;
   if (missing.length || cut || /FATAL EXCEPTION|Fatal signal/.test(rn)) {
     throw new Error(`${missing.length ? `not logged: ${missing.join(', ')}; ` : ''}${cut ? 'cut; ' : ''}${said}`);
   }
@@ -602,8 +593,7 @@ async function due() {
   const wait = Math.max(0, at - now());
   console.log(`     (waiting ${Math.round(wait / 60)} min for new observations and a new run day in ${ZONE_DUE})`);
   await sleep(wait);
-  sh(`cmd alarm set-timezone ${ZONE_DUE}`);
-  const { said, lines, rn } = await jobRun('9');
+  const { said, lines, rn } = await closedRun('9', () => sh(`cmd alarm set-timezone ${ZONE_DUE}`));
   const sent = [...rn.matchAll(/successful: (\d+)/g)].map((m) => Number(m[1]));
   if (!lines.some((l) => /answered: ran=true .*left=0/.test(l)) || !sent.some((n) => n > 0)) {
     throw new Error(`sent ${sent.join(', ') || 'nothing'}; ${said}`);
@@ -626,8 +616,8 @@ try {
     await row('3-connected', '3 registered and connected', connected);
     await row('3b-sent', '3b the first predictions', firstPredictions);
     await row('4-pages', '4 pages, Menu, Back, Wallet, log', pages);
-    await row('5-home', '5 left by Home, the job', leftByHome);
-    await row('6-job', "6 the day's run, app closed", async () => (await jobRun('6')).said);
+    await row('5-home', "5 left by Home, the next run's alarm", leftByHome);
+    await row('6-job', "6 the day's run, app closed", async () => (await closedRun('6', clockSet)).said);
     await row('7-secrets', '7 no secret in the files', secrets);
     await row('8-spoiled', "8 the account's keys spoiled, then put back", spoiledKeys);
     if (DUE) await row('9-due', '9 a run that is due predicts', due);

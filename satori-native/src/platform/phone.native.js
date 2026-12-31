@@ -24,7 +24,7 @@ export const phone = () => ({
     ring: { phone: (answered) => NativeModules.SatoriDaily.phone(answered), told: (text) => NativeModules.SatoriDaily.told(text) },
     // Android's prompt for notifications, where the section is on screen and the app has no leave yet (DailyNotice.kt)
     askNotices: () => NativeModules.SatoriDaily.askNotices(),
-    // the day's job is booked by it (daily/Daily.kt)
+    // the next run's alarm is set by it (daily/Daily.kt)
     nextStart: (next, left) => sayDaily(JSON.stringify({ next, left })),
     onWake(fn) {
       const back = AppState.addEventListener('change', (to) => to === 'active' && fn());

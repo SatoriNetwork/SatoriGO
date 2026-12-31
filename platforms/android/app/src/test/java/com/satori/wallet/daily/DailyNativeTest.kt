@@ -48,7 +48,6 @@ private class Engine : TaskEngine {
         up = true
         waiting.toList().also { waiting.clear() }.forEach { it() }
     }
-
 }
 
 /** A process of the app with the switch on. */

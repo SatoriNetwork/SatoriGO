@@ -96,7 +96,7 @@ const clock = (s) => (s ? new Date(s * 1000).toISOString().slice(11, 19) : '-');
 
 async function kill() {
   for (let i = 0; i < 4 && pid(); i++) {
-    sh(`am kill ${PKG}`); // the process only: a force stop would take the job with it
+    sh(`am kill ${PKG}`); // the process only: a force stop would take the job and the alarm with it
     await sleep(2);
   }
   if (pid()) root(`kill -9 ${pid()}`);

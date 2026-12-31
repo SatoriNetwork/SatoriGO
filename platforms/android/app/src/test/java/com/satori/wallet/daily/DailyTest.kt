@@ -36,6 +36,7 @@ private class Phone {
         override fun cancel() = Unit.also { asked.add("drop"); pending = false }
         override fun pending() = pending
     }
+
     /** Whether Android refuses a service started from the background. */
     var refuses = false
 

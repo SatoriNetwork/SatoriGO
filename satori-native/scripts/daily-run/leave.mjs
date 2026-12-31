@@ -78,7 +78,7 @@ async function settled(left, atLeast) {
     const next = await nextOf(text, now);
     const due = next != null && next <= now + 30;
     const quiet = now - left >= atLeast && now - changed >= 15 && !running(held);
-    // due with no job: nothing will run it. Due with one: it is given the time to run.
+    // due with nothing booked: nothing will run it. Due with something: it is given the time to run.
     if ((quiet && (!due || (!held && now - left >= 45) || now - left >= 150)) || now - left >= 300) return { now, held, text, next, due };
     await sleep(5);
   }
