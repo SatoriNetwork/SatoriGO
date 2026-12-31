@@ -16,6 +16,7 @@ const job = () => kotlin('daily/DailyJob.kt');
 const receiver = () => kotlin('daily/DailyReceiver.kt');
 const service = () => kotlin('daily/DailyService.kt');
 const push = () => kotlin('daily/DailyPush.kt');
+const notice = () => kotlin('daily/DailyNotice.kt');
 const plugin = () => kotlin('satorinative/SatoriSectionPlugin.kt');
 
 describe('The daily run on Android', () => {
@@ -202,5 +203,10 @@ describe('The daily run on Android', () => {
     expect(phone()).toContain('set(value) = preferences.edit().putBoolean(OWED, value).apply()');
     expect(phone()).toContain('get() = preferences.getString(TIMES, null)');
     expect(phone()).toContain('if (value == null) remove(TIMES) else putString(TIMES, value) }.apply()');
+  });
+
+  // How long each stands is Notice's (DailyTest); that the notification is given it, only this sees.
+  it('posts a ring’s notice with its end', () => {
+    expect(notice()).toContain('post(context, of(context, text).setTimeoutAfter(notice.standsMs).build())');
   });
 });
