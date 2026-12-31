@@ -717,6 +717,17 @@ describe('the day\'s run', () => {
     await going;
   }, 30_000);
 
+  it('with predictions to the Service paused, tells it to ring this phone no more', async () => {
+    const { phoned } = service();
+    platform.ring = { phone: vi.fn(async () => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [] })), told: vi.fn(async () => {}) };
+    app = make();
+    await app.start();
+    await until(() => expect(state.screen).toBe('home'));
+    await app.actions.setServicePaused(true);
+    await run();
+    expect(phoned.at(-1).body.minute).toBe(null);
+  }, 30_000);
+
   // The Service rings no phone while the `next` it last told is ahead: a job with nothing due has to tell it too.
   it('tells the Service the next start from a day\u2019s job with nothing due', async () => {
     const { phoned } = service();
