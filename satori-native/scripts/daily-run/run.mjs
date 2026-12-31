@@ -67,10 +67,20 @@ const say = (line) => {
 };
 
 // ── the phone ──
+// A wait of many minutes asks this over and over: one adb call that fails does not end the test.
 function phoneNow() {
-  const t = Number(sh('date +%s').trim());
-  if (!t) throw new Broken('the phone does not answer adb');
-  return t;
+  for (let i = 0; i < 4; i++) {
+    let why = 'nothing said';
+    try {
+      const t = Number(adb('shell', 'date +%s').trim());
+      if (t) return t;
+    } catch (err) {
+      why = err.message;
+    }
+    say(`the phone did not answer (${why}): asked again`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+  }
+  throw new Broken('the phone does not answer adb');
 }
 const pid = () => sh(`pidof ${PKG}`).trim();
 let uid;
