@@ -630,6 +630,17 @@ class DailyTest {
         assertEquals(emptyList<Any>(), phone.starts(app))
     }
 
+    // A start can be rung more than once: the first time says how late the phone was.
+    @Test
+    fun eachOfAStartsTimesIsTheFirstOne() {
+        val set = late()
+        app.daily.rung(high = true)
+        val first = phone.seconds()
+        phone.time += MINUTE
+        app.daily.rung(high = true)
+        assertEquals(listOf(mapOf("set" to set, "pushed" to first)), phone.starts(app))
+    }
+
     @Test
     fun theTimesAreKeptUntilToldAndAStartStillGoingUntilItHasEnded() {
         app.daily.said(phone.next(-1))
