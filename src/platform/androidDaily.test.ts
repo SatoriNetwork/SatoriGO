@@ -209,4 +209,13 @@ describe('The daily run on Android', () => {
   it('posts a ring’s notice with its end', () => {
     expect(notice()).toContain('post(context, of(context, text).setTimeoutAfter(notice.standsMs).build())');
   });
+
+  it('asks to notify only over the section as seen, once a process, not where it may and not after a no', () => {
+    expect(kotlin('satorinative/SatoriDailyModule.kt')).toContain('SatoriNativeView.up?.askNotices()');
+    expect(kotlin('satorinative/SatoriNativeView.kt')).toContain('if (seen) DailyNotice.ask(activity)');
+    expect(notice()).toMatch(/fun ask\(activity: Activity\) \{\s*if \(asked \|\| [^\n]*\) return/);
+    expect(notice()).toMatch(
+      /if \(ContextCompat\.checkSelfPermission\(activity, leave\) == PackageManager\.PERMISSION_GRANTED\) return\s*if \(ActivityCompat\.shouldShowRequestPermissionRationale\(activity, leave\)\) return\s*asked = true\s*ActivityCompat\.requestPermissions\(/,
+    );
+  });
 });
