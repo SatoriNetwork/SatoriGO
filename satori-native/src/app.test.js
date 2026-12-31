@@ -701,6 +701,18 @@ describe('the day\'s run', () => {
     expect(handed).toHaveLength(1);
   }, 30_000);
 
+  // The Service rings no phone while the `next` it last told is ahead: a job with nothing due has to tell it too.
+  it('tells the Service the next start from a day\u2019s job with nothing due', async () => {
+    const { phoned } = service();
+    platform.ring = { phone: vi.fn(async () => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [] })), told: vi.fn(async () => {}) };
+    app = make();
+    kv.set('daily', { on: true, minute: 0, day: '2999-01-01' });
+    expect((await run()).ran).toBe(false);
+    const { next } = await app.dailyStatus();
+    expect(next).toBeGreaterThan(Date.now() / 1000);
+    expect(phoned.map((p) => p.body.next)).toEqual([next]);
+  }, 30_000);
+
   // Without it Android shows nothing for a ring from outside, and Google lowers an app's pushes that show nothing.
   it('asks to notify where the section is on a screen and a run is booked, never from the day\u2019s job', async () => {
     service();
