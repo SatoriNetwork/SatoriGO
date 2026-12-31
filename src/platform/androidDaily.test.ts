@@ -153,6 +153,7 @@ describe('The daily run on Android', () => {
     const gradle = readFileSync(new URL('../../platforms/android/app/build.gradle', import.meta.url), 'utf8');
     expect(gradle).toContain("System.getenv('SATORI_GOOGLE_SERVICES')");
     expect(gradle).toContain('if (!firebase) return');
+    expect(gradle).toContain("logger.warn('No SATORI_GOOGLE_SERVICES: this build has NO PUSH.')");
     expect(gradle).not.toContain('com.google.gms.google-services');
     expect(push()).toContain('if (FirebaseApp.getApps(context).isEmpty()) return then(null)');
   });

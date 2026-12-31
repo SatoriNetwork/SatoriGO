@@ -20,6 +20,7 @@ def testKeyDir = System.getenv('SATORI_TEST_KEY_DIR')
 // holds it, base64. Without it the app builds and runs with no push.
 def googleServices = System.getenv('SATORI_GOOGLE_SERVICES')?.trim()
 def firebase = googleServices ? new JsonSlurper().parse(googleServices.decodeBase64()) : null
+if (!firebase) tasks.named { it ==~ /(assemble|bundle)(Debug|Release|Qa|Dailytest)/ }.configureEach { doLast { logger.warn('No SATORI_GOOGLE_SERVICES: this build has NO PUSH.') } }
 
 android {
     namespace = "com.satori.wallet"
