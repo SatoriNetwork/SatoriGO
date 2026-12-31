@@ -9,9 +9,14 @@ import com.google.firebase.installations.FirebaseInstallations
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Registering with Google can hang where there is no network: the section is not kept waiting longer than this. */
 private const val ID_LIMIT_MS = 20_000L
+
+/** A ring's call is held this long at most for the main thread, which has it at once unless the app is stuck. */
+private const val RUNG_LIMIT_MS = 10_000L
 
 /**
  * The server's ring, a data-only message by Google's push: `data: { kind: "daily" }`, priority high. It comes to a
@@ -22,7 +27,14 @@ class DailyPush : FirebaseMessagingService() {
         if (message.data["kind"] != "daily") return
         // Lowered by Google (or sent low), it gives no leave to start a foreground service: Android would end the app.
         val high = message.priority == RemoteMessage.PRIORITY_HIGH
-        Handler(Looper.getMainLooper()).post { DailyPhone.daily(this).rung(high) }
+        // Google asks that what a ring shows be posted before this returns. It is on a thread of Firebase's, and
+        // [Daily] is the main thread's: waited for.
+        val rung = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            DailyPhone.daily(this).rung(high)
+            rung.countDown()
+        }
+        rung.await(RUNG_LIMIT_MS, TimeUnit.MILLISECONDS)
     }
 
     companion object {

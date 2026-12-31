@@ -119,6 +119,12 @@ describe('The daily run on Android', () => {
     expect(phone()).toContain('ringed = PhoneService(app)');
   });
 
+  // Google's page on a message's priority: what it shows is posted before onMessageReceived returns. `rung` is the main
+  // thread's, and that call is on one of Firebase's.
+  it('does not return from the ring before its notice is posted', () => {
+    expect(push()).toMatch(/post \{[^}]*\.rung\(high\)\s*rung\.countDown\(\)\s*\}\s*rung\.await\(/);
+  });
+
   // A run is seconds to two minutes: a short service, which takes no permission of its own and no daily cap. Android
   // gives it some three minutes; at its timeout it stops, and the alarm behind the run takes up what is left.
   it('holds a run by a short service, which stops at its timeout, 14\u2019s or 15\u2019s', () => {
