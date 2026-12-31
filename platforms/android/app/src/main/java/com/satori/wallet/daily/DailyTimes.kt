@@ -16,9 +16,15 @@ internal class Times(private val kept: Kept) {
     /** [value] as the start's [name], where it has none yet: the first ring, the first hold. */
     fun first(set: Long, name: String, value: Any) = change(set) { if (!it.has(name)) it.put(name, value) }
 
-    /** How the start's run ended: the latest try's, and once answered it stays. */
-    fun ended(set: Long, at: Long, how: String) = change(set) {
-        if (it.optString("how") != "answered") it.put("ended", at).put("how", how)
+    /**
+     * How the start's run ended: the latest try's, and once answered it stays. Not of one let go already, told whole as
+     * its run answered: written again here it would be told as a start with nothing but its end.
+     */
+    fun ended(set: Long, at: Long, how: String) {
+        if (entries(all()).none { it.optLong("set") == set }) return
+        change(set) {
+            if (it.optString("how") != "answered") it.put("ended", at).put("how", how)
+        }
     }
 
     /** Let go of those in [told] that have ended and are still as they were told. */

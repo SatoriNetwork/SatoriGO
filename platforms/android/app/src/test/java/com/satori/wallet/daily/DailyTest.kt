@@ -559,6 +559,18 @@ class DailyTest {
         assertEquals("Europe/Paris", phone.told(app).getString("tz"))
     }
 
+    // The section sends them as the run answers, before its word ends the run: the end written then would make a start
+    // of nothing but its end, told again over the whole one.
+    @Test
+    fun aStartTakenAsItsRunAnsweredIsNotKeptAgainByTheRunsEnd() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        app.daily.told(phone.told(app, answered = true).toString())
+        app.daily.said(phone.ran(1439))
+        assertEquals(emptyList<Any>(), phone.starts(app))
+    }
+
     @Test
     fun theTimesAreKeptUntilToldAndAStartStillGoingUntilItHasEnded() {
         app.daily.said(phone.next(-1))
