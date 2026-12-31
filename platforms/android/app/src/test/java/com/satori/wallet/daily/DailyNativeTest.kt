@@ -75,7 +75,7 @@ private class App {
     private val kept = object : Kept {
         override var at: Long? = null
     }
-    val daily: Daily = Daily(holder, alarm, kept, { after, what -> posted.add(after to what) }, { native.page() }, { time })
+    val daily: Daily = Daily(holder, alarm, kept, { after, what -> posted.add(after to what) }, { native.page() }, sdk = 34, now = { time })
     val native: DailyNative = DailyNative(daily, engine)
 
     private fun come(after: Long) {
@@ -116,7 +116,7 @@ class DailyNativeTest {
         assertEquals(emptyList<String>(), answered)
         main.forEach { it() }
         assertEquals(listOf("resolve after [false]"), answered)
-        assertEquals(listOf("drop", "alarm 565"), app.asked)
+        assertEquals(listOf("drop", "alarm 540"), app.asked)
     }
 
     // The job's run.
@@ -141,7 +141,7 @@ class DailyNativeTest {
         app.daily.said(app.ran())
         app.engine.tell()
         assertEquals(listOf(false), app.finished)
-        assertEquals(listOf("drop", "alarm 565"), app.asked)
+        assertEquals(listOf("drop", "alarm 540"), app.asked)
     }
 
     @Test

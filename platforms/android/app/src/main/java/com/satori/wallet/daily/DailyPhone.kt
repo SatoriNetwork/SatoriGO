@@ -32,6 +32,7 @@ object DailyPhone {
             PreferencesKept(app.getSharedPreferences("daily", Context.MODE_PRIVATE)),
             { after, what -> main.postDelayed(what, after) },
             { native(app).page() },
+            sdk = Build.VERSION.SDK_INT,
             log = { Log.i(TAG, it) },
         ).also { daily = it }
     }

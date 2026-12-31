@@ -7,7 +7,7 @@ import org.junit.Test
 private const val MINUTE = 60_000L
 
 /** Android's alarm and holder, the app's keeping of the start, and the main thread, shared by one process and the next. */
-private class Phone {
+private class Phone(val sdk: Int = 34) {
     var time = 1_000_000_000_000L
 
     /** What was asked of Android, in order. */
@@ -36,6 +36,23 @@ private class Phone {
     /** A word of a page's, with a next start [minutes] from now. */
     fun next(minutes: Long?) = """{"next":${minutes?.let { (time + it * MINUTE) / 1000 }}}"""
     fun ran(minutes: Long?) = """{"ran":true,"left":0,"wallets":2,${next(minutes).drop(1)}"""
+
+    /**
+     * The latest Android rings the alarm as set: three quarters of the wait from setting it on, and from Android 12 an
+     * hour at most (AlarmManagerService.maxTriggerTime).
+     */
+    fun latest(): Long {
+        val (to, set) = checkNotNull(alarm) { "no alarm stands" }
+        val window = (to - set) * 3 / 4
+        return to + if (sdk >= 31) minOf(window, 60 * MINUTE) else window
+    }
+
+    /** The alarm rings, as late or as early as Android may, in [app] or a process started for it. */
+    fun ring(app: Process = Process(this), late: Boolean = true) {
+        time = if (late) latest() else alarm!!.first
+        alarm = null
+        app.daily.keptStart()
+    }
 }
 
 /** A process of the app. */
@@ -55,7 +72,8 @@ private class Process(phone: Phone, private val able: Boolean = true) {
         phone.box,
         { after, what -> posted.add(after to what) },
         { _ -> if (able) Page { closed++ }.also { made++ } else null },
-        { phone.time },
+        sdk = phone.sdk,
+        now = { phone.time },
     )
 
     fun start() = daily.start { finished.add(it) }
@@ -79,7 +97,7 @@ class DailyTest {
     @Test
     fun aRunDueAlreadyIsHeldNow() {
         app.daily.said(phone.next(-30))
-        assertEquals(listOf("hold"), phone.asked)
+        assertEquals(listOf("alarm 17", "hold"), phone.asked)
     }
 
     // The app says it as a run begins, and at its every change while a day is due: asked anew each time, a run waiting
@@ -88,19 +106,13 @@ class DailyTest {
     fun aRunDueAndHeldAlreadyIsLeftAsItIs() {
         app.daily.said(phone.next(-30))
         app.daily.said(phone.next(-29))
-        assertEquals(listOf("hold"), phone.asked)
+        assertEquals(listOf("alarm 17", "hold"), phone.asked)
     }
 
     @Test
     fun aStartAheadIsAnAlarmSetBeforeItAndWhatWasHeldIsDropped() {
         app.daily.said(phone.next(600))
-        assertEquals(listOf("drop", "alarm 565"), phone.asked)
-    }
-
-    @Test
-    fun aStartSoonIsAnAlarmForItsTime() {
-        app.daily.said(phone.next(20))
-        assertEquals(listOf("drop", "alarm 20"), phone.asked)
+        assertEquals(listOf("drop", "alarm 540"), phone.asked)
     }
 
     @Test
@@ -132,35 +144,104 @@ class DailyTest {
     fun aStartMoreThanADayAndAnHourAheadRingsNoLaterThanThat() {
         app.daily.said(phone.next(5 * 1440))
         Process(phone).daily.keptStart()
-        assertEquals(listOf("drop", "alarm 1500", "drop", "alarm 1500"), phone.asked)
+        assertEquals(listOf("drop", "alarm 1440", "drop", "alarm 1440"), phone.asked)
     }
 
-    // The alarm. Android rings it at its time or after, up to three quarters of the wait later and an hour at most.
+    // The alarm. Android rings it at the time set or after: later by three quarters of the wait from setting it at
+    // most, and from Android 12 (API 31) by an hour at most; 8 to 11 have no such cap. So its latest ring is what is
+    // aimed, never past the time it is for.
 
-    /** Rings the alarm as early or as late as Android may, until the run is held: the minutes after its time. */
-    private fun heldAfter(minutes: Long, late: Boolean): Double {
-        val phone = Phone()
-        val at = (phone.time / 1000 + minutes * 60) * 1000
-        Process(phone).daily.said("""{"next":${at / 1000}}""")
-        var rings = 0
-        while ("hold" !in phone.asked) {
-            val (to, asked) = phone.alarm!!
-            phone.alarm = null
-            phone.time = to + if (late) minOf((to - asked) * 3 / 4, 60 * MINUTE) else 0L
-            Process(phone).daily.keptStart()
-            assertTrue("rung again and again", ++rings < 4)
+    @Test
+    fun noAlarmCanRingPastItsStartAndEarlyRingsAreSetAgainTillTheRunIsAsked() {
+        for (sdk in listOf(26, 30, 31, 34)) {
+            for (minutes in listOf(1L, 3, 30, 35, 139, 141, 600, 1440, 1500)) {
+                for (late in listOf(false, true)) {
+                    val phone = Phone(sdk)
+                    val at = (phone.time / 1000 + minutes * 60) * 1000
+                    Process(phone).daily.said("""{"next":${at / 1000}}""")
+                    val case = "API $sdk, $minutes min ahead, late=$late"
+                    var rings = 0
+                    while ("hold" !in phone.asked) {
+                        assertTrue("$case: may ring ${(phone.latest() - at) / MINUTE} min after", phone.latest() <= at)
+                        phone.ring(late = late)
+                        assertTrue("$case: rung again and again", ++rings < 14)
+                    }
+                    assertTrue("$case: asked ${at - phone.time} ms before", phone.time in at - Daily.SOON_MS..at)
+                    if (late) assertEquals("$case: an idle phone rings it once", 1, rings)
+                }
+            }
         }
-        return (phone.time - at).toDouble() / MINUTE
+    }
+
+    // A day ahead, an alarm set an hour early may ring 17 hours late where Android has no cap.
+    @Test
+    fun aDayAheadTheAlarmIsSetAnHourEarlyFromAndroid12AndFourSeventhsOfTheWayBefore() {
+        for ((sdk, minutes) in listOf(30 to 822, 31 to 1380)) {
+            val phone = Phone(sdk)
+            Process(phone).daily.said(phone.next(1440))
+            assertEquals("API $sdk", listOf("drop", "alarm $minutes"), phone.asked)
+        }
+    }
+
+    // The section counts a run due from its second: rung a moment before it, the run is held and waits for it.
+    @Test
+    fun aRingJustBeforeTheStartIsTakenAsItAndTheTaskAskedAtTheStart() {
+        app.daily.said(phone.next(60))
+        phone.time += 60 * MINUTE - 20_000
+        phone.asked.clear()
+        app.daily.keptStart()
+        assertEquals(listOf("alarm 17", "hold"), phone.asked)
+        app.start()
+        app.next()
+        assertEquals(0, app.made)
+        app.next(20_000)
+        assertEquals(1, app.made)
+    }
+
+    // Behind a run asked. Android may drop what it is asked (a bind that times out, an onStartJob unanswered) or never
+    // start it, and a process may die with its run going: an alarm stands behind each, and asks again.
+
+    @Test
+    fun anAlarmIsSetBeforeARunIsAskedToRingWithinHalfAnHour() {
+        app.daily.said(phone.next(-30))
+        assertEquals(listOf("alarm 17", "hold"), phone.asked)
+        assertTrue(phone.latest() <= phone.time + 30 * MINUTE)
+    }
+
+    // Asked again of a holder that has it still, it is in place of the one not started: one run.
+    @Test
+    fun aRunAskedAndDroppedOrNeverStartedIsAskedAgainAtTheRing() {
+        for (dropped in listOf(true, false)) {
+            val phone = Phone()
+            Process(phone).daily.said(phone.next(-1))
+            phone.pending = !dropped
+            phone.asked.clear()
+            phone.ring()
+            assertEquals("dropped=$dropped", listOf("alarm 17", "hold"), phone.asked)
+        }
     }
 
     @Test
-    fun howeverAndroidRingsTheRunStartsAtItsTimeOrWithin30Minutes() {
-        for (minutes in listOf(1L, 3, 20, 34, 35, 36, 50, 80, 115, 600, 1440)) {
-            for (late in listOf(false, true)) {
-                val after = heldAfter(minutes, late)
-                assertTrue("$minutes min ahead, late=$late: held $after min after its time", after >= 0 && after <= 30)
-            }
-        }
+    fun aRunWhoseProcessDiesUnansweredIsAskedAgainAtTheRing() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        phone.pending = false // gone with its process
+        phone.asked.clear()
+        phone.ring()
+        assertEquals(listOf("alarm 17", "hold"), phone.asked)
+    }
+
+    @Test
+    fun aRunThatAnswersLeavesTheAlarmAtTheNextStartAndARingAsksForNoOther() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        app.daily.said(phone.ran(1439))
+        assertEquals(listOf("alarm 17", "hold", "drop", "alarm 1379"), phone.asked)
+        phone.asked.clear()
+        phone.ring(late = false)
+        assertEquals(listOf("drop", "alarm 34"), phone.asked)
     }
 
     // A restart of the phone takes the alarm, an update of the app is followed the same way.
@@ -171,7 +252,7 @@ class DailyTest {
         phone.alarm = null
         phone.time += 60 * MINUTE
         Process(phone).daily.keptStart()
-        assertEquals(listOf("drop", "alarm 565", "drop", "alarm 505"), phone.asked)
+        assertEquals(listOf("drop", "alarm 540", "drop", "alarm 480"), phone.asked)
     }
 
     // Also over what an app before this one left set for later, which Android would hold while the phone is idle.
@@ -182,16 +263,16 @@ class DailyTest {
         phone.time += 601 * MINUTE
         phone.asked.clear()
         Process(phone).daily.keptStart()
-        assertEquals(listOf("hold"), phone.asked)
+        assertEquals(listOf("alarm 17", "hold"), phone.asked)
     }
 
     @Test
-    fun theAlarmAsARunGoesAsksForNoSecondOne() {
+    fun aRingAsARunGoesAsksForNoSecondOneAndAnAlarmStandsStill() {
         app.daily.said(phone.next(-1))
         app.start()
         phone.asked.clear()
-        app.daily.keptStart()
-        assertEquals(emptyList<String>(), phone.asked)
+        phone.ring(app)
+        assertEquals(listOf("alarm 17"), phone.asked)
     }
 
     @Test
@@ -212,11 +293,11 @@ class DailyTest {
         phone.time -= 3 * 1440 * MINUTE // the clock set back: the alarm is days off
         phone.asked.clear()
         app.daily.clockChanged()
-        assertEquals(listOf("hold"), phone.asked)
+        assertEquals(listOf("alarm 17", "hold"), phone.asked)
         app.start()
         app.next()
         app.daily.said("""{"ran":false,"why":"not due","next":${(phone.time + 600 * MINUTE) / 1000}}""")
-        assertEquals(listOf("hold", "drop", "alarm 565"), phone.asked)
+        assertEquals(listOf("alarm 17", "hold", "drop", "alarm 540"), phone.asked)
         assertEquals(listOf(false), app.finished)
     }
 
@@ -236,14 +317,7 @@ class DailyTest {
         app.start()
         phone.asked.clear()
         app.daily.clockChanged()
-        assertEquals(emptyList<String>(), phone.asked)
-    }
-
-    // A holder with no backoff of Android's (the foreground service before Android 12).
-    @Test
-    fun aRunToBeRunAgainCanBeAskedLater() {
-        app.daily.later()
-        assertEquals(listOf("alarm 30"), phone.asked)
+        assertEquals(listOf("alarm 17"), phone.asked)
     }
 
     // The run.
@@ -274,7 +348,7 @@ class DailyTest {
         app.daily.said(phone.ran(1440))
         assertEquals(1, app.closed)
         assertEquals(listOf(false), app.finished)
-        assertEquals(listOf("drop", "alarm 1405"), phone.asked)
+        assertEquals(listOf("drop", "alarm 1380"), phone.asked)
         app.next(Daily.LIMIT_MS)
         assertEquals(listOf(false), app.finished)
     }

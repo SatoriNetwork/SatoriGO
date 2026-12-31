@@ -30,8 +30,8 @@ class DailyService : Service() {
         wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "satori:daily")
             .apply { acquire(Daily.LIMIT_MS + 60_000) }
         val daily = DailyPhone.daily(this)
-        daily.start { again ->
-            if (again) daily.later()
+        // Run again or not, the alarm set behind the run stands.
+        daily.start {
             up = false
             stopSelf()
         }
@@ -39,8 +39,8 @@ class DailyService : Service() {
     }
 
     override fun onDestroy() {
-        // Taken down with its run going: the run is asked again.
-        if (up && DailyPhone.daily(this).stop()) DailyPhone.daily(this).later()
+        // Taken down with its run going: its page is closed, and the alarm behind it asks again.
+        if (up) DailyPhone.daily(this).stop()
         up = false
         wake?.takeIf { it.isHeld }?.release()
     }

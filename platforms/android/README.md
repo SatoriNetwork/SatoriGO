@@ -110,13 +110,19 @@ or not, as the headless task `SatoriDaily` (`satorinative/SatoriDailyEngine`), w
 switch is in the section's own settings.
 
 The next start is an alarm, `setAndAllowWhileIdle` (`daily/DailyReceiver`): it rings with the phone in
-Doze and asks the person for no permission. It is inexact, so Android may ring it up to three quarters of
-the wait late, an hour at most: it is set 35 minutes before the time, and rung early it is set again for
-the time itself, so the run starts at its time or within half an hour of it. When it rings at the time, an
-expedited job, 7303 (`daily/DailyJob`), holds the run to its end with the network, in Doze too; where
-Android refuses one (the day's share used up) a plain job is asked, which an idle phone holds back.
-Android 11 and older have no expedited job: a foreground service holds the run (`daily/DailyService`),
-with a notice while it goes.
+Doze and asks the person for no permission. It is inexact: Android may ring it at the time set or later,
+by up to three quarters of the wait, and from Android 12 by an hour at most (8 to 11 have no such cap).
+So it is aimed by the latest it may ring, never past the time it is for: set four sevenths of the way,
+from Android 12 no more than an hour early, and rung before the time it is set again. An idle phone, which
+rings it at the latest, starts the run at its time. At the time, an expedited job, 7303 (`daily/DailyJob`),
+holds the run to its end with the network, in Doze too; where Android refuses one (the day's share used
+up) a plain job is asked, which an idle phone holds back. Android 11 and older have no expedited job: a
+foreground service holds the run (`daily/DailyService`), with a notice while it goes.
+
+While a next start is kept, an alarm always stands. A run asked for has one set behind it, to ring within
+half an hour: should Android drop the job or never start it, or the app's process end with the run going,
+that ring asks again. It asks for no second run beside one going, and once the run has answered the alarm
+is at the next start.
 
 The section says the next start as it changes while it runs (the first prediction, a run begun or ended,
 the switch) and the alarm is set by that at once, so it is there however the app is left, a swipe from
@@ -128,8 +134,8 @@ The day's time is a local one: after a change of the clock or the time zone a ru
 runs only what is due and says the next start by the new clock.
 
 A run has 8 minutes. One cut off there, stopped by Android, failed, or still due when it answers is run
-again by Android's backoff (30 seconds, doubled each time, up to 5 hours), or on Android 11 and older half
-an hour later. A run's log: `adb logcat -s Daily`.
+again by Android's backoff (30 seconds, doubled each time) or at the alarm behind it, whichever comes
+first; on Android 11 and older by that alarm. A run's log: `adb logcat -s Daily`.
 
 `Daily` and `DailyNative` have no Android in them and are tested on the JVM; `DailyReceiver`, `DailyJob`,
 `DailyService` and `DailyPhone` are Android around them, and `src/platform/androidDaily.test.ts` reads what
