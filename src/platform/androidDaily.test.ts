@@ -86,7 +86,13 @@ describe('The daily run on Android', () => {
     expect(read('AndroidManifest.xml')).toMatch(
       /<action android:name="android\.intent\.action\.TIME_SET" \/>\s*<action android:name="android\.intent\.action\.TIMEZONE_CHANGED" \/>/,
     );
-    expect(receiver()).toContain('Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> daily.clockChanged()');
+    expect(receiver()).toContain('Intent.ACTION_TIME_CHANGED -> daily.clockChanged()');
+  });
+
+  it('makes React Native anew for a new time zone, which its engine does not look for', () => {
+    expect(receiver()).toContain('Intent.ACTION_TIMEZONE_CHANGED -> daily.zoneChanged()');
+    expect(phone()).toContain('renew = { then -> SatoriReact.anew(app, then) },');
+    expect(kotlin('satorinative/SatoriReact.kt')).toContain('running.reload(');
   });
 
   it('starts the section’s headless task', () => {

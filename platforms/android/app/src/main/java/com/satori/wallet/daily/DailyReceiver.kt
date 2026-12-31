@@ -11,7 +11,8 @@ class DailyReceiver : BroadcastReceiver() {
         when (intent.action) {
             RING -> daily.keptStart(rang = true)
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> daily.keptStart()
-            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> daily.clockChanged()
+            Intent.ACTION_TIME_CHANGED -> daily.clockChanged()
+            Intent.ACTION_TIMEZONE_CHANGED -> daily.zoneChanged()
         }
     }
 

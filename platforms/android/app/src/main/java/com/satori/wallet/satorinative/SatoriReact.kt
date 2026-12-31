@@ -6,8 +6,10 @@ import android.util.Log
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.PackageList
 import com.facebook.react.ReactHost
+import com.facebook.react.ReactInstanceEventListener
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContext
 import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint
 import com.facebook.react.defaults.DefaultReactHost
@@ -37,6 +39,24 @@ object SatoriReact {
         // React Native's own package and those autolinking found (satori-native/package.json), then ours.
         DefaultReactHost.getDefaultReactHost(app, PackageList(app).packages + Ours, useDevSupport = false, exceptionHandler = { crashed(app, it) })
     }.also { host = it }
+
+    /**
+     * A React Native that runs, started anew, and [then] once it is up again; with none running, [then] at once, as the
+     * next one reads the phone as it then is. Its run goes with it, to be asked again. On the UI thread.
+     */
+    fun anew(context: Context, then: () -> Unit) {
+        val running = host?.takeIf { it.currentReactContext != null } ?: return then()
+        running.addReactInstanceEventListener(object : ReactInstanceEventListener {
+            override fun onReactContextInitialized(context: ReactContext) {
+                running.removeReactInstanceEventListener(this)
+                UiThreadUtil.runOnUiThread { then() }
+            }
+        })
+        val view = SatoriNativeView.up
+        if (view != null) return view.reload()
+        DailyPhone.native(context).lost()
+        running.reload("the phone's time zone changed")
+    }
 
     // Not thrown on, as React Native's own handler does: that closes the whole app, the wallet with it. React Native
     // ends its instance itself; its view comes down, and a run in it ends.

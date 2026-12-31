@@ -14,6 +14,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.satori.wallet.satorinative.SatoriDailyEngine
+import com.satori.wallet.satorinative.SatoriReact
 
 /** The daily run's name in the phone's log. */
 internal const val TAG = "Daily"
@@ -37,6 +38,7 @@ object DailyPhone {
             notice = { DailyNotice.show(app, it) },
             push = { then -> DailyPush.id(app, then) },
             unpush = { DailyPush.off(app) },
+            renew = { then -> SatoriReact.anew(app, then) },
         ).also { daily = it }
     }
 

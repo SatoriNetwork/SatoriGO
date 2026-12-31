@@ -18,6 +18,9 @@ private class Phone {
     var times: String? = null
     var zone = "Europe/Paris"
 
+    /** What waits for React Native to be made anew. */
+    var anew: (() -> Unit)? = null
+
     /** Google's push id, null in a build or on a phone with none. */
     var fid: String? = "this-phone"
 
@@ -113,6 +116,7 @@ private class Process(phone: Phone, private val able: Boolean = true) {
         push = { then -> then(phone.fid) },
         zone = { phone.zone },
         unpush = { phone.asked.add("off push") },
+        renew = { then -> phone.asked.add("react anew"); phone.anew = then },
     )
 
     fun start() = daily.start { finished.add(it) }
@@ -345,6 +349,35 @@ class DailyTest {
         phone.asked.clear()
         app.daily.clockChanged()
         assertEquals(emptyList<String>(), phone.asked)
+    }
+
+    // React Native's engine keeps the zone it started with (Hermes caches it, and React Native never has it look
+    // again): one that runs would say the next start, and save a first prediction's time, by the zone left.
+    @Test
+    fun aNewTimeZoneHasReactNativeMadeAnewBeforeTheSectionIsAsked() {
+        app.daily.zoneChanged() // nothing booked: the section on the screen keeps time all the same
+        assertEquals(listOf("react anew"), phone.asked)
+        phone.anew!!()
+        app.daily.said(phone.next(600))
+        phone.asked.clear()
+        app.daily.zoneChanged()
+        assertEquals(listOf("react anew"), phone.asked)
+        phone.anew!!()
+        assertEquals(listOf("react anew", "alarm 30", "hold"), phone.asked)
+    }
+
+    // The run goes with the runtime (DailyNative.lost), and another is asked of the new one.
+    @Test
+    fun aNewTimeZoneAsARunGoesEndsItAndAsksAnother() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        phone.asked.clear()
+        app.daily.zoneChanged()
+        app.daily.failed()
+        phone.anew!!()
+        assertEquals(listOf(true), app.finished)
+        assertEquals(listOf("react anew", "alarm 30", "hold"), phone.asked)
     }
 
     // Its answer, when it comes, is by the new clock already.

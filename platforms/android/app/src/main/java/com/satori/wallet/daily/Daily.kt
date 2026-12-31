@@ -67,6 +67,7 @@ class Daily(
     private val push: ((String?) -> Unit) -> Unit = { it(null) },
     private val zone: () -> String = { TimeZone.getDefault().id },
     private val unpush: () -> Unit = {},
+    private val renew: (() -> Unit) -> Unit = { it() },
 ) {
     private val times = Times(kept)
 
@@ -214,6 +215,13 @@ class Daily(
         log("the clock or the time zone changed")
         ask()
     }
+
+    /**
+     * The phone's time zone changed. React Native's engine keeps the one it started with (Hermes caches it, and React
+     * Native never has it look again), so one that runs is made anew ([renew]) before the section is asked anything:
+     * the next start it says, and a first prediction's time of day, are by the clock of where the phone is.
+     */
+    fun zoneChanged() = renew { clockChanged() }
 
     /**
      * A run asked of the holder, which has one at most: asked again, it is in place of one not started. The alarm is set
