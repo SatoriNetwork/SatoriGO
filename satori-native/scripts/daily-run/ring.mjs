@@ -33,7 +33,8 @@ export async function ring(fid, priority = 'HIGH') {
     body: JSON.stringify({ message: { fid, data: { kind: 'daily' }, android: { priority, ttl: TTL } } }),
   });
   const answer = await res.json();
-  if (!res.ok) throw new Error(`not sent: ${res.status} ${answer.error?.message}`);
+  // FCM's own code (UNREGISTERED: the server drops that phone) is in the error's details, not in its words
+  if (!res.ok) throw new Error(`not sent: ${res.status} ${answer.error?.details?.find((d) => d.errorCode)?.errorCode} ${answer.error?.message}`);
   return answer.name;
 }
 

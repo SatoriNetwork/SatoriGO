@@ -7,6 +7,8 @@
 // (unix s, or null); starts: the last starts' times not yet taken (daily/DailyTimes.kt). No address and no name.
 // The server drops a phone once Google answers its ring UNREGISTERED: with no account left there is nobody to tell it
 // by, so the phone takes itself off Google's push at the next ring (daily/Daily.kt `rung`).
+// Only with Play services 26.12 or later is that sure to reach Google: on an older one the library deletes the old-style
+// token alone, and a send to the id was still accepted minutes later (seen on an emulator with 26.11).
 import { serial } from './util.js';
 
 /**

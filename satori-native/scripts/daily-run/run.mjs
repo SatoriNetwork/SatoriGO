@@ -11,18 +11,21 @@
 // ADB= says how adb is run where `adb` is not it. The phone: an emulator (root by su) with Satori on for its accounts
 // and the app built with -PsatoriDailyTest=true on it (platforms/android/app/src/dailytest).
 //   STATES=behind,behind,behind,cancel,reboot,rare,restricted   one start for each name, in this order (the default);
-//              control, idle, deep, swiped and saver are the others
+//              control, idle, deep, swiped, saver, ring and shade are the others
 //   WHOLE=1,7   which starts, counted from 1, are whole runs, which send real predictions; the others are stood in
 //              for (default: the first and the last)
 //   LEAD=2      minutes, at least, from a start being set to its time, a whole minute (a reboot's: 7). An app left
 //              behind counts as in use for a minute yet: a shorter wait would not try an idle one
 //   PIN=<pin>   opens the app (behind, swiped), and the phone's lock after a restart, where it has one
+//   STANDIN_LOG=<file> and SATORI_FCM_SA=<the send-only service account, base64>, for ring and shade, the ring from
+//              outside: the phone's account points at standin.mjs, which has its push id in that file (the README)
 // The phone is restarted before the first start.
 // Exit 1 when a start was late or missed, did not finish or lost the network; 2 when the test could not do what it says.
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { adb, root, sh, sleep } from '../main-paths/phone.mjs';
 import { alarm, booked, push } from './booked.mjs';
+import { ring } from './ring.mjs';
 
 const PKG = 'com.satori.wallet.test';
 const HAND = `${PKG}/com.satori.wallet.dailytest.Hand`;
@@ -39,6 +42,10 @@ const RUN_LIMIT_S = 10 * 60; // Daily cuts a run off at 8
 // when one is made; every other state is unplugged with its screen off (idle), and may add to that. `app`: the app is
 // opened on its Satori section first and then left, for another app (alive behind it) or off the recents screen.
 // `cancel`: the job that holds the run is cancelled as the alarm rings, so that the run is the next ring's.
+// `ring`: cancelled so too, the closed, idle phone is then rung from outside, and the run is the ring's: rung again
+// once it has answered (no run, and no notice of the run left standing), and, a stood-in start, while the run is held
+// too (no second run): a whole run can be over in seconds, before a second ring from here lands. `shade`: rung so, and
+// the phone's notifications pulled down while the run is held, for a picture of them (which wakes it out of Doze).
 const STATES = {
   behind: { app: 'behind', doze: 'deep' },
   swiped: { app: 'swiped', doze: 'deep' },
@@ -50,6 +57,8 @@ const STATES = {
   rare: { bucket: 'rare', doze: 'deep' },
   restricted: { bucket: 'restricted', doze: 'deep' },
   saver: { saver: true },
+  ring: { ring: true, doze: 'deep' },
+  shade: { ring: true, shade: true, doze: 'deep' },
 };
 
 class Broken extends Error {} // the test could not do what it says: no verdict on the app
@@ -242,22 +251,58 @@ function notReached({ charging = false, doze, saver, app }, r) {
 }
 
 /** Waits for `find` to see something in the log, until the phone's second `until`. */
-async function awaited(since, until, find) {
+async function awaited(since, until, find, every = 10) {
   for (;;) {
     const hit = find(logged(since));
     if (hit) return hit;
     if (phoneNow() >= until) return null;
-    await sleep(10);
+    await sleep(every);
   }
 }
-const opened = (lines) => lines.find((l) => l.tag === 'DailyTest' && l.text.startsWith('open '));
+const isOpen = (l) => l.tag === 'DailyTest' && l.text.startsWith('open ');
+const opened = (lines) => lines.find(isOpen);
+
+// ── the ring from outside ──
+/** The push id the phone last told the Satori Service, as the stand-in for it has it (standin.mjs). */
+function pushId() {
+  const told = readFileSync(process.env.STANDIN_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).findLast((l) => l.body?.fid);
+  if (!told) throw new Broken("the stand-in has no push id of the phone: open the app's Satori section on it once");
+  return told.body.fid;
+}
+/**
+ * Rings the phone as the Service's server is to (ring.mjs). { sent, posted }, in the phone's seconds: posted, when its
+ * event log first had the app's notification after that, which is how a ring is seen to have come.
+ */
+async function ringPhone() {
+  const sent = Number(sh('date +%s.%N').trim());
+  await ring(pushId());
+  for (let i = 0; i < 20; i++) {
+    const posted = sh('logcat -d -b events -v epoch -s notification_enqueue').split('\n')
+      .filter((l) => l.includes(`,${PKG},${JOB},`)).map((l) => Number(l.trim().split(/\s+/)[0])).find((t) => t >= sent);
+    if (posted) return { sent, posted };
+    await sleep(1);
+  }
+  return { sent };
+}
+const arrival = (r) => (r.posted ? `notice ${(r.posted - r.sent).toFixed(1)} s after` : 'NO notice in 20 s');
+/** The app's notifications that stand, by their record's line. */
+const standing = () => sh(`dumpsys notification --noredact | grep -E "NotificationRecord.*pkg=${PKG}"`).trim();
+/** What a person sees: the phone woken and unlocked, its notifications pulled down, then put away again. */
+function shade(file) {
+  const png = sh(`input keyevent 224; wm dismiss-keyguard; sleep 2
+    if dumpsys activity activities | grep -q mKeyguardShowing=true; then input text ${process.env.PIN}; input keyevent 66; sleep 2; fi
+    cmd statusbar expand-notifications; sleep 2; screencap -p | base64
+    cmd statusbar collapse; input keyevent KEYCODE_SLEEP`);
+  writeFileSync(join(OUT, file), Buffer.from(png, 'base64'));
+}
 
 /** What the run that opened at `open` did, once it is over. */
 async function follow(since, open, kind) {
   const over = (lines) => {
     const after = lines.filter((l) => l.t >= open.t);
     return after.some((l) => l.tag === 'DailyTest' && l.text.startsWith('closed'))
-      && after.some((l) => l.tag === 'Daily' && /ended|stopped by Android/.test(l.text)) ? after : null;
+      // a job says its end; a ring's service says nothing after the word that ended its run
+      && after.some((l) => l.tag === 'Daily' && /ended|stopped by Android|^answered:|cut off|run failed|could not be had/.test(l.text)) ? after : null;
   };
   const lines = (await awaited(since, phoneNow() + RUN_LIMIT_S, over)) ?? logged(since).filter((l) => l.t >= open.t);
   const closed = lines.find((l) => l.text.startsWith('closed'));
@@ -290,7 +335,8 @@ function write(row) {
   writeFileSync(join(OUT, 'starts.json'), JSON.stringify(rows, null, 1));
   const columns = {
     '#': (r) => r.n, state: (r) => r.state, run: (r) => r.kind, bucket: (r) => r.bucket, 'set for': (r) => clock(r.setFor),
-    'alarm before the wait': (r) => r.alarm, rang: (r) => r.rang, started: (r) => clock(r.started), late: (r) => r.late,
+    'alarm before the wait': (r) => r.alarm, rang: (r) => r.rang, 'rung from outside': (r) => r.ring,
+    started: (r) => clock(r.started), late: (r) => r.late,
     verdict: (r) => r.verdict, 'held by': (r) => r.heldBy, 'run length': (r) => r.seconds && `${Math.round(r.seconds)} s`,
     network: (r) => r.network, finished: (r) => r.finished, 'peak memory': (r) => r.memory, 'processes ended': (r) => r.exits,
   };
@@ -359,7 +405,7 @@ async function start(name, n, kind) {
   // the run is the start's alarm's, or, where its job is cancelled, the next one's
   let due = at;
   let from = since;
-  if (state.cancel) {
+  if (state.cancel || state.ring) {
     // on the phone, so that no round trip to it comes between the ring and the cancel
     const said = sh(`timeout ${lead + 90} logcat -v brief -T ${since}.000 -s Daily:I | { grep -m1 ": due" && cmd jobscheduler cancel ${PKG} ${JOB}; }`);
     from = phoneNow();
@@ -373,8 +419,21 @@ async function start(name, n, kind) {
     due = next.at;
     say(`${n} ${name}: rang, job cancelled; the next alarm is for ${clock(due)}, exact`);
   }
+  // the phone's own start prevented, a late day: the app closed and idle again, the ring from outside is its start
+  let first;
+  if (state.ring) {
+    await force(state);
+    const idle = readBack();
+    const lost = notReached(state, idle);
+    if (lost.length) throw new Broken(`not reached: ${lost.join(', ')} (${shown(idle)})`);
+    first = await ringPhone();
+    from = due = first.sent;
+    row.ring = `sent ${clock(first.sent)}, ${arrival(first)}`;
+    record('the ring from outside', `${row.ring}; read back before it: ${shown(idle)}`);
+    say(`${n} ${name}: rung from outside, ${arrival(first)}; ${shown(idle)}`);
+  }
   const openedSince = (lines) => opened(lines.filter((l) => l.t >= from));
-  let open = await awaited(since, due + ON_TIME_S + 30, openedSince);
+  let open = await awaited(since, due + ON_TIME_S + 30, openedSince, state.ring ? 1 : 10);
   if (!open) {
     // still idle: what holds it, and then on, to the time it is missed
     record('not started: the job', why() || 'none');
@@ -383,6 +442,8 @@ async function start(name, n, kind) {
     say(`${n} ${name}: not started ${ON_TIME_S + 30} s after ${clock(due)}; waiting on, ${held()}`);
     open = await awaited(since, at + MISS_S + ON_TIME_S, openedSince);
   }
+  // the ring's second, before anything is read of the run: a run is seconds, and a read of the phone takes some of them
+  const second = open && state.ring && !state.shade && kind !== 'real' ? await ringPhone() : null;
   const atOpen = open ? memory() : null;
   if (open) {
     record('as the run opened: the job', why() || 'none');
@@ -396,11 +457,40 @@ async function start(name, n, kind) {
   row.rang = logged(since).filter((l) => l.tag === 'Daily' && l.text === 'due').map((l) => clock(l.t)).join(', ');
   if (open) {
     const late = open.t - at;
+    if (second) record('a second ring, the run held', arrival(second));
+    if (state.shade) {
+      record('as the shade is pulled down: services', sh(`dumpsys activity services ${PKG}`).trim());
+      shade(`${file}.png`);
+    }
     Object.assign(row, {
       started: open.t, late: `${Math.round(late)} s`,
       verdict: late > MISS_S + ON_TIME_S ? 'MISSED' : open.t - due > ON_TIME_S ? 'LATE' : 'on time',
     }, await follow(since, open, kind));
     if (kind === 'real' && row.done) standInMs = Math.max(standInMs, row.seconds * 1000);
+    if (state.ring) row.heldBy = logged(first.sent).some((l) => l.text.includes('refused')) ? 'the job' : 'the service';
+    if (state.ring && !state.shade) {
+      const wrongs = [];
+      // one run for the rings until now, in deep Doze to its answer, its notice gone with it
+      const runs = logged(first.sent).filter(isOpen).length;
+      const deep = readBack().deep;
+      const left = standing();
+      record('once the run answered: notifications standing', left || 'none');
+      if (second && !(second.posted < row.ended)) wrongs.push(`the second ring not seen while the run was held (${arrival(second)})`);
+      if (runs !== 1) wrongs.push(`${runs} runs, not one`);
+      if (deep !== 'IDLE') wrongs.push(`deep Doze left before the answer (${deep})`);
+      if (left) wrongs.push('a notice left standing once the run had answered');
+      await force(state);
+      const third = await ringPhone();
+      await sleep(20);
+      const more = logged(third.sent).filter(isOpen).length;
+      if (!third.posted) wrongs.push('the ring after the answer not seen');
+      if (more) wrongs.push('a run for the ring after the answer');
+      record('a ring after the answer', `${arrival(third)}, runs since: ${more}\n${standing()}`);
+      shade(`${file}-answered.png`);
+      if (second) row.ring += `; again, run held: ${arrival(second)}`;
+      row.ring += `; runs opened ${runs}, deep=${deep} at the answer; after the answer: ${arrival(third)}, runs opened ${more}`;
+      if (wrongs.length) Object.assign(row, { verdict: 'FAILED', finished: `no: ${wrongs.join('; ')}`, done: false });
+    }
   } else {
     Object.assign(row, { verdict: 'MISSED', finished: 'no' });
   }
