@@ -166,4 +166,13 @@ describe('The daily run on Android', () => {
     expect(gradle).not.toContain('com.google.gms.google-services');
     expect(push()).toContain('if (FirebaseApp.getApps(context).isEmpty()) return then(null)');
   });
+
+  // Android ends an app whose service, asked to start in the foreground, shows no notice: one up or not. Stopped before
+  // that notice is shown, it ends the app too. A run a job holds already leaves the service nothing to hold.
+  it('shows the service’s notice at each start, stops it where a job holds the run, and drops none not up', () => {
+    expect(service()).toMatch(/fun onStartCommand\([^\n]*\{(\s*\/\/[^\n]*)*\s*startForeground\(/);
+    expect(service()).toContain('val held = DailyPhone.daily(this).start {');
+    expect(service()).toMatch(/if \(!held\) \{\s*up = false\s*stopSelf\(\)\s*\}/);
+    expect(phone()).toContain('if (DailyService.up) context.stopService(service)');
+  });
 });
