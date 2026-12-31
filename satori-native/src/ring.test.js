@@ -45,18 +45,30 @@ describe('the phone told to the Satori Service', () => {
     expect(sent().map((b) => b.minute)).toEqual([null, null]);
   });
 
-  it('keeps the times where the Service did not take them, and tells them again', async () => {
-    send.mockRejectedValueOnce(new Error('unreachable'));
+  // Not on the open app's beat: a route that is down, or not yet there, would be asked over and over by every phone.
+  it('keeps the times where the Service did not take them, and tells them again only when something happens', async () => {
+    send.mockRejectedValue(new Error('unreachable'));
     await expect(report({ status })).rejects.toThrow('unreachable');
+    await report({ status }); // the beat: nothing has happened
+    expect(send).toHaveBeenCalledTimes(1);
+    report.again(); // the app opened or brought back
+    await expect(report({ status })).rejects.toThrow('unreachable');
+    await expect(report({ status, answered: true })).rejects.toThrow('unreachable'); // the day's job
+    await expect(report({ status: { ...status, minute: 601 } })).rejects.toThrow('unreachable'); // what it says changed
+    expect(send).toHaveBeenCalledTimes(4);
     expect(native.told).not.toHaveBeenCalled();
+    send.mockResolvedValue({});
+    report.again();
     await report({ status });
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(sent().at(-1).starts).toEqual(phone.starts);
     expect(native.told).toHaveBeenCalledTimes(1);
   });
 
   it('tells the same thing once, and a change of it again', async () => {
     await Promise.all([report({ status }), report({ status })]);
     expect(send).toHaveBeenCalledTimes(1);
+    report.again();
+    await report({ status, answered: true }); // taken already: no event sends it again
     await report({ status: { ...status, minute: 601 } });
     expect(send).toHaveBeenCalledTimes(2);
   });

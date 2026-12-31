@@ -477,13 +477,14 @@ function service() {
   const phoned = [];
   const holds = new Map();
   const relay = { stored: [], published: [], asked: [], opens: 0, slow: 0 };
+  const route = { phone: 200 }; // POST /peer/phone's answer
   let polls = 0;
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
   vi.stubGlobal('fetch', vi.fn(async (url, { body, headers } = {}) => {
     const path = new URL(String(url)).pathname;
     if (path === '/api/v1/peer/phone') {
       phoned.push({ authorization: headers.authorization, body: JSON.parse(body) });
-      return json({});
+      return json({}, route.phone);
     }
     if (path === '/api/v1/auth/challenge') return json({ challenge: 'c' });
     if (path === '/api/v1/auth/login') return json({ access_token: 't' });
@@ -545,7 +546,7 @@ function service() {
   };
   relays = ['wss://relay.test'];
   app = make();
-  return { phoned, sockets, registered, submitted, relay, hold, open: () => sockets.filter((x) => x.readyState !== 3) };
+  return { phoned, route, sockets, registered, submitted, relay, hold, open: () => sockets.filter((x) => x.readyState !== 3) };
 }
 
 /** The intervals and the long timers that are set and not ended. */
@@ -727,6 +728,35 @@ describe('the day\'s run', () => {
     await until(() => expect(phoned.at(-1)?.body.minute).toBe(0));
     await app.actions.setDaily(false);
     await until(() => expect(phoned.at(-1).body.minute).toBe(null));
+  }, 30_000);
+
+  // A route that is down, or not yet on the Service, must not be asked by every phone at each heartbeat.
+  it('a report the Service did not take goes again when something happens, not at each heartbeat', async () => {
+    const intervals = vi.spyOn(globalThis, 'setInterval');
+    const { phoned, route, submitted } = service();
+    route.phone = 404;
+    platform.ring = { phone: vi.fn(async () => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [] })), told: vi.fn(async () => {}) };
+    app = make();
+    kv.set('daily', { on: true, minute: 0, day: '2999-01-01' });
+    await run(); // the day's job, the app closed
+    expect(phoned).toHaveLength(1);
+    await app.start(); // opened
+    await until(() => expect(phoned).toHaveLength(2));
+    await until(() => expect(submitted).toHaveLength(1));
+    const beat = intervals.mock.calls.find(([, ms]) => ms === 30_000)[0];
+    for (let i = 0; i < 2; i++) {
+      const reads = platform.nextStart.mock.calls.length;
+      beat();
+      await until(() => expect(platform.nextStart.mock.calls.length).toBeGreaterThan(reads));
+      await new Promise((r) => setTimeout(r, 300)); // a sign-in and a send would be over by now
+    }
+    expect(phoned).toHaveLength(2);
+    wake(); // brought back
+    await until(() => expect(phoned).toHaveLength(3));
+    await run(); // the day's job
+    expect(phoned).toHaveLength(4);
+    await app.actions.setDaily(false); // what it would say changed
+    await until(() => expect(phoned).toHaveLength(5));
   }, 30_000);
 
   it('with predictions to the Service paused, tells it to ring this phone no more', async () => {

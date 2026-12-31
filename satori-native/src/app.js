@@ -218,7 +218,7 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
     }).catch((err) => console.warn('[satori] daily run: reading it', err));
   }
   const ringReport = platform.ring && createRingReport({ native: platform.ring, send: (body) => central.phone(body) });
-  /** This phone told to the Satori Service (ring.js), by the account in use. Never throws: it is told again later. */
+  /** This phone told to the Satori Service (ring.js), by the account in use. Never throws: a warning says it failed. */
   async function tellPhone(status, answered) {
     if (!ringReport || !central || state.screen !== 'home') return;
     try {
@@ -1042,8 +1042,12 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
    */
   function forScreen() {
     watchState();
+    ringReport?.again(); // opened
     heartbeat ??= setInterval(() => void ticked('tick'), 30_000);
-    unwake ??= platform.onWake(() => void ticked('visible'));
+    unwake ??= platform.onWake(() => {
+      ringReport?.again(); // brought back
+      void ticked('visible');
+    });
   }
 
   async function boot() {
