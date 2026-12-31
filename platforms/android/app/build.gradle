@@ -16,9 +16,15 @@ def minutesSinceEpoch = (System.currentTimeMillis() / 60000).intValue()
 // folder): the keystore and, beside it, a file with its password. Magic's release key is never read here.
 def testKeyDir = System.getenv('SATORI_TEST_KEY_DIR')
 
+// Push (daily/DailyPush.kt) needs Firebase's google-services.json, which stays outside every repo: SATORI_GOOGLE_SERVICES
+// holds it, base64. Without it the app builds and runs with no push.
+def googleServices = System.getenv('SATORI_GOOGLE_SERVICES')?.trim()
+def firebase = googleServices ? new JsonSlurper().parse(googleServices.decodeBase64()) : null
+
 android {
     namespace = "com.satori.wallet"
     compileSdk = rootProject.ext.compileSdkVersion
+    buildFeatures { resValues = true }
     signingConfigs {
         satoriTest {
             if (testKeyDir) {
@@ -75,6 +81,22 @@ if (findProperty('satoriDailyTest') == 'true') {
     androidComponents.beforeVariants(androidComponents.selector().all()) { it.enable = it.buildType == 'dailytest' }
 }
 
+// The strings Firebase starts by, as its Gradle plugin would write them from the file, each build for its own id.
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    if (!firebase) return
+    def id = variant.applicationId.get()
+    def client = firebase.client.find { it.client_info.android_client_info.package_name == id }
+    if (!client) throw new GradleException("SATORI_GOOGLE_SERVICES lists no app $id")
+    [
+        google_app_id: client.client_info.mobilesdk_app_id,
+        google_api_key: client.api_key[0].current_key,
+        gcm_defaultSenderId: firebase.project_info.project_number,
+        project_id: firebase.project_info.project_id,
+    ].each { name, value ->
+        variant.resValues.put(variant.makeResValueKey('string', name), new com.android.build.api.variant.ResValue(value, null))
+    }
+}
+
 gradle.taskGraph.whenReady { graph ->
     def tasks = graph.allTasks.collect { it.name }
     if (tasks.any { it.contains('Qa') && it.startsWith('package') } && !testKeyDir) {
@@ -93,6 +115,8 @@ dependencies {
     implementation project(':capacitor-android')
     // The fused location provider, for the phone data.
     implementation "com.google.android.gms:play-services-location:$playServicesLocationVersion"
+    // The server's ring for the day's run (daily/DailyPush.kt).
+    implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
     testImplementation "junit:junit:$junitVersion"
     // The JSON classes a phone has built in; android.jar's own are empty in a JVM test.
     testImplementation "org.json:json:$orgJsonVersion"
