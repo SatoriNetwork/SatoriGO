@@ -160,7 +160,8 @@ async function openApp() {
   const up = () => sh(`logcat -d -t ${since}.000 -s ReactNativeJS:I`).includes('Running "SatoriNative"');
   while (!up()) {
     if (phoneNow() > since + 120) throw new Broken('the section never came up');
-    await sleep(5);
+    await sleep(10);
+    if (!up()) onPhone('satori_tab'); // a tap before a slow phone has drawn the bar is lost
   }
   await sleep(20); // its accounts are read, and what it says of the next start is said
 }

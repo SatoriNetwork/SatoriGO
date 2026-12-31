@@ -13,6 +13,7 @@ await() {
 patient() { focus | grep -q "Not Responding" && input tap 214 908; }
 prompt_up() { patient; focus | grep -q BiometricPrompt; }
 app_up() { patient; focus | grep -q "$P/com.satori.wallet.MainActivity"; }
+satori_tab() { input tap 620 1549; }
 # not 0 and MISSED why, where the app could not be opened
 open_app() {
   P=$1
@@ -29,7 +30,7 @@ open_app() {
   done
   app_up || { echo "MISSED the app did not unlock"; return 1; }
   sleep 4
-  input tap 620 1549 # the Satori tab
+  satori_tab
 }
 # the app taken off the recents screen: what a fling there tells the system
 swipe_away() {
