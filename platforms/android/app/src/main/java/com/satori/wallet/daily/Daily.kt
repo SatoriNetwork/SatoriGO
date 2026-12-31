@@ -165,9 +165,9 @@ class Daily(
     }
 
     /**
-     * The alarm at [at] itself, exact: Android does not count that one against the app's standby bucket, as it does an
-     * inexact one, which it may then hold for an hour or a day. Where the person has turned exact alarms off (Android
-     * 12 and 12L), the inexact one, at the same time.
+     * The alarm at [at] itself, exact: from Android 12 that one is not counted against the app's standby bucket, as an
+     * inexact one is, which Android may then hold for an hour or a day. Where the person has turned exact alarms off
+     * (Android 12 and 12L), the inexact one, at the same time.
      */
     private fun ringAt(at: Long) = if (alarm.mayBeExact()) alarm.exactly(at) else alarm.about(at)
 

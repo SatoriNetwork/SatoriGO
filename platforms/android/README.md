@@ -110,8 +110,8 @@ or not, as the headless task `SatoriDaily` (`satorinative/SatoriDailyEngine`), w
 switch is in the section's own settings.
 
 The next start is an alarm at that very time, `setExactAndAllowWhileIdle` (`daily/DailyReceiver`): it rings
-with the phone in Doze, and Android does not count an exact alarm against the app's standby bucket, as it
-does an inexact one, which a little used app then waits hours for. The permission for it is `USE_EXACT_ALARM`
+with the phone in Doze, and from Android 12 an exact alarm is not counted against the app's standby bucket,
+as an inexact one is, which a little used app then waits hours for. The permission for it is `USE_EXACT_ALARM`
 from Android 13, which the person is not asked for, and `SCHEDULE_EXACT_ALARM` on 12 and 12L, which they can
 turn off ("Alarms & reminders" in the phone's settings); 8 to 11 need none. Where it is off, the inexact
 `setAndAllowWhileIdle` is set for the same time, and Android may ring it late: by up to three quarters of

@@ -22,17 +22,29 @@ function job(pkg, now) {
   return { state: `job ${state}`, at: time === undefined ? null : Math.round(now() + (sign === '-' ? -span(time) : span(time))) };
 }
 
-/** The alarm: null, or { state: 'alarm', at: unix s it is set for, window: the seconds after it Android may still ring }. */
-function alarm(pkg) {
+/**
+ * The alarm, job or no job: null, or { state: 'alarm', at: unix s it is set for, window: the seconds after it Android
+ * may still ring, exact: an exact one that rings while idle, held: Android's policies that hold it later than asked,
+ * text: dumpsys's own words }.
+ */
+export function alarm(pkg) {
   const lines = sh('dumpsys alarm').split('\n');
   // a pending alarm's lines: `... Alarm{… origWhen <ms or date> … <package>}`, then its tag
   const i = lines.findIndex((l, n) => l.includes(` ${pkg}}`) && /Alarm\{/.test(l) && (lines[n + 1] ?? '').includes(RING));
   if (i < 0) return null;
-  const words = lines.slice(i, i + 4).join(' ');
+  const next = lines.findIndex((l, n) => n > i && /Alarm\{/.test(l));
+  const block = lines.slice(i, next < 0 ? i + 8 : Math.min(next, i + 8));
+  const words = block.join(' ');
   const when = words.match(/origWhen[= ](\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d+)?|\d{12,})/)?.[1];
   const window = words.match(/ window=\+?([\ddhms]+)/)?.[1];
   const at = !when ? null : /^\d+$/.test(when) ? Number(when) / 1000 : Date.parse(`${when.replace(' ', 'T')}Z`) / 1000;
-  return { state: 'alarm', at: at && Math.round(at), window: window === undefined ? null : Math.round(span(window)) };
+  // FLAG_ALLOW_WHILE_IDLE is 4; the while-idle flag of an inexact alarm is another
+  const exact = window === '0' && /exactAllowReason=/.test(words) && (Number(words.match(/ flags=(0x\w+)/)?.[1]) & 4) !== 0;
+  // from now, when each policy lets it ring; `--` where one has no say
+  const lets = Object.fromEntries([...words.matchAll(/(requester|app_standby|device_idle|battery_saver)=(-?)\+?([\ddhms]+|--)/g)]
+    .map(([, name, minus, time]) => [name, time === '--' ? -Infinity : (minus ? -1 : 1) * span(time)]));
+  const held = Object.keys(lets).filter((name) => lets[name] > lets.requester + 1).map((name) => `${name} +${Math.round(lets[name])} s`);
+  return { state: 'alarm', at: at && Math.round(at), window: window === undefined ? null : Math.round(span(window)), exact, held, text: block.join('\n') };
 }
 
 /** What is booked: the job that holds a run (or, before, was set for one) and the alarm, or null for neither. */

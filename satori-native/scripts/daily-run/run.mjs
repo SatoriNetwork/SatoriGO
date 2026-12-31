@@ -2,71 +2,62 @@
 // few minutes ahead, the phone is put where an idle phone is, each state forced by adb and read back, and what the
 // run did is read from its log. See satori-native/README.md.
 //
-// A start is missed where no run has opened by the latest Android may ring its alarm, which is three quarters of the
-// wait after its time (an hour at most), the phone idle and not woken until then. A start the phone holds for any time
-// but the one set has failed before the wait. A start more than 35 minutes off, as every real day's is, is held as an
-// early alarm first, which must ring in its own window and set the one for the start itself (LEAD=45 tries that).
+// Before the wait the phone has to hold an alarm for the start itself: exact, rung while idle, its window 0, no policy
+// of Android's holding it later. Else the start has failed. Then, the phone idle and not woken, the run is on time within
+// 15 s of the start, LATE after that, and MISSED more than 30 minutes after it.
 //
 //   node scripts/daily-run/run.mjs [out-folder]
 //
 // ADB= says how adb is run where `adb` is not it. The phone: an emulator (root by su) with Satori on for its accounts
 // and the app built with -PsatoriDailyTest=true on it (platforms/android/app/src/dailytest).
-//   STATES=behind,swiped,reboot,control,idle,deep,rare,restricted,saver   which states, in this order (default: all)
-//   STARTS=3     starts in each state; the first and the last are whole runs, which send real predictions
-//   LEAD=2       minutes, at least, from a start being set to its time, a whole minute (a reboot's: 5). An app left
-//                behind counts as in use for a minute yet: a shorter wait would not try an idle one
-//   PIN=<pin>    opens the app (behind, swiped), and the phone's lock after a restart, where it has one
-// The phone is restarted before the first state.
-// Exit 1 when a start was missed, did not finish or lost the network; 2 when the test could not do what it says.
+//   STATES=behind,behind,behind,cancel,reboot,rare,restricted   one start for each name, in this order (the default);
+//              control, idle, deep, swiped and saver are the others
+//   WHOLE=1,7   which starts, counted from 1, are whole runs, which send real predictions; the others are stood in
+//              for (default: the first and the last)
+//   LEAD=2      minutes, at least, from a start being set to its time, a whole minute (a reboot's: 7). An app left
+//              behind counts as in use for a minute yet: a shorter wait would not try an idle one
+//   PIN=<pin>   opens the app (behind, swiped), and the phone's lock after a restart, where it has one
+// The phone is restarted before the first start.
+// Exit 1 when a start was late or missed, did not finish or lost the network; 2 when the test could not do what it says.
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { adb, root, sh, sleep } from '../main-paths/phone.mjs';
-import { booked, push } from './booked.mjs';
+import { alarm, booked, push } from './booked.mjs';
 
 const PKG = 'com.satori.wallet.test';
 const HAND = `${PKG}/com.satori.wallet.dailytest.Hand`;
 const STORE = `/data/data/${PKG}/files/satori-device.db`; // db/device.js: what the day's run keeps is app:daily there
 const JOB = 7303; // daily/DailyPhone.kt's, what holds a run
 const OUT = resolve(process.argv[2] ?? 'daily-run-out');
-const STARTS = Number(process.env.STARTS ?? 3);
 const LEAD = Number(process.env.LEAD ?? 2);
-const RING_S = 15; // from an alarm's ring to the run open
-const AHEAD_S = 35 * 60; // daily/Daily.kt's AHEAD_MS: a start further off has an early alarm, this long before it
+const ON_TIME_S = 15; // from an alarm's time to the run open
+const MISS_S = 30 * 60; // a start this much later is missed
 const DAY_S = 24 * 60 * 60;
 const RUN_LIMIT_S = 10 * 60; // Daily cuts a run off at 8
 
 // Every start has the app's process killed, but `behind`'s. The control is on its charger, to show that a start is seen
 // when one is made; every other state is unplugged with its screen off (idle), and may add to that. `app`: the app is
 // opened on its Satori section first and then left, for another app (alive behind it) or off the recents screen.
+// `cancel`: the job that holds the run is cancelled as the alarm rings, so that the run is the next ring's.
 const STATES = {
   behind: { app: 'behind', doze: 'deep' },
   swiped: { app: 'swiped', doze: 'deep' },
   control: { charging: true },
   idle: {},
   deep: { doze: 'deep' },
-  rare: { bucket: 'rare' },
-  restricted: { bucket: 'restricted' },
-  reboot: { reboot: true, doze: 'deep', lead: 5 },
+  cancel: { cancel: true, doze: 'deep' },
+  reboot: { reboot: true, doze: 'deep', lead: 7 },
+  rare: { bucket: 'rare', doze: 'deep' },
+  restricted: { bucket: 'restricted', doze: 'deep' },
   saver: { saver: true },
 };
-const BUCKET = { active: '10', rare: '40', restricted: '45' };
-// A day's job quota counts over 24 hours of the phone, and the short day puts many days' runs into one: in the rare
-// bucket Android gives 3 runs in them, in the restricted 1. A phone that runs once a day is inside both, so the
-// counts and the time are raised while this runs, and put back.
-// So is the count of alarms an idle phone rings for one app, 7 an hour: a day has one or two of ours.
-const QUOTA = [
-  ...['rare', 'restricted'].flatMap((b) => [
-    [`jobscheduler qc_max_session_count_${b}`, 1000], [`jobscheduler qc_max_job_count_${b}`, 1000],
-    [`jobscheduler qc_allowed_time_per_period_${b}_ms`, 86_400_000],
-  ]),
-  ['alarm_manager allow_while_idle_compat_quota', 1000],
-];
 
 class Broken extends Error {} // the test could not do what it says: no verdict on the app
 
-const wanted = (process.env.STATES ?? Object.keys(STATES).join()).split(',');
-const unknown = wanted.filter((s) => !STATES[s]);
+const plan = (process.env.STATES ?? 'behind,behind,behind,cancel,reboot,rare,restricted').split(',');
+const unknown = plan.filter((s) => !STATES[s]);
 if (unknown.length) throw new Error(`no state ${unknown}: ${Object.keys(STATES)}`);
+const whole = (process.env.WHOLE ?? `1,${plan.length}`).split(',').map(Number);
 mkdirSync(OUT, { recursive: true });
 const started = Date.now();
 const say = (line) => {
@@ -125,7 +116,40 @@ function why() {
   return block.split(/\n(?=\S)/)[0];
 }
 const alarms = () => sh(`dumpsys alarm | grep -B3 -A6 ${PKG}`);
-const field = (block, name) => block.match(new RegExp(`${name}:(.*)`))?.[1].trim();
+const jobState = () => sh(`cmd jobscheduler get-job-state ${PKG} ${JOB} 2>&1`).trim().replace(/\s+/g, ' ');
+const bucketNow = () => sh(`am get-standby-bucket ${PKG}`).trim();
+
+/** What of our alarm is not as it has to be for a run at `at`; nothing, where all is. */
+function wrong(ours, at) {
+  if (!ours) return 'no alarm';
+  return [
+    Math.abs(ours.at - at) > 1 && `for ${clock(ours.at)}, not ${clock(at)}`,
+    ours.window !== 0 && `window ${ours.window} s`,
+    !ours.exact && 'not an exact while-idle alarm',
+    ours.held.length && `held by ${ours.held.join(', ')}`,
+  ].filter(Boolean).join('; ');
+}
+
+/** The run's process's peak and swapped memory, MB, or null where there is none. */
+function memory() {
+  const id = pid();
+  const kb = id ? root(`grep -E "VmHWM|VmSwap" /proc/${id.split(' ')[0]}/status`) : '';
+  const [peak, swap] = ['VmHWM', 'VmSwap'].map((name) => Math.round(Number(kb.match(new RegExp(`${name}:\\s*(\\d+)`))?.[1]) / 1024));
+  return Number.isFinite(peak) ? { peak, swap } : null;
+}
+
+/** Android's record of the app's processes that ended since `since`: [{ text, short }], the newest first. */
+function exits(since) {
+  return sh(`dumpsys activity exit-info ${PKG}`).split(/ApplicationExitInfo #\d+:/).slice(1).flatMap((text) => {
+    const when = text.match(/timestamp=(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)/)?.[1];
+    if (!when || Date.parse(`${when.replace(' ', 'T')}Z`) / 1000 < since) return [];
+    const reason = text.match(/ reason=\d+ \(([^)]*)\)/)?.[1];
+    const sub = text.match(/subreason=\d+ \(([^)]*)\)/)?.[1];
+    const process = text.match(/process=(\S+)/)?.[1].split(':')[0];
+    const other = process === PKG ? '' : ` (${process})`; // the web view's helpers are recorded as the app's too
+    return [{ text: text.trim(), short: `${when.slice(11)} ${reason}${sub && sub !== 'UNKNOWN' ? `/${sub}` : ''}${other}` }];
+  });
+}
 
 // ── the app, opened and left ──
 const onPhone = (line) => root(`. /data/local/tmp/open.sh; P=${PKG}; ${line}`);
@@ -196,12 +220,13 @@ async function force({ charging, doze, bucket = 'active', saver, app }) {
 }
 
 /** What was forced and did not take. */
-function notReached({ charging = false, doze, bucket = 'active', saver, app }, r) {
+// The bucket is not one of these: what it reads is recorded, whatever was set.
+function notReached({ charging = false, doze, saver, app }, r) {
   return [
     [r.charging === String(charging), charging ? 'on its charger' : 'unplugged'], [charging || r.screen === 'false', 'screen off'],
     app === 'behind' ? [r.pid !== 'none' && !inFront(), 'alive behind another app'] : [r.pid === 'none', 'process gone'],
     [doze === 'deep' ? r.deep === 'IDLE' : r.deep !== 'IDLE', doze ? 'deep Doze' : 'no deep Doze yet'],
-    [r.bucket === BUCKET[bucket], `bucket ${bucket}`], [r.saver === (saver ? '1' : '0'), `saver ${saver ? 'on' : 'off'}`],
+    [r.saver === (saver ? '1' : '0'), `saver ${saver ? 'on' : 'off'}`],
   ].filter(([ok]) => !ok).map(([, name]) => name);
 }
 
@@ -216,9 +241,6 @@ async function awaited(since, until, find) {
 }
 const opened = (lines) => lines.find((l) => l.tag === 'DailyTest' && l.text.startsWith('open '));
 
-/** The line the app logs as it books anew at the early alarm's ring, `early` or later. */
-const rebooked = (early) => (lines) => lines.find((l) => l.tag === 'Daily' && l.t >= early - 5 && l.text.startsWith('next run in '));
-
 /** What the run that opened at `open` did, once it is over. */
 async function follow(since, open, kind) {
   const over = (lines) => {
@@ -231,7 +253,7 @@ async function follow(since, open, kind) {
   const answer = lines.find((l) => l.text.startsWith('answered:'))?.text;
   const bad = lines.find((l) => /stopped by Android|cut off|the run failed|could not be had|closed: no task/.test(l.text))?.text;
   // said by the app as it asks for the job that holds the run, just before it
-  const asked = logged(since).find((l) => l.t <= open.t + 1 && / job asked$/.test(l.text));
+  const asked = logged(since).findLast((l) => l.t <= open.t + 1 && / job asked$/.test(l.text));
   if (kind === 'real' && /ran=false/.test(answer ?? '')) throw new Broken(`the whole run was not due: ${answer}`);
   const asks = lines.filter((l) => l.text.startsWith('ask '));
   const failed = asks.filter((l) => !/ 200 /.test(l.text));
@@ -255,8 +277,15 @@ const rows = [];
 function write(row) {
   rows.push(row);
   writeFileSync(join(OUT, 'starts.json'), JSON.stringify(rows, null, 1));
-  const head = '| state | # | run | read back before the wait | set for | latest allowed | alarms rang | started | late by | held by | ended | run length | network to the end | finished | not started |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
-  writeFileSync(join(OUT, 'table.md'), `${head}\n${rows.map((r) => `| ${[r.state, r.n, r.kind, r.read, clock(r.setFor), r.allowed && `+${r.allowed} s`, r.rang?.join(', ') || null, clock(r.started), r.late, r.heldBy, clock(r.ended), r.seconds && `${Math.round(r.seconds)} s`, r.network, r.finished, r.missed].map((c) => c ?? '-').join(' | ')} |`).join('\n')}\n`);
+  const columns = {
+    '#': (r) => r.n, state: (r) => r.state, run: (r) => r.kind, bucket: (r) => r.bucket, 'set for': (r) => clock(r.setFor),
+    'alarm before the wait': (r) => r.alarm, rang: (r) => r.rang, started: (r) => clock(r.started), late: (r) => r.late,
+    verdict: (r) => r.verdict, 'held by': (r) => r.heldBy, 'run length': (r) => r.seconds && `${Math.round(r.seconds)} s`,
+    network: (r) => r.network, finished: (r) => r.finished, 'peak memory': (r) => r.memory, 'processes ended': (r) => r.exits,
+  };
+  const line = (cells) => `| ${cells.join(' | ')} |`;
+  writeFileSync(join(OUT, 'table.md'), `${[line(Object.keys(columns)), line(Object.keys(columns).map(() => '---')),
+    ...rows.map((r) => line(Object.values(columns).map((cell) => cell(r) || '-')))].join('\n')}\n`);
 }
 
 let standInMs = 60_000; // the longest whole run seen here, and a minute at least
@@ -278,12 +307,10 @@ async function start(name, n, kind) {
   const at = Math.ceil((phoneNow() + lead) / 60) * 60;
   makeDue(at);
   let since = phoneNow();
-  const setAt = since;
   set(at, kind === 'real' ? 0 : Math.round(standInMs));
   if (!(await awaited(since, since + 30, (ls) => ls.find((l) => l.text.startsWith('booked '))))) {
     throw new Broken('the app did not take the start: is it the build made with -PsatoriDailyTest=true?');
   }
-  if (held() === 'gone') throw new Broken('the start was set and the phone holds none');
   if (state.app) await leaveBy(state.app);
   if (state.reboot) {
     await reboot();
@@ -297,72 +324,91 @@ async function start(name, n, kind) {
   if (missing.length) throw new Broken(`not reached: ${missing.join(', ')} (${shown(before)})`);
   if (phoneNow() >= at) throw new Broken('the state was forced only after the start was due: LEAD is too short');
   const read = shown(before) + (state.reboot ? ` up=${before.up}s` : '');
-  const has = booked(PKG);
-  say(`${name} ${n} (${kind}) set for ${clock(at)}, held as ${held()}${has?.window ? `, may ring ${has.window} s late` : ''}; ${read}`);
+  const ours = alarm(PKG);
+  const flaw = wrong(ours, at);
+  say(`${n} ${name} (${kind}) set for ${clock(at)}: ${flaw || 'an exact alarm for it, window 0, held by nothing'}; ${read}`);
 
-  const row = { state: name, n, kind, read, setFor: at, rang: [] };
-  const keep = () => writeFileSync(join(OUT, `${name}-${n}.log`), logged(since).map((l) => `${l.t} ${l.tag}: ${l.text}`).join('\n'));
-  const fail = (missed) => {
-    Object.assign(row, { late: '-', finished: 'no', missed });
-    keep();
+  const row = { n, state: name, kind, bucket: before.bucket, setFor: at, alarm: flaw || `exact, window 0, held by nothing` };
+  const records = [`read back before the wait: ${read}`];
+  const record = (title, text) => records.push(`\n== ${title}, ${clock(phoneNow())}\n${text}`);
+  record('the alarm before the wait', ours?.text ?? 'none');
+  const file = `${n}-${name}`;
+  const keep = () => {
+    writeFileSync(join(OUT, `${file}.log`), logged(since).map((l) => `${l.t} ${l.tag}: ${l.text}`).join('\n'));
+    writeFileSync(join(OUT, `${file}.txt`), `${records.join('\n')}\n`);
     write(row);
-    say(`${name} ${n} FAILED: ${missed}`);
   };
-  const early = at - AHEAD_S > setAt ? at - AHEAD_S : null;
-  if (!has?.at || Math.abs(has.at - (early ?? at)) > 10) return fail(`held for another time than set: ${held()}`);
-  let alarm = has;
-  if (early) {
-    const latestEarly = early + (has.window ?? 0) + RING_S;
-    const rung = await awaited(since, latestEarly, rebooked(early));
-    if (!rung || rung.t > latestEarly) return fail(`the early alarm did not ring by ${clock(latestEarly)}: ${held()}`);
-    alarm = booked(PKG);
-    const then = readBack();
-    row.rang.push(`early ${clock(rung.t)} (set for ${clock(early)}, deep=${then.deep})`);
-    say(`${name} ${n}: the early alarm rang at ${clock(rung.t)}; now held as ${held()}${alarm?.window ? `, may ring ${alarm.window} s late` : ''}; ${shown(then)}`);
-    if (!alarm?.at || Math.abs(alarm.at - at) > 10) return fail(`after the early alarm, held for another time than the start: ${held()}`);
+  const fail = (verdict, why) => {
+    Object.assign(row, { verdict, finished: `no: ${why}` });
+    keep();
+    say(`${n} ${name} ${verdict}: ${why}`);
+  };
+  if (flaw) return fail('FAILED', flaw);
+
+  // the run is the start's alarm's, or, where its job is cancelled, the next one's
+  let due = at;
+  let from = since;
+  if (state.cancel) {
+    // on the phone, so that no round trip to it comes between the ring and the cancel
+    const said = sh(`timeout ${lead + 90} logcat -v brief -T ${since}.000 -s Daily:I | { grep -m1 ": due" && cmd jobscheduler cancel ${PKG} ${JOB}; }`);
+    from = phoneNow();
+    const next = alarm(PKG);
+    record('the ring, and the job cancelled', `${said.trim()}\njob ${JOB} now: ${jobState()}`);
+    record('the alarm behind it', next?.text ?? 'none');
+    if (!said.includes(': due')) return fail('MISSED', 'no ring at the start');
+    if (!/unknown/.test(jobState())) return fail('FAILED', `the job was not cancelled: ${jobState()}`);
+    const behind = wrong(next, next?.at);
+    if (behind) return fail('FAILED', `the alarm behind: ${behind}`);
+    due = next.at;
+    say(`${n} ${name}: rang, job cancelled; the next alarm is for ${clock(due)}, exact`);
   }
-  // an alarm's own window; a job set for later has none, and is held to an alarm's, set when it was
-  row.allowed = alarm.window ?? Math.round(Math.min(0.75 * (at - setAt), 3600));
-  const latest = at + row.allowed + RING_S;
-  let open = await awaited(since, latest + 30, opened);
-  if (open && open.t > latest) row.missed = 'after the latest ring its alarm allows';
+  const openedSince = (lines) => opened(lines.filter((l) => l.t >= from));
+  let open = await awaited(since, due + ON_TIME_S + 30, openedSince);
   if (!open) {
-    const then = readBack();
-    const still = held();
-    const words = why();
-    const file = `${name}-${n}-missed.txt`;
-    // a job with nothing unsatisfied may still wait: Android holds it to start with others (31 minutes at most)
-    const batched = field(words, 'Time since first force batch attempt');
-    writeFileSync(join(OUT, file), [`at ${clock(phoneNow())}, past the latest ring`, `booked: ${still}`, shown(then),
-      '\n== dumpsys jobscheduler', words, '\n== dumpsys alarm', alarms(), '\n== dumpsys deviceidle', sh('dumpsys deviceidle')].join('\n'));
-    row.missed = `not by +${row.allowed + RING_S} s: ${still === 'gone' ? 'NOTHING booked' : `booked (${still})`}, unsatisfied: ${field(words, 'Unsatisfied constraints') || 'none'}${batched ? `, held to be batched (first tried ${batched.replace('-', '')} ago)` : ''}, deep=${then.deep} light=${then.light} bucket=${then.bucket} (${file})`;
-    say(`${name} ${n} MISSED: ${row.missed}`);
-    if (still !== 'gone') {
-      const woken = phoneNow();
-      sh('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP');
-      open = await awaited(since, woken + 120, opened);
-      row.missed += open ? `; started ${Math.max(0, Math.round(open.t - woken))} s after the phone was woken` : '; not in 2 min of the phone woken either';
-    }
+    // still idle: what holds it, and then on, to the time it is missed
+    record('not started: the job', why() || 'none');
+    record('not started: the alarms', alarms());
+    record('not started: Doze', sh('dumpsys deviceidle'));
+    say(`${n} ${name}: not started ${ON_TIME_S + 30} s after ${clock(due)}; waiting on, ${held()}`);
+    open = await awaited(since, at + MISS_S + ON_TIME_S, openedSince);
   }
-  const due = logged(since).find((l) => l.tag === 'Daily' && l.text === 'due');
-  if (due) row.rang.push(`start ${clock(due.t)}`);
+  const atOpen = open ? memory() : null;
   if (open) {
-    const late = `${Math.round(open.t - at)} s`;
-    Object.assign(row, { started: open.t, late }, await follow(since, open, kind));
+    record('as the run opened: the job', why() || 'none');
+    record('as the run opened: the alarm', alarm(PKG)?.text ?? 'none');
+  } else {
+    const woken = phoneNow();
+    sh('dumpsys deviceidle unforce; dumpsys battery reset; input keyevent KEYCODE_WAKEUP');
+    open = await awaited(since, woken + 120, openedSince);
+    record('woken', open ? `started ${Math.round(open.t - woken)} s after` : 'not started in 2 min of it either');
+  }
+  row.rang = logged(since).filter((l) => l.tag === 'Daily' && l.text === 'due').map((l) => clock(l.t)).join(', ');
+  if (open) {
+    const late = open.t - at;
+    Object.assign(row, {
+      started: open.t, late: `${Math.round(late)} s`,
+      verdict: late > MISS_S + ON_TIME_S ? 'MISSED' : open.t - due > ON_TIME_S ? 'LATE' : 'on time',
+    }, await follow(since, open, kind));
     if (kind === 'real' && row.done) standInMs = Math.max(standInMs, row.seconds * 1000);
   } else {
-    Object.assign(row, { late: '-', finished: 'no' });
+    Object.assign(row, { verdict: 'MISSED', finished: 'no' });
   }
+  const atEnd = memory();
+  const peak = Math.max(atOpen?.peak ?? 0, atEnd?.peak ?? 0);
+  row.memory = peak ? `${peak} MB (swapped ${atEnd?.swap ?? atOpen.swap} MB)` : 'process gone';
+  row.bucket = `${before.bucket} → ${bucketNow()}`;
+  const ended = exits(at - 5);
+  row.exits = ended.map((e) => e.short).join(', ') || 'none';
+  record('processes ended since the ring', ended.map((e) => e.text).join('\n') || 'none');
+  record('after: bucket, memory', `${row.bucket}; ${row.memory}`);
   keep();
-  write(row);
-  say(`${name} ${n}: started ${clock(row.started)} (${row.late} late), network ${row.network ?? '-'}, finished ${row.finished}`);
+  say(`${n} ${name}: ${row.verdict}, started ${clock(row.started)} (${row.late ?? '-'} late), network ${row.network ?? '-'}, finished ${row.finished}, ${row.memory}`);
 }
 
 // ── the run ──
 let restore = () => {};
 function tidy() {
   sh('dumpsys deviceidle unforce; dumpsys battery reset; settings put global low_power 0; input keyevent KEYCODE_WAKEUP');
-  for (const [key] of QUOTA) sh(`device_config delete ${key}`);
   if (uid) sh(`am set-standby-bucket ${PKG} active`);
   restore();
 }
@@ -383,7 +429,6 @@ try {
   say('the phone is restarted first');
   await reboot();
   sh('logcat -G 16M');
-  for (const [key, value] of QUOTA) sh(`device_config put ${key} ${value}`);
   push('open.sh');
   const first = JSON.parse(readDay() || '{}');
   if (first.minute == null || first.on === false) throw new Broken("the section's daily run is off, or has no time: predict once first");
@@ -391,11 +436,9 @@ try {
   restore = () => record(`UPDATE storage SET value=json_set(value,'\\$.minute',${first.minute}) WHERE key='app:daily'`);
   say(`${PKG} ${sh(`dumpsys package ${PKG} | grep -m1 -o 'versionCode=[0-9]*'`).trim()}, Android ${sh('getprop ro.build.version.release').trim()}`);
   say(`the phone's limits on a job: ${sh("dumpsys jobscheduler | grep -E 'runtime_min_ej_guarantee_ms|runtime_min_guarantee_ms|runtime_free_quota_max_limit|qc_ej_limit_active'").trim().replace(/\s+/g, ' ')}`);
-  say(`job quota of rare and restricted raised for the short day: ${sh("dumpsys jobscheduler | grep -E 'qc_max_session_count_(rare|restricted)'").trim().replace(/\s+/g, ' ')}`);
-  for (const name of wanted) {
-    for (let n = 1; n <= STARTS; n++) await start(name, n, n === 1 || n === STARTS ? 'real' : 'stand-in');
-  }
-  const bad = rows.filter((r) => r.missed || !r.done || !r.online);
+  say(`its memory limiter: ${sh('am memory-limiter status 2>&1').trim().replace(/\s+/g, ' ')}`);
+  for (const [i, name] of plan.entries()) await start(name, i + 1, whole.includes(i + 1) ? 'real' : 'stand-in');
+  const bad = rows.filter((r) => r.verdict !== 'on time' || !r.done || !r.online);
   say(`${rows.length} starts, ${bad.length} failed${bad.length ? `: ${[...new Set(bad.map((r) => r.state))].join(', ')}` : ''}. The table: ${join(OUT, 'table.md')}`);
   process.exitCode = bad.length ? 1 : 0;
 } catch (err) {
