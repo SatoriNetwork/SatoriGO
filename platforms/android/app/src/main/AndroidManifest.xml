@@ -58,11 +58,24 @@
             </intent-filter>
         </receiver>
 
-        <!-- Before Android 12, holds the run to its end; from 12 an expedited DailyJob does. -->
+        <!-- The server's ring for the run, by Google's push: data only, shown by the app. Registered for only once a
+             run is wanted (no auto-init), under Firebase's installation id. -->
+        <service
+            android:name=".daily.DailyPush"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />
+
+        <!-- Holds the run to its end: every run before Android 12, and from 12 one a ring from outside started (an
+             expedited DailyJob holds the others). -->
         <service
             android:name=".daily.DailyService"
             android:exported="false"
-            android:foregroundServiceType="shortService" />
+            android:foregroundServiceType="dataSync" />
 
         <receiver
             android:name=".phonedata.RestartReceiver"
@@ -87,6 +100,8 @@
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- The daily run's service: it may run past the few minutes a short service gets. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />

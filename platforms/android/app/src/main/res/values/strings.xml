@@ -9,6 +9,7 @@
     <!-- The day's run, before Android 12: the notice it must show while it goes. -->
     <string name="daily_channel">Daily predictions</string>
     <string name="daily_notice">Satori is sending today\'s predictions</string>
+    <string name="daily_nothing">Satori checked: nothing to send right now</string>
     <string name="alerts_channel">Money and shared wallets</string>
     <string name="alerts_hidden">New alert</string>
 </resources>

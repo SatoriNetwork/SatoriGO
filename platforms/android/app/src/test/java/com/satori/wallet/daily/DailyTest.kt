@@ -1,5 +1,6 @@
 package com.satori.wallet.daily
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +15,11 @@ private class Phone {
     val asked = mutableListOf<String>()
     var pending = false
     var kept: Long? = null
+    var times: String? = null
+    var zone = "Europe/Paris"
+
+    /** Google's push id, null in a build or on a phone with none. */
+    var fid: String? = "this-phone"
 
     /** Whether the person lets the app ring at the very time: Android 12 and 12L let them say no. */
     var mayBeExact = true
@@ -25,6 +31,12 @@ private class Phone {
         override fun now() = Unit.also { asked.add("hold"); pending = true }
         override fun cancel() = Unit.also { asked.add("drop"); pending = false }
         override fun pending() = pending
+    }
+    /** The service a ring from outside holds its run by. */
+    val service = object : Holder {
+        override fun now() = Unit.also { asked.add("hold by the service") }
+        override fun cancel() = Unit.also { asked.add("drop the service") }
+        override fun pending() = false
     }
     val alarms = object : Alarm {
         override fun mayBeExact() = mayBeExact
@@ -40,6 +52,23 @@ private class Phone {
         override var at: Long?
             get() = kept
             set(value) { kept = value }
+        override var times: String?
+            get() = this@Phone.times
+            set(value) { this@Phone.times = value }
+    }
+
+    fun seconds() = time / 1000
+
+    /** What the section is given to tell the Satori Service. */
+    fun told(app: Process, answered: Boolean = false): JSONObject {
+        var text = ""
+        app.daily.phone(answered) { text = it }
+        return JSONObject(text)
+    }
+
+    /** The kept starts' times. */
+    fun starts(app: Process): List<Map<String, Any>> = told(app).getJSONArray("starts").let { all ->
+        (0 until all.length()).map { i -> all.getJSONObject(i).let { o -> o.keys().asSequence().associateWith { k -> o.get(k).let { if (it is Int) it.toLong() else it } } } }
     }
 
     /** A word of a page's, with a next start [minutes] from now. */
@@ -50,7 +79,7 @@ private class Phone {
     fun ring(app: Process = Process(this)) {
         time = checkNotNull(alarm) { "no alarm stands" }.first
         alarm = null
-        app.daily.keptStart()
+        app.daily.keptStart(rang = true)
     }
 }
 
@@ -72,6 +101,10 @@ private class Process(phone: Phone, private val able: Boolean = true) {
         { after, what -> posted.add(after to what) },
         { _ -> if (able) Page { closed++ }.also { made++ } else null },
         now = { phone.time },
+        ringed = phone.service,
+        notice = { phone.asked.add("notice $it") },
+        push = { then -> then(phone.fid) },
+        zone = { phone.zone },
     )
 
     fun start() = daily.start { finished.add(it) }
@@ -367,6 +400,182 @@ class DailyTest {
         assertEquals(listOf(true), app.finished)
         assertEquals(1, app.closed)
         assertEquals(emptyList<String>(), phone.asked)
+    }
+
+    // The ring from outside (a server's push), the net under the phone's own alarm.
+
+    /** The phone's alarm never rang: the run's time has passed, and nothing is held. */
+    private fun late(): Long {
+        app.daily.said(phone.next(600))
+        val set = phone.seconds() + 600 * 60
+        phone.time += 645 * MINUTE
+        phone.asked.clear()
+        return set
+    }
+
+    @Test
+    fun aRingFromOutsideWithTheRunDueIsShownAtOnceAndHeldByTheService() {
+        late()
+        app.daily.rung(high = true)
+        assertEquals(listOf("notice SENDING", "alarm 30", "drop", "hold by the service"), phone.asked)
+    }
+
+    // A foreground service may not be started on a message Google has lowered: the job then.
+    @Test
+    fun aRingNotOfHighPriorityIsHeldByTheJobAndStartsNoService() {
+        late()
+        app.daily.rung(high = false)
+        assertEquals(listOf("notice SENDING", "alarm 30", "hold"), phone.asked)
+    }
+
+    @Test
+    fun aRingWhileARunIsHeldStartsNone() {
+        late()
+        app.daily.rung(high = true)
+        app.start()
+        app.next()
+        phone.asked.clear()
+        app.daily.rung(high = true)
+        app.daily.rung(high = false)
+        assertEquals(listOf("notice SENDING", "alarm 30", "notice SENDING", "alarm 30"), phone.asked)
+        assertEquals(1, app.made)
+    }
+
+    // The job the alarm asked and Android held back may come up once the ring's service holds the run.
+    @Test
+    fun aSecondHolderComingUpWhileARunIsHeldHoldsNothing() {
+        app.daily.said(phone.next(-1))
+        assertTrue(app.start())
+        app.next()
+        assertEquals(false, app.start())
+        app.next()
+        assertEquals(1, app.made)
+        assertEquals(emptyList<Boolean>(), app.finished)
+    }
+
+    @Test
+    fun aRingAfterTheDaysRunAnsweredStartsNone() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        app.daily.said(phone.ran(1439))
+        phone.asked.clear()
+        app.daily.rung(high = true)
+        assertEquals(listOf("notice NOTHING_DUE"), phone.asked)
+    }
+
+    @Test
+    fun aRingWithNoRunWantedShowsAndStartsNothing() {
+        app.daily.rung(high = true)
+        assertEquals(emptyList<String>(), phone.asked)
+    }
+
+    // The last starts' times, for the Satori Service.
+
+    @Test
+    fun aStartsTimesAreKeptFromItsRingToItsAnswer() {
+        app.daily.said(phone.next(600))
+        val set = phone.seconds() + 600 * 60
+        phone.ring()
+        app.start()
+        phone.time += 2000
+        app.next()
+        phone.time += 40_000
+        app.daily.said(phone.ran(1439))
+        val end = phone.seconds()
+        assertEquals(
+            listOf(mapOf("set" to set, "rang" to set, "held" to set, "started" to set + 2, "ended" to end, "how" to "answered")),
+            phone.starts(Process(phone)),
+        )
+    }
+
+    @Test
+    fun aRingFromOutsideIsKeptWithTheStartItFindsDue() {
+        val set = late()
+        app.daily.rung(high = true)
+        assertEquals(listOf(mapOf("set" to set, "pushed" to phone.seconds())), phone.starts(app))
+    }
+
+    @Test
+    fun aRingThatCameLowerThanHighIsSaidSo() {
+        val set = late()
+        app.daily.rung(high = false)
+        assertEquals(listOf(mapOf("set" to set, "pushed" to phone.seconds(), "lowered" to true)), phone.starts(app))
+    }
+
+    @Test
+    fun howARunEndedIsKept() {
+        val ends = listOf<Pair<String, (Process) -> Unit>>(
+            "failed" to { it.daily.failed() },
+            "cut off" to { it.next(Daily.LIMIT_MS) },
+            "stopped" to { it.daily.stop() },
+        )
+        for ((how, end) in ends) {
+            val phone = Phone()
+            val app = Process(phone)
+            app.daily.said(phone.next(-1))
+            app.start()
+            app.next()
+            end(app)
+            assertEquals(how, phone.starts(app).single()["how"])
+        }
+        val phone = Phone()
+        val old = Process(phone, able = false)
+        old.daily.said(phone.next(-1))
+        old.start()
+        old.next()
+        assertEquals("no page", phone.starts(old).single()["how"])
+    }
+
+    // Told as the run answers, while what holds it still does.
+    @Test
+    fun theTimesAskedAsTheRunAnswersSayItAnswered() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        val told = phone.told(app, answered = true).getJSONArray("starts").getJSONObject(0)
+        assertEquals("answered", told.getString("how"))
+        assertEquals("this-phone", phone.told(app).getString("fid"))
+        assertEquals("Europe/Paris", phone.told(app).getString("tz"))
+    }
+
+    @Test
+    fun theTimesAreKeptUntilToldAndAStartStillGoingUntilItHasEnded() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        val going = phone.told(app)
+        app.daily.told(going.toString())
+        assertEquals("not ended: kept", 1, phone.starts(app).size)
+        app.daily.said(phone.ran(1439))
+        val ended = phone.told(app)
+        app.daily.told(going.toString())
+        assertEquals("it has changed since that was told", 1, phone.starts(Process(phone)).size)
+        app.daily.told(ended.toString())
+        assertEquals(0, phone.starts(Process(phone)).size)
+    }
+
+    @Test
+    fun onlyTheLastStartsAreKept() {
+        for (day in 1..10) {
+            app.daily.said(phone.next(1440))
+            phone.ring()
+            app.start()
+            app.next()
+            app.daily.failed()
+            app.daily.said(phone.next(1440))
+        }
+        assertEquals(7, phone.starts(app).size)
+    }
+
+    // A build with no google-services.json, or a phone with no Google services.
+    @Test
+    fun withNoPushThereIsNoIdAndTheTimesAreKept() {
+        phone.fid = null
+        app.daily.said(phone.next(-1))
+        app.start()
+        assertEquals(false, phone.told(app).has("fid"))
+        assertEquals(1, phone.starts(app).size)
     }
 
     // The bound.

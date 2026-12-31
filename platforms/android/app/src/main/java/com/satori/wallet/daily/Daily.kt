@@ -2,6 +2,7 @@ package com.satori.wallet.daily
 
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.TimeZone
 
 /** What is made for one run with no screen, and asks for it as it comes up (DailyNative's task). */
 fun interface Page {
@@ -34,7 +35,11 @@ interface Holder {
 /** The next start as last said, in the app's own keeping: what takes Android's alarm away leaves this. */
 interface Kept {
     var at: Long?
+    var times: String?
 }
+
+/** What a ring from outside shows the person. */
+enum class Notice { SENDING, NOTHING_DUE }
 
 /**
  * The phone app's side of the Satori section's daily run. The section runs it (every account in turn, once
@@ -57,17 +62,29 @@ class Daily(
     private val open: (Daily) -> Page?,
     private val now: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
+    private val ringed: Holder = holder,
+    private val notice: (Notice) -> Unit = {},
+    private val push: ((String?) -> Unit) -> Unit = { it(null) },
+    private val zone: () -> String = { TimeZone.getDefault().id },
 ) {
-    private class Run(val finished: (Boolean) -> Unit) {
+    private val times = Times(kept)
+
+    /** [set]: the start it is for, in unix seconds; null where none was due as it was held. */
+    private class Run(val finished: (Boolean) -> Unit, val set: Long?) {
         var page: Page? = null
     }
 
     private var going: Run? = null
 
-    /** The holder is up. [finished] tells it the run is done: true where it is to be run again. */
-    fun start(finished: (Boolean) -> Unit) {
-        val run = Run(finished)
+    /**
+     * The holder is up. [finished] tells it the run is done: true where it is to be run again. False where a run is
+     * held already: this holder holds nothing, and [finished] is never called.
+     */
+    fun start(finished: (Boolean) -> Unit): Boolean {
+        if (going != null) return false
+        val run = Run(finished, due())
         going = run
+        run.set?.let { times.first(it, "held", seconds()) }
         // The holder is answered first: making the task can take longer than Android waits for that. Up just before the
         // start ([keptStart]), the task is asked at it: the section counts a run due from its second.
         val early = kept.at?.minus(now())?.takeIf { it in 1 until SOON_MS } ?: 0
@@ -75,20 +92,23 @@ class Daily(
         main(LIMIT_MS) {
             if (going === run) {
                 log("cut off at the bound")
-                end(again = true)
+                end(again = true, how = "cut off")
             }
         }
+        return true
     }
 
     private fun hidden(run: Run) {
         log("the task is asked for")
-        run.page = open(this) ?: return end(again = false)
+        run.set?.let { times.first(it, "started", seconds()) }
+        run.page = open(this) ?: return end(again = false, how = "no page")
     }
 
     /** Android took the holder back. True where its run was going, and is to be run again. */
     fun stop(): Boolean {
         val run = going ?: return false
         going = null
+        ended(run, "stopped")
         run.page?.close()
         return true
     }
@@ -97,7 +117,7 @@ class Daily(
     fun failed() {
         if (going == null) return
         log("the page could not be had")
-        end(again = true)
+        end(again = true, how = "failed")
     }
 
     /** A word of the section's: the run's task's (satori-native/src/dailytask.js), or of a change (app.js). */
@@ -112,14 +132,14 @@ class Daily(
             if (word.has("next")) follow(word)
         } else if (word.has("failed")) {
             log("the run failed")
-            end(again = true)
+            end(again = true, how = "failed")
         } else if (word.has("ran")) {
             log("answered: " + listOf("ran", "why", "wallets", "left").filter(word::has).joinToString(" ") { "$it=${word.get(it)}" })
             // Due still, straight after a run: something stands in its way (another page holding the site,
             // say). Held anew it would run again at once, for ever: the holder's backoff is the wait.
             val at = nextOf(word)
             val still = at != null && at - now() < SOON_MS
-            end(again = still)
+            end(again = still, how = "answered")
             if (!still) follow(word)
         }
         // Else a word of a change: the run's own answer says the next start, and to drop what holds it would stop it.
@@ -131,13 +151,49 @@ class Daily(
      * due, the run is asked. A ring while a run goes asks for no second one. One run a day whatever asks: the section
      * runs only one that is due.
      */
-    fun keptStart() {
+    fun keptStart(rang: Boolean = false) {
         val at = kept.at ?: return
+        if (rang) due()?.let { times.first(it, "rang", seconds()) }
         if (going != null) return standBy()
         if (at - now() >= SOON_MS) return book(at)
         log("due")
         ask()
     }
+
+    /**
+     * The server's ring from outside, for a phone whose own alarm has not done it. With a run due and none held, one is
+     * held at once: by the service ([ringed]), which Android lets a message of high priority start from the background,
+     * and for one Google has lowered ([high] false) by the job. The person is shown it either way, as a ring that shows
+     * nothing is lowered later.
+     */
+    fun rung(high: Boolean) {
+        val at = kept.at ?: return
+        if (going == null && at - now() >= SOON_MS) return notice(Notice.NOTHING_DUE)
+        notice(Notice.SENDING)
+        due()?.let {
+            times.first(it, "pushed", seconds())
+            if (!high) times.first(it, "lowered", true)
+        }
+        standBy()
+        if (going != null) return
+        log("rung from outside" + if (high) "" else ", lowered")
+        if (!high) return holder.now()
+        holder.cancel() // a job asked and not started: the service's run is in its place
+        ringed.now()
+    }
+
+    /**
+     * What the section tells the Satori Service of this phone, as JSON text: its push id (`fid`, none where there is no
+     * push), its time zone and the kept starts' times. [answered]: asked by the run as it answers, while what holds it
+     * still does. [then] on the main thread.
+     */
+    fun phone(answered: Boolean, then: (String) -> Unit) = push { fid ->
+        if (answered) going?.let { ended(it, "answered") }
+        then(JSONObject().put("fid", fid).put("tz", zone()).put("starts", times.all()).toString())
+    }
+
+    /** The Satori Service has [text], as [phone] gave it: a start that has ended, and not changed since, is let go. */
+    fun told(text: String) = times.told(JSONObject(text).getJSONArray("starts"))
 
     /**
      * The phone's clock or time zone changed. The section's day is a local one, so the kept start is the old clock's:
@@ -171,9 +227,19 @@ class Daily(
      */
     private fun ringAt(at: Long) = if (alarm.mayBeExact()) alarm.exactly(at) else alarm.about(at)
 
-    private fun end(again: Boolean) {
+    private fun seconds() = now() / 1000
+
+    /** The start that is due, in unix seconds. */
+    private fun due(): Long? = kept.at?.takeIf { it - now() < SOON_MS }?.let { it / 1000 }
+
+    private fun ended(run: Run, how: String) {
+        run.set?.let { times.ended(it, seconds(), how) }
+    }
+
+    private fun end(again: Boolean, how: String) {
         val run = going ?: return
         going = null
+        ended(run, how)
         run.page?.close()
         run.finished(again)
     }

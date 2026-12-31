@@ -9,11 +9,13 @@ import android.util.Log
 class DailyJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         Log.i(TAG, "job ${params.jobId} started")
-        DailyPhone.daily(this).start { again ->
+        // False: the run is held already (a ring's service), and this job has nothing to hold.
+        return DailyPhone.daily(this).start { again ->
             Log.i(TAG, "job ${params.jobId} ended" + if (again) ", to be run again" else "")
+            // A ring Google had lowered showed it, and no service took it over.
+            DailyNotice.clear(this)
             jobFinished(params, again)
         }
-        return true
     }
 
     // True: Android runs it again, after a wait that doubles each time (its backoff).

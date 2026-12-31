@@ -76,6 +76,7 @@ private class App {
     }
     private val kept = object : Kept {
         override var at: Long? = null
+        override var times: String? = null
     }
     val daily: Daily = Daily(holder, alarm, kept, { after, what -> posted.add(after to what) }, { native.page() }, now = { time })
     val native: DailyNative = DailyNative(daily, engine)

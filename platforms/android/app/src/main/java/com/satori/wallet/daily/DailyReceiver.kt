@@ -9,7 +9,8 @@ class DailyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val daily = DailyPhone.daily(context)
         when (intent.action) {
-            RING, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> daily.keptStart()
+            RING -> daily.keptStart(rang = true)
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> daily.keptStart()
             Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED -> daily.clockChanged()
         }
     }

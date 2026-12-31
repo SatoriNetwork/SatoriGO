@@ -8,13 +8,27 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.satori.wallet.daily.Daily
 import com.satori.wallet.daily.DailyPhone
 
-/** How the day's task answers (satori-native/src/dailytask.js): `SatoriDaily.said(text)`. */
+/**
+ * How the day's task answers (satori-native/src/dailytask.js): `SatoriDaily.said(text)`. And what the section tells the
+ * Satori Service of this phone (satori-native/src/ring.js): `phone(answered)`, `told(text)` (daily/Daily.kt).
+ */
 class SatoriDailyModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     override fun getName() = NAME
 
     @ReactMethod
     fun said(text: String, promise: Promise) =
         promise.said(text, { UiThreadUtil.runOnUiThread(it) }) { DailyPhone.daily(reactApplicationContext) }
+
+    @ReactMethod
+    fun phone(answered: Boolean, promise: Promise) = UiThreadUtil.runOnUiThread {
+        DailyPhone.daily(reactApplicationContext).phone(answered) { promise.resolve(it) }
+    }
+
+    @ReactMethod
+    fun told(text: String, promise: Promise) = UiThreadUtil.runOnUiThread {
+        DailyPhone.daily(reactApplicationContext).told(text)
+        promise.resolve(null)
+    }
 
     companion object {
         const val NAME = "SatoriDaily"

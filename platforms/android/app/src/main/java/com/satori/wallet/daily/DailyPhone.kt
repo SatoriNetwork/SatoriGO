@@ -33,6 +33,9 @@ object DailyPhone {
             { after, what -> main.postDelayed(what, after) },
             { native(app).page() },
             log = { Log.i(TAG, it) },
+            ringed = PhoneService(app),
+            notice = { DailyNotice.show(app, it) },
+            push = { then -> DailyPush.id(app, then) },
         ).also { daily = it }
     }
 
@@ -45,12 +48,18 @@ object DailyPhone {
 }
 
 private class PreferencesKept(private val preferences: SharedPreferences) : Kept {
+    override var times: String?
+        get() = preferences.getString(TIMES, null)
+        set(value) = preferences.edit().run { if (value == null) remove(TIMES) else putString(TIMES, value) }.apply()
+
+
     override var at: Long?
         get() = preferences.getLong(AT, 0).takeIf { it > 0 }
         set(value) = preferences.edit().run { if (value == null) remove(AT) else putLong(AT, value) }.apply()
 
     private companion object {
         const val AT = "at"
+        const val TIMES = "times"
     }
 }
 
@@ -111,8 +120,8 @@ private class PhoneJob(private val context: Context, private val main: Handler) 
 }
 
 /**
- * The holder before Android 12, which has no expedited job: a foreground service, which those versions let an app
- * start from the background.
+ * A foreground service: the holder before Android 12, which has no expedited job and lets an app start one from the
+ * background, and on every version a ring from outside's, which Android lets start one too.
  */
 private class PhoneService(private val context: Context) : Holder {
     private val service get() = Intent(context, DailyService::class.java)

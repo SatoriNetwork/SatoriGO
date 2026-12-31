@@ -15,6 +15,7 @@ const phone = () => kotlin('daily/DailyPhone.kt');
 const job = () => kotlin('daily/DailyJob.kt');
 const receiver = () => kotlin('daily/DailyReceiver.kt');
 const service = () => kotlin('daily/DailyService.kt');
+const push = () => kotlin('daily/DailyPush.kt');
 const plugin = () => kotlin('satorinative/SatoriSectionPlugin.kt');
 
 describe('The daily run on Android', () => {
@@ -77,7 +78,8 @@ describe('The daily run on Android', () => {
     expect(read('AndroidManifest.xml')).toMatch(
       /android:name="\.daily\.DailyReceiver"\s+android:exported="false">\s*<intent-filter>\s*<action android:name="android\.intent\.action\.BOOT_COMPLETED" \/>\s*<action android:name="android\.intent\.action\.MY_PACKAGE_REPLACED" \/>/,
     );
-    expect(receiver()).toContain('RING, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> daily.keptStart()');
+    expect(receiver()).toContain('RING -> daily.keptStart(rang = true)');
+    expect(receiver()).toContain('Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> daily.keptStart()');
   });
 
   it('asks the section anew after a change of the clock or the time zone', () => {
@@ -105,5 +107,38 @@ describe('The daily run on Android', () => {
 
   it('is set again as the app starts, where a force stop had taken its alarm', () => {
     expect(plugin()).toMatch(/override fun load\(\) \{\s*DailyPhone\.daily\(context\)\.keptStart\(\)/);
+  });
+
+  // Data only, so that the app's own code runs for it with the app closed: \`rung\` shows it and holds the run.
+  it('takes the server\u2019s ring by Google\u2019s push, and tells one Google lowered from a high one', () => {
+    expect(read('AndroidManifest.xml')).toMatch(
+      /android:name="\.daily\.DailyPush"\s+android:exported="false">\s*<intent-filter>\s*<action android:name="com\.google\.firebase\.MESSAGING_EVENT" \/>/,
+    );
+    expect(push()).toContain('message.priority == RemoteMessage.PRIORITY_HIGH');
+    expect(push()).toContain('DailyPhone.daily(this).rung(high)');
+    expect(phone()).toContain('ringed = PhoneService(app)');
+  });
+
+  it('holds a run by a service whose type outlasts a short one, with the permission for it', () => {
+    expect(read('AndroidManifest.xml')).toMatch(/android:name="\.daily\.DailyService"[^>]*android:foregroundServiceType="dataSync"/);
+    expect(read('AndroidManifest.xml')).toContain('android.permission.FOREGROUND_SERVICE_DATA_SYNC');
+    expect(service()).toContain('override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()');
+  });
+
+  // Registered with Google only as the Satori section asks for this phone's id, which it does once it is on.
+  it('registers for push only as asked, under the Firebase installation id', () => {
+    const manifest = read('AndroidManifest.xml');
+    expect(manifest).toContain('<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />');
+    expect(manifest).toContain('<meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />');
+    expect(push().match(/\.register\(\)/g)).toHaveLength(1);
+  });
+
+  // The repository is public: the file Firebase starts by is read from outside it, and a build without it has no push.
+  it('builds with no push where there is no google-services.json, and asks Google nothing then', () => {
+    const gradle = readFileSync(new URL('../../platforms/android/app/build.gradle', import.meta.url), 'utf8');
+    expect(gradle).toContain("System.getenv('SATORI_GOOGLE_SERVICES')");
+    expect(gradle).toContain('if (!firebase) return');
+    expect(gradle).not.toContain('com.google.gms.google-services');
+    expect(push()).toContain('if (FirebaseApp.getApps(context).isEmpty()) return then(null)');
   });
 });

@@ -1,0 +1,52 @@
+package com.satori.wallet.daily
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import com.google.firebase.FirebaseApp
+import com.google.firebase.installations.FirebaseInstallations
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+
+/** Registering with Google can hang where there is no network: the section is not kept waiting longer than this. */
+private const val ID_LIMIT_MS = 20_000L
+
+/**
+ * The server's ring, a data-only message by Google's push: `data: { kind: "daily" }`, priority high. It comes to a
+ * closed app on an idle phone, and only there is it the net it is meant to be; what it does is [Daily.rung]'s.
+ */
+class DailyPush : FirebaseMessagingService() {
+    override fun onMessageReceived(message: RemoteMessage) {
+        if (message.data["kind"] != "daily") return
+        // Lowered by Google (or sent low), it gives no leave to start a foreground service: Android would end the app.
+        val high = message.priority == RemoteMessage.PRIORITY_HIGH
+        Handler(Looper.getMainLooper()).post { DailyPhone.daily(this).rung(high) }
+    }
+
+    companion object {
+        /**
+         * This phone's id for a ring, registered first, given to [then] on the main thread. Null in a build with no
+         * google-services.json, and on a phone Google's services do not register.
+         */
+        fun id(context: Context, then: (String?) -> Unit) {
+            if (FirebaseApp.getApps(context).isEmpty()) return then(null)
+            val main = Handler(Looper.getMainLooper())
+            var answered = false
+            fun answer(id: String?) {
+                if (answered) return
+                answered = true
+                then(id)
+            }
+            main.postDelayed({ answer(null) }, ID_LIMIT_MS)
+            FirebaseMessaging.getInstance().register().addOnCompleteListener { registered ->
+                if (!registered.isSuccessful) {
+                    Log.w(TAG, "no push on this phone", registered.exception)
+                    return@addOnCompleteListener answer(null)
+                }
+                FirebaseInstallations.getInstance().id.addOnCompleteListener { answer(if (it.isSuccessful) it.result else null) }
+            }
+        }
+    }
+}
