@@ -701,6 +701,22 @@ describe('the day\'s run', () => {
     expect(handed).toHaveLength(1);
   }, 30_000);
 
+  // Android ends the run, and closes what ran it, at the job's answer: the telling is over by then.
+  it('answers only once the Service has been told and the times taken', async () => {
+    service();
+    let taken;
+    platform.ring = { phone: vi.fn(async () => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [] })),
+      told: vi.fn(() => new Promise((r) => { taken = r; })) };
+    app = make();
+    let answered = false;
+    const going = run().then(() => { answered = true; });
+    await until(() => expect(taken).toBeDefined());
+    await new Promise((r) => setTimeout(r, 500)); // all else the job does is over by now
+    expect(answered).toBe(false);
+    taken();
+    await going;
+  }, 30_000);
+
   // The Service rings no phone while the `next` it last told is ahead: a job with nothing due has to tell it too.
   it('tells the Service the next start from a day\u2019s job with nothing due', async () => {
     const { phoned } = service();
