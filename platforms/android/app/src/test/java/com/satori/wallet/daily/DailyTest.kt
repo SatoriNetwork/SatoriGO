@@ -656,6 +656,21 @@ class DailyTest {
         assertEquals(answered, start["ended"])
     }
 
+    // Told as cut off, and answered on its next try before the Service's word came back: that is still to be told.
+    @Test
+    fun aStartThatEndedAgainSinceItWasToldIsKept() {
+        app.daily.said(phone.next(-1))
+        app.start()
+        app.next()
+        app.next(Daily.LIMIT_MS)
+        val told = phone.told(app)
+        app.start()
+        app.next()
+        app.daily.said(phone.ran(1439))
+        app.daily.told(told.toString())
+        assertEquals("answered", phone.starts(app).single()["how"])
+    }
+
     @Test
     fun theTimesAreKeptUntilToldAndAStartStillGoingUntilItHasEnded() {
         app.daily.said(phone.next(-1))
