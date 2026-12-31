@@ -16,7 +16,7 @@
 //   keys:     { accounts() → [{ address, name }] Satori is on for, newest first; read(address) → its entry (`created`:
 //               when it was turned on) or null; record(entry) → the keys record of it (session.js); restKey() → what
 //               seals and opens it }
-//   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, nextStart(unix s | null), version }
+//   platform: { copy(text), share({ title, url }), reload(), onWake(fn) → stop, nextStart(unix s | null, wallets left), version }
 //   provider: (address) → the app's wallet for that account, EIP-1193 (shell/walletProvider.js)
 //   store:    { appGet, appPut, readWallets, writeWallets } (wallets.js's)
 import './platform/globals'; // first: the day's job loads this file with no frame to install them
@@ -200,7 +200,8 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
     runWallet: inPage,
   });
   /**
-   * The daily run as it is now: for Settings' row, and its next start to the app, which books the day's job by it. Told
+   * The daily run as it is now: for Settings' row, and its next start to the app, which books the day's job by it, with
+   * how many wallets are still to be tried again. Told
    * at every change, while the section runs: the app can be left in any way, some with no time for anything to be read.
    */
   function readDaily() {
@@ -212,7 +213,7 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
         // A ring from outside shows a notification, which needs the person's leave where a run is booked.
         if (s.next != null) platform.askNotices?.().catch((err) => console.warn('[satori] daily run: asking to notify', err));
       }
-      return platform.nextStart?.(s.next);
+      return platform.nextStart?.(s.next, s.last?.left ?? 0);
     }).catch((err) => console.warn('[satori] daily run: reading it', err));
   }
   const ringReport = platform.ring && createRingReport({ native: platform.ring, send: (body) => central.phone(body) });

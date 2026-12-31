@@ -716,7 +716,7 @@ describe('the day\'s run', () => {
     kv.set('daily', { on: false, minute: 0 });
     platform.askNotices = vi.fn(async () => {});
     await app.start();
-    await until(() => expect(platform.nextStart).toHaveBeenLastCalledWith(null));
+    await until(() => expect(platform.nextStart).toHaveBeenLastCalledWith(null, 0));
     expect(platform.askNotices).not.toHaveBeenCalled();
   }, 30_000);
 
@@ -729,7 +729,7 @@ describe('the day\'s run', () => {
     expect(phoned.at(-1).body.minute).toBe(0);
     on = [];
     await run();
-    expect(platform.nextStart).toHaveBeenLastCalledWith(null);
+    expect(platform.nextStart).toHaveBeenLastCalledWith(null, 0);
     expect(phoned).toHaveLength(1);
   }, 30_000);
 
@@ -1133,6 +1133,7 @@ describe('the day\'s run', () => {
 describe('the next start, told to the app as it changes', () => {
   const told = () => platform.nextStart.mock.calls.map(([next]) => next);
   const last = () => told().at(-1);
+  const owed = () => platform.nextStart.mock.calls.at(-1)?.[1];
   const now = () => Date.now() / 1000;
   const done = () => kv.set('daily', { on: true, minute: 0, day: '2999-01-01' });
 
@@ -1157,6 +1158,15 @@ describe('the next start, told to the app as it changes', () => {
     const { next } = await app.dailyStatus();
     expect(next).toBeGreaterThan(now() + 60);
     await until(() => expect(last()).toBe(next));
+    await until(() => expect(owed()).toBe(1));
+  }, 30_000);
+
+  // A ring says by it whether all was sent (daily/Daily.kt): what the open app sends later is told too.
+  it('and how many wallets are left to be tried again, none once all are sent', async () => {
+    done();
+    kv.set('daily', { ...kv.get('daily'), last: { at: 1, day: '2999-01-01', wallets: [{ id: 'gone', done: false }], left: 1 } });
+    await app.start();
+    await until(() => expect(owed()).toBe(0));
   }, 30_000);
 
   it('Satori\'s day switched off: none, and on again: a time', async () => {

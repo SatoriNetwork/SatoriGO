@@ -44,9 +44,9 @@ test("what only the wallet signs is asked of the wallet in the app, for the acco
 
 test('the next start is said to the app as the day\'s job says it, to book by', async () => {
   NativeModules.SatoriDaily = { said: jest.fn(async () => null) };
-  await phone().platform.nextStart(1_800_000_000);
-  await phone().platform.nextStart(null);
-  expect(NativeModules.SatoriDaily.said.mock.calls).toEqual([['{"next":1800000000}'], ['{"next":null}']]);
+  await phone().platform.nextStart(1_800_000_000, 1);
+  await phone().platform.nextStart(null, 0);
+  expect(NativeModules.SatoriDaily.said.mock.calls).toEqual([['{"next":1800000000,"left":1}'], ['{"next":null,"left":0}']]);
 });
 
 test('the app is asked for leave to notify', async () => {

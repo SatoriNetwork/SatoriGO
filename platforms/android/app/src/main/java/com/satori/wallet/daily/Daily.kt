@@ -37,7 +37,7 @@ interface Kept {
     var at: Long?
     var times: String?
 
-    /** The section's last answer left a wallet to be tried again. */
+    /** As the section last said it, a wallet is still to be tried again. */
     var owed: Boolean
 }
 

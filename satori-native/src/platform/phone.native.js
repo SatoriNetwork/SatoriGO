@@ -25,7 +25,7 @@ export const phone = () => ({
     // Android's prompt for notifications, where the section is on screen and the app has no leave yet (DailyNotice.kt)
     askNotices: () => NativeModules.SatoriDaily.askNotices(),
     // the day's job is booked by it (daily/Daily.kt)
-    nextStart: (next) => sayDaily(JSON.stringify({ next })),
+    nextStart: (next, left) => sayDaily(JSON.stringify({ next, left })),
     onWake(fn) {
       const back = AppState.addEventListener('change', (to) => to === 'active' && fn());
       // SatoriNativeView.kt: the view shown again, as after the wallet's question, which leaves the app in front
