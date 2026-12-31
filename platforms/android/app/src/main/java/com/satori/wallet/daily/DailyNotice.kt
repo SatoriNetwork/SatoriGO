@@ -1,16 +1,36 @@
 package com.satori.wallet.daily
 
+import android.Manifest
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.satori.wallet.R
 
 /** The daily run's one notification: what [DailyService] holds its run under, and what a ring from outside shows. */
 internal object DailyNotice {
     const val ID = 7303
     private const val CHANNEL = "daily"
+    private var asked = false
+
+    /**
+     * The person's leave to notify, which Android asks from 13: a ring that may show nothing is lowered by Google. Once
+     * a process, and not again after a no.
+     */
+    fun ask(activity: Activity) {
+        if (asked || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val leave = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(activity, leave) == PackageManager.PERMISSION_GRANTED) return
+        if (ActivityCompat.shouldShowRequestPermissionRationale(activity, leave)) return
+        asked = true
+        ActivityCompat.requestPermissions(activity, arrayOf(leave), ID)
+    }
 
     fun of(context: Context, text: Int): NotificationCompat.Builder {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(

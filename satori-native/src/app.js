@@ -206,8 +206,12 @@ export function createApp({ db: databases, keys, platform, provider, store = { a
   function readDaily() {
     daily.status().then((s) => {
       state.daily = s;
-      // With no screen, the day's job tells it itself, before the section ends (dayJob).
-      if (screened) tellPhone(s);
+      // With no screen, the day's job tells it itself, before the section ends (dayJob), and asks the person nothing.
+      if (screened) {
+        tellPhone(s);
+        // A ring from outside shows a notification, which needs the person's leave where a run is booked.
+        if (s.next != null) platform.askNotices?.().catch((err) => console.warn('[satori] daily run: asking to notify', err));
+      }
       return platform.nextStart?.(s.next);
     }).catch((err) => console.warn('[satori] daily run: reading it', err));
   }

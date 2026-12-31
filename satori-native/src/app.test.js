@@ -701,6 +701,25 @@ describe('the day\'s run', () => {
     expect(handed).toHaveLength(1);
   }, 30_000);
 
+  // Without it Android shows nothing for a ring from outside, and Google lowers an app's pushes that show nothing.
+  it('asks to notify where the section is on a screen and a run is booked, never from the day\u2019s job', async () => {
+    service();
+    platform.askNotices = vi.fn(async () => {});
+    await run();
+    expect(platform.askNotices).not.toHaveBeenCalled();
+    await app.start();
+    await until(() => expect(platform.askNotices).toHaveBeenCalled());
+  }, 30_000);
+
+  it('asks nothing of the person with the run off', async () => {
+    service();
+    kv.set('daily', { on: false, minute: 0 });
+    platform.askNotices = vi.fn(async () => {});
+    await app.start();
+    await until(() => expect(platform.nextStart).toHaveBeenLastCalledWith(null));
+    expect(platform.askNotices).not.toHaveBeenCalled();
+  }, 30_000);
+
   // There is no alias to sign in by: the phone's own side takes it off push instead, at the Service's next ring
   // (daily/Daily.kt `rung`, DailyTest.kt).
   it('with the last account turned off or removed, has nothing to sign in by and tells the Service no more', async () => {

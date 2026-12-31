@@ -10,7 +10,8 @@ import com.satori.wallet.daily.DailyPhone
 
 /**
  * How the day's task answers (satori-native/src/dailytask.js): `SatoriDaily.said(text)`. And what the section tells the
- * Satori Service of this phone (satori-native/src/ring.js): `phone(answered)`, `told(text)` (daily/Daily.kt).
+ * Satori Service of this phone (satori-native/src/ring.js): `phone(answered)`, `told(text)` (daily/Daily.kt). And
+ * `askNotices()`: the leave to notify, asked only with the section on screen.
  */
 class SatoriDailyModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     override fun getName() = NAME
@@ -28,6 +29,14 @@ class SatoriDailyModule(context: ReactApplicationContext) : ReactContextBaseJava
     fun told(text: String, promise: Promise) = UiThreadUtil.runOnUiThread {
         DailyPhone.daily(reactApplicationContext).told(text)
         promise.resolve(null)
+    }
+
+    @ReactMethod
+    fun askNotices(promise: Promise) {
+        UiThreadUtil.runOnUiThread {
+            SatoriNativeView.up?.askNotices()
+            promise.resolve(null)
+        }
     }
 
     companion object {

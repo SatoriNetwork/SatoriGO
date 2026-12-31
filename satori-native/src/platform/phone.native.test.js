@@ -48,3 +48,9 @@ test('the next start is said to the app as the day\'s job says it, to book by', 
   await phone().platform.nextStart(null);
   expect(NativeModules.SatoriDaily.said.mock.calls).toEqual([['{"next":1800000000}'], ['{"next":null}']]);
 });
+
+test('the app is asked for leave to notify', async () => {
+  NativeModules.SatoriDaily = { askNotices: jest.fn(async () => null) };
+  await phone().platform.askNotices();
+  expect(NativeModules.SatoriDaily.askNotices).toHaveBeenCalledTimes(1);
+});

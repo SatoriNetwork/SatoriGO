@@ -10,6 +10,7 @@ import androidx.activity.OnBackPressedCallback
 import com.facebook.react.modules.core.DefaultHardwareBackBtnHandler
 import com.facebook.react.runtime.ReactSurfaceImpl
 import com.satori.wallet.MainActivity
+import com.satori.wallet.daily.DailyNotice
 import com.satori.wallet.daily.DailyPhone
 import com.satori.wallet.satorinative.SatoriSectionRules.Event
 import com.satori.wallet.satorinative.SatoriSectionRules.Load
@@ -130,6 +131,11 @@ class SatoriNativeView(
     fun lost() {
         app.lost()
         app.stands(Load.STOPPED)
+    }
+
+    /** Android's prompt for notifications (daily/DailyNotice.kt): only over the section as it is seen. */
+    fun askNotices() {
+        if (seen) DailyNotice.ask(activity)
     }
 
     fun destroy() {
