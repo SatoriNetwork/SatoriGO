@@ -17,6 +17,7 @@ private class Phone {
     var kept: Long? = null
     var times: String? = null
     var zone = "Europe/Paris"
+    var owed = false
 
     /** What waits for React Native to be made anew. */
     var anew: (() -> Unit)? = null
@@ -65,6 +66,9 @@ private class Phone {
         override var times: String?
             get() = this@Phone.times
             set(value) { this@Phone.times = value }
+        override var owed: Boolean
+            get() = this@Phone.owed
+            set(value) { this@Phone.owed = value }
     }
 
     fun seconds() = time / 1000
@@ -513,6 +517,24 @@ class DailyTest {
         phone.asked.clear()
         app.daily.rung(high = true)
         assertEquals(listOf("notice NOTHING_DUE"), phone.asked)
+    }
+
+    // A run that failed for a wallet waits to try again, its alarm ahead: nothing is held, and predictions are owed.
+    @Test
+    fun aRingWhileAFailedRunWaitsSaysSoAndNotThatThereIsNothingToSend() {
+        fun rungAfter(answer: String): List<String> {
+            app.daily.said(phone.next(-1))
+            app.start()
+            app.next()
+            app.daily.said(answer)
+            phone.asked.clear()
+            Process(phone).daily.rung(high = true) // the process may be another by then
+            return phone.asked.toList()
+        }
+        val wait = """"next":${phone.seconds() + 3600}}"""
+        assertEquals(listOf("notice LATER"), rungAfter("""{"ran":true,"left":1,"wallets":2,$wait"""))
+        assertEquals(listOf("notice LATER"), rungAfter("""{"ran":false,"why":"waiting to try again",$wait"""))
+        assertEquals(listOf("notice NOTHING_DUE"), rungAfter(phone.ran(1439)))
     }
 
     // With no account left the section has nobody to tell the Service by (app.test.js): the phone takes itself off

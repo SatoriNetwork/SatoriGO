@@ -115,7 +115,8 @@ The app posts a notification before that call returns and holds the run by the f
 (`daily/DailyService`, a short one: a run takes seconds to two minutes, and one still going at Android's limit of
 some three is stopped, for the alarm behind it to take up). A message Google has lowered may start none, so the job
 holds it then, as it does where Android refuses the service. No run is started while one is held or once the day's
-has answered. From Android 13 the notification needs the person's leave, which is asked while the section is on
+has answered: the notice then says there is nothing to send, or, after a run that left a wallet to try again,
+that not all is sent yet. From Android 13 the notification needs the person's leave, which is asked while the section is on
 screen and a run is booked, once a process and not again after a no (`daily/DailyNotice`). The section registers the
 phone, signed in by the alias of the account in use (`satori-native/src/ring.js`, `POST /api/v1/peer/phone`), and
 tells it each start's times (`daily/DailyTimes`). With the last account off there is no alias left to say so by: at

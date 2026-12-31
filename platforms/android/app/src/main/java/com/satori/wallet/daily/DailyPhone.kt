@@ -56,6 +56,10 @@ private class PreferencesKept(private val preferences: SharedPreferences) : Kept
         set(value) = preferences.edit().run { if (value == null) remove(TIMES) else putString(TIMES, value) }.apply()
 
 
+    override var owed: Boolean
+        get() = preferences.getBoolean(OWED, false)
+        set(value) = preferences.edit().putBoolean(OWED, value).apply()
+
     override var at: Long?
         get() = preferences.getLong(AT, 0).takeIf { it > 0 }
         set(value) = preferences.edit().run { if (value == null) remove(AT) else putLong(AT, value) }.apply()
@@ -63,6 +67,7 @@ private class PreferencesKept(private val preferences: SharedPreferences) : Kept
     private companion object {
         const val AT = "at"
         const val TIMES = "times"
+        const val OWED = "owed"
     }
 }
 

@@ -36,10 +36,13 @@ interface Holder {
 interface Kept {
     var at: Long?
     var times: String?
+
+    /** The section's last answer left a wallet to be tried again. */
+    var owed: Boolean
 }
 
 /** What a ring from outside shows the person. */
-enum class Notice { SENDING, NOTHING_DUE }
+enum class Notice { SENDING, NOTHING_DUE, LATER }
 
 /**
  * The phone app's side of the Satori section's daily run. The section runs it (every account in turn, once
@@ -129,6 +132,7 @@ class Daily(
         } catch (e: JSONException) {
             return
         }
+        if (word.has("left")) kept.owed = word.optInt("left") > 0
         if (going == null) {
             // What stands now, or the answer of a run that was cut off here.
             if (word.has("next")) follow(word)
@@ -172,7 +176,8 @@ class Daily(
         // No run wanted, yet rung: the section had no account left to tell the Service by. The next ring is then
         // answered that there is no such phone. An account turned on again registers it anew (ring.js).
         val at = kept.at ?: return unpush()
-        if (going == null && at - now() >= SOON_MS) return notice(Notice.NOTHING_DUE)
+        // Ahead after a run that failed is its wait to try again: not sent is not the same as nothing to send.
+        if (going == null && at - now() >= SOON_MS) return notice(if (kept.owed) Notice.LATER else Notice.NOTHING_DUE)
         notice(Notice.SENDING)
         due()?.let {
             times.first(it, "pushed", seconds())

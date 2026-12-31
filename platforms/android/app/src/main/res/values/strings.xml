@@ -10,6 +10,7 @@
     <string name="daily_channel">Daily predictions</string>
     <string name="daily_notice">Satori is sending today\'s predictions</string>
     <string name="daily_nothing">Satori checked: nothing to send right now</string>
+    <string name="daily_later">Today\'s predictions are not all sent yet. Satori will try again</string>
     <string name="alerts_channel">Money and shared wallets</string>
     <string name="alerts_hidden">New alert</string>
 </resources>

@@ -75,6 +75,7 @@ private class App {
         override fun cancel() = Unit.also { asked.add("alarm off") }
     }
     private val kept = object : Kept {
+        override var owed = false
         override var at: Long? = null
         override var times: String? = null
     }

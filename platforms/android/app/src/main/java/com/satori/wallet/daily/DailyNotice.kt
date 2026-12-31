@@ -47,6 +47,7 @@ internal object DailyNotice {
             // The service takes it over where one holds the run; else it goes by itself once no run can still be going.
             Notice.SENDING -> of(context, R.string.daily_notice).setTimeoutAfter(Daily.LIMIT_MS)
             Notice.NOTHING_DUE -> of(context, R.string.daily_nothing).setAutoCancel(true)
+            Notice.LATER -> of(context, R.string.daily_later).setAutoCancel(true)
         }
         post(context, shown.build())
     }
