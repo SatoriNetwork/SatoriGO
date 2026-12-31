@@ -4,7 +4,8 @@
 //
 // A start is missed where no run has opened by the latest Android may ring its alarm, which is three quarters of the
 // wait after its time (an hour at most), the phone idle and not woken until then. A start the phone holds for any time
-// but the one set has failed before the wait.
+// but the one set has failed before the wait. A start more than 35 minutes off, as every real day's is, is held as an
+// early alarm first, which must ring in its own window and set the one for the start itself (LEAD=45 tries that).
 //
 //   node scripts/daily-run/run.mjs [out-folder]
 //
@@ -30,6 +31,7 @@ const OUT = resolve(process.argv[2] ?? 'daily-run-out');
 const STARTS = Number(process.env.STARTS ?? 3);
 const LEAD = Number(process.env.LEAD ?? 2);
 const RING_S = 15; // from an alarm's ring to the run open
+const AHEAD_S = 35 * 60; // daily/Daily.kt's AHEAD_MS: a start further off has an early alarm, this long before it
 const DAY_S = 24 * 60 * 60;
 const RUN_LIMIT_S = 10 * 60; // Daily cuts a run off at 8
 
@@ -214,6 +216,9 @@ async function awaited(since, until, find) {
 }
 const opened = (lines) => lines.find((l) => l.tag === 'DailyTest' && l.text.startsWith('open '));
 
+/** The line the app logs as it books anew at the early alarm's ring, `early` or later. */
+const rebooked = (early) => (lines) => lines.find((l) => l.tag === 'Daily' && l.t >= early - 5 && l.text.startsWith('next run in '));
+
 /** What the run that opened at `open` did, once it is over. */
 async function follow(since, open, kind) {
   const over = (lines) => {
@@ -250,8 +255,8 @@ const rows = [];
 function write(row) {
   rows.push(row);
   writeFileSync(join(OUT, 'starts.json'), JSON.stringify(rows, null, 1));
-  const head = '| state | # | run | read back before the wait | set for | latest allowed | started | late by | held by | ended | run length | network to the end | finished | not started |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
-  writeFileSync(join(OUT, 'table.md'), `${head}\n${rows.map((r) => `| ${[r.state, r.n, r.kind, r.read, clock(r.setFor), r.allowed && `+${r.allowed} s`, clock(r.started), r.late, r.heldBy, clock(r.ended), r.seconds && `${Math.round(r.seconds)} s`, r.network, r.finished, r.missed].map((c) => c ?? '-').join(' | ')} |`).join('\n')}\n`);
+  const head = '| state | # | run | read back before the wait | set for | latest allowed | alarms rang | started | late by | held by | ended | run length | network to the end | finished | not started |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|';
+  writeFileSync(join(OUT, 'table.md'), `${head}\n${rows.map((r) => `| ${[r.state, r.n, r.kind, r.read, clock(r.setFor), r.allowed && `+${r.allowed} s`, r.rang?.join(', ') || null, clock(r.started), r.late, r.heldBy, clock(r.ended), r.seconds && `${Math.round(r.seconds)} s`, r.network, r.finished, r.missed].map((c) => c ?? '-').join(' | ')} |`).join('\n')}\n`);
 }
 
 let standInMs = 60_000; // the longest whole run seen here, and a minute at least
@@ -295,15 +300,29 @@ async function start(name, n, kind) {
   const has = booked(PKG);
   say(`${name} ${n} (${kind}) set for ${clock(at)}, held as ${held()}${has?.window ? `, may ring ${has.window} s late` : ''}; ${read}`);
 
-  const row = { state: name, n, kind, read, setFor: at };
-  if (!has?.at || Math.abs(has.at - at) > 10) {
-    Object.assign(row, { late: '-', finished: 'no', missed: `held for another time than set: ${held()}` });
+  const row = { state: name, n, kind, read, setFor: at, rang: [] };
+  const keep = () => writeFileSync(join(OUT, `${name}-${n}.log`), logged(since).map((l) => `${l.t} ${l.tag}: ${l.text}`).join('\n'));
+  const fail = (missed) => {
+    Object.assign(row, { late: '-', finished: 'no', missed });
+    keep();
     write(row);
-    say(`${name} ${n} FAILED: ${row.missed}`);
-    return;
+    say(`${name} ${n} FAILED: ${missed}`);
+  };
+  const early = at - AHEAD_S > setAt ? at - AHEAD_S : null;
+  if (!has?.at || Math.abs(has.at - (early ?? at)) > 10) return fail(`held for another time than set: ${held()}`);
+  let alarm = has;
+  if (early) {
+    const latestEarly = early + (has.window ?? 0) + RING_S;
+    const rung = await awaited(since, latestEarly, rebooked(early));
+    if (!rung || rung.t > latestEarly) return fail(`the early alarm did not ring by ${clock(latestEarly)}: ${held()}`);
+    alarm = booked(PKG);
+    const then = readBack();
+    row.rang.push(`early ${clock(rung.t)} (set for ${clock(early)}, deep=${then.deep})`);
+    say(`${name} ${n}: the early alarm rang at ${clock(rung.t)}; now held as ${held()}${alarm?.window ? `, may ring ${alarm.window} s late` : ''}; ${shown(then)}`);
+    if (!alarm?.at || Math.abs(alarm.at - at) > 10) return fail(`after the early alarm, held for another time than the start: ${held()}`);
   }
   // an alarm's own window; a job set for later has none, and is held to an alarm's, set when it was
-  row.allowed = has.window ?? Math.round(Math.min(0.75 * (at - setAt), 3600));
+  row.allowed = alarm.window ?? Math.round(Math.min(0.75 * (at - setAt), 3600));
   const latest = at + row.allowed + RING_S;
   let open = await awaited(since, latest + 30, opened);
   if (open && open.t > latest) row.missed = 'after the latest ring its alarm allows';
@@ -325,6 +344,8 @@ async function start(name, n, kind) {
       row.missed += open ? `; started ${Math.max(0, Math.round(open.t - woken))} s after the phone was woken` : '; not in 2 min of the phone woken either';
     }
   }
+  const due = logged(since).find((l) => l.tag === 'Daily' && l.text === 'due');
+  if (due) row.rang.push(`start ${clock(due.t)}`);
   if (open) {
     const late = `${Math.round(open.t - at)} s`;
     Object.assign(row, { started: open.t, late }, await follow(since, open, kind));
@@ -332,7 +353,7 @@ async function start(name, n, kind) {
   } else {
     Object.assign(row, { late: '-', finished: 'no' });
   }
-  writeFileSync(join(OUT, `${name}-${n}.log`), logged(since).map((l) => `${l.t} ${l.tag}: ${l.text}`).join('\n'));
+  keep();
   write(row);
   say(`${name} ${n}: started ${clock(row.started)} (${row.late} late), network ${row.network ?? '-'}, finished ${row.finished}`);
 }
