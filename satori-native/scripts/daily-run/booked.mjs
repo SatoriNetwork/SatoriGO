@@ -1,4 +1,4 @@
-// What the phone holds of the day's run (daily/DailyPhone.kt), for run.mjs, leave.mjs and the main paths' script, and
+// What the phone holds of the day's run (daily/DailyPhone.kt), for run.mjs and the main paths' script, and
 // their files put there.
 import { readFileSync } from 'node:fs';
 import { sh } from '../main-paths/phone.mjs';

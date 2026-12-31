@@ -207,11 +207,3 @@ STATES=ring,ring,shade WHOLE=1 PIN=<pin> STANDIN_LOG=standin.log SATORI_FCM_SA=.
 
 `platforms/android/app/src/dailytest` is all that build adds: a receiver adb's shell alone can reach, which books a run, and a stand-in for the section's task, which holds the processor and asks the Service's public pages for as long as a whole run takes. The first and last start are whole runs and send real predictions (the script makes the day's run due for them by writing its record); the ones between are stood in for. It changes none of Android's quotas, so a short day spends the day's share of the rare and restricted buckets faster than a phone's one run a day. The phone is restarted before the first start, and `PIN=<pin>` opens its lock after a restart where it has one. Its head lists the settings (`STATES`, `WHOLE`, `LEAD`, `PIN`). It writes `table.md`, one line a start, and for each start its log and what `dumpsys` said of its alarm, its job and the processes that ended; it exits 1 when a start was late or missed, unfinished or without network.
 
-`scripts/daily-run/leave.mjs` asks whether the run is booked however the person leaves the app: by Home, by a swipe from recents or by another tab, once the run finished or while it goes, with a day due as the app is opened and with the first prediction ever (then also while the section still loads). One line a case: what is booked (the alarm, or the job that holds a run), what for, and the next start by the day's record. It books nothing itself. In the middle of a run the emulator's recents screen takes no fling: the app's task is then removed by adb, the call a fling makes, and the row says so.
-
-```
-PIN=<the app's lock> node --no-warnings scripts/daily-run/leave.mjs [out-folder]
-```
-
-It runs on the app as built for testing (no build of its own), on a 720x1600 emulator set to UTC, with Satori on for its accounts, and its runs send real predictions. The `first` cases delete the app's databases, so it copies the app's files aside and puts them back at the end. Its head lists the cases (`CASES`); `leave.sh` is its part on the phone, and `open.sh` what both scripts open the app with there.
-

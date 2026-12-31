@@ -1,4 +1,4 @@
-# Sourced on the phone, as root, by leave.sh and by run.mjs: `open_app <the app's package> <PIN>` opens the app
+# Sourced on the phone, as root, by run.mjs: `open_app <the app's package> <PIN>` opens the app
 # and the Satori section as a person does. The points tapped are those of a 720x1600 screen.
 focus() { dumpsys window 2>/dev/null | grep -m1 mCurrentFocus; }
 # waits for the command `$2...` to hold, $1 seconds at most
