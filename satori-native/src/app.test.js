@@ -717,6 +717,18 @@ describe('the day\'s run', () => {
     await going;
   }, 30_000);
 
+  // With the app open no job tells it: the run switched off there would still be rung for.
+  it('tells the Service from the open app too, as the run is switched off', async () => {
+    const { phoned } = service();
+    platform.ring = { phone: vi.fn(async () => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [] })), told: vi.fn(async () => {}) };
+    app = make();
+    kv.set('daily', { on: true, minute: 0, day: '2999-01-01' });
+    await app.start();
+    await until(() => expect(phoned.at(-1)?.body.minute).toBe(0));
+    await app.actions.setDaily(false);
+    await until(() => expect(phoned.at(-1).body.minute).toBe(null));
+  }, 30_000);
+
   it('with predictions to the Service paused, tells it to ring this phone no more', async () => {
     const { phoned } = service();
     platform.ring = { phone: vi.fn(async () => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [] })), told: vi.fn(async () => {}) };
