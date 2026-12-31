@@ -36,6 +36,7 @@ object DailyPhone {
             ringed = PhoneService(app),
             notice = { DailyNotice.show(app, it) },
             push = { then -> DailyPush.id(app, then) },
+            unpush = { DailyPush.off(app) },
         ).also { daily = it }
     }
 

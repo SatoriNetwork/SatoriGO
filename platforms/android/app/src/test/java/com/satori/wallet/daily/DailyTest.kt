@@ -32,9 +32,16 @@ private class Phone {
         override fun cancel() = Unit.also { asked.add("drop"); pending = false }
         override fun pending() = pending
     }
+    /** Whether Android refuses a service started from the background. */
+    var refuses = false
+
     /** The service a ring from outside holds its run by. */
     val service = object : Holder {
-        override fun now() = Unit.also { asked.add("hold by the service") }
+        override fun now() {
+            asked.add("hold by the service")
+            // startForegroundService's ForegroundServiceStartNotAllowedException is one of these.
+            if (refuses) throw IllegalStateException("startForegroundService() not allowed")
+        }
         override fun cancel() = Unit.also { asked.add("drop the service") }
         override fun pending() = false
     }
@@ -105,6 +112,7 @@ private class Process(phone: Phone, private val able: Boolean = true) {
         notice = { phone.asked.add("notice $it") },
         push = { then -> then(phone.fid) },
         zone = { phone.zone },
+        unpush = { phone.asked.add("off push") },
     )
 
     fun start() = daily.start { finished.add(it) }
@@ -428,6 +436,16 @@ class DailyTest {
         assertEquals(listOf("notice SENDING", "alarm 30", "hold"), phone.asked)
     }
 
+    // Left to go, the refusal would end the app, the run not held by anything.
+    @Test
+    fun whereAndroidRefusesTheServiceTheJobHoldsTheRun() {
+        late()
+        phone.refuses = true
+        app.daily.rung(high = true)
+        assertEquals(listOf("notice SENDING", "alarm 30", "drop", "hold by the service", "hold"), phone.asked)
+        assertTrue(phone.pending)
+    }
+
     @Test
     fun aRingWhileARunIsHeldStartsNone() {
         late()
@@ -464,10 +482,12 @@ class DailyTest {
         assertEquals(listOf("notice NOTHING_DUE"), phone.asked)
     }
 
+    // With no account left the section has nobody to tell the Service by (app.test.js): the phone takes itself off
+    // Google's push, and the Service's next ring is answered that there is no such phone.
     @Test
-    fun aRingWithNoRunWantedShowsAndStartsNothing() {
+    fun aRingWithNoRunWantedShowsAndStartsNothingAndTakesThePhoneOffPush() {
         app.daily.rung(high = true)
-        assertEquals(emptyList<String>(), phone.asked)
+        assertEquals(listOf("off push"), phone.asked)
     }
 
     // The last starts' times, for the Satori Service.

@@ -66,6 +66,7 @@ class Daily(
     private val notice: (Notice) -> Unit = {},
     private val push: ((String?) -> Unit) -> Unit = { it(null) },
     private val zone: () -> String = { TimeZone.getDefault().id },
+    private val unpush: () -> Unit = {},
 ) {
     private val times = Times(kept)
 
@@ -167,7 +168,9 @@ class Daily(
      * nothing is lowered later.
      */
     fun rung(high: Boolean) {
-        val at = kept.at ?: return
+        // No run wanted, yet rung: the section had no account left to tell the Service by. The next ring is then
+        // answered that there is no such phone. An account turned on again registers it anew (ring.js).
+        val at = kept.at ?: return unpush()
         if (going == null && at - now() >= SOON_MS) return notice(Notice.NOTHING_DUE)
         notice(Notice.SENDING)
         due()?.let {
@@ -179,7 +182,13 @@ class Daily(
         log("rung from outside" + if (high) "" else ", lowered")
         if (!high) return holder.now()
         holder.cancel() // a job asked and not started: the service's run is in its place
-        ringed.now()
+        try {
+            ringed.now()
+        } catch (e: IllegalStateException) {
+            // Android refuses it (the app restricted by the person, say). Left to go, this would end the app.
+            log("the service was refused: the job")
+            holder.now()
+        }
     }
 
     /**

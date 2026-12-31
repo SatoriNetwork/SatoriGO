@@ -26,6 +26,11 @@ class DailyPush : FirebaseMessagingService() {
     }
 
     companion object {
+        /** Off Google's push: a ring sent to this phone from then on is answered UNREGISTERED. */
+        fun off(context: Context) {
+            if (FirebaseApp.getApps(context).isNotEmpty()) FirebaseMessaging.getInstance().unregister()
+        }
+
         /**
          * This phone's id for a ring, registered first, given to [then] on the main thread. Null in a build with no
          * google-services.json, and on a phone Google's services do not register.

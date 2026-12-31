@@ -701,6 +701,20 @@ describe('the day\'s run', () => {
     expect(handed).toHaveLength(1);
   }, 30_000);
 
+  // There is no alias to sign in by: the phone's own side takes it off push instead, at the Service's next ring
+  // (daily/Daily.kt `rung`, DailyTest.kt).
+  it('with the last account turned off or removed, has nothing to sign in by and tells the Service no more', async () => {
+    const { phoned } = service();
+    platform.ring = { phone: vi.fn(async () => JSON.stringify({ fid: 'this-phone', tz: 'Europe/Paris', starts: [] })), told: vi.fn(async () => {}) };
+    app = make();
+    await run();
+    expect(phoned.at(-1).body.minute).toBe(0);
+    on = [];
+    await run();
+    expect(platform.nextStart).toHaveBeenLastCalledWith(null);
+    expect(phoned).toHaveLength(1);
+  }, 30_000);
+
   it('opens on the account turned on since the last look, the app closed', async () => {
     on = [ONE];
     await app.start();

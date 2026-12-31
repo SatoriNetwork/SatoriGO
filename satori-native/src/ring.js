@@ -5,6 +5,8 @@
 // fid: the phone's Firebase installation id; tz: its IANA time zone; minute: the local time of day the run is due
 // (0..1439), null where the Service is to ring it no more (the run off, predictions to it paused); next: the next start
 // (unix s, or null); starts: the last starts' times not yet taken (daily/DailyTimes.kt). No address and no name.
+// The server drops a phone once Google answers its ring UNREGISTERED: with no account left there is nobody to tell it
+// by, so the phone takes itself off Google's push at the next ring (daily/Daily.kt `rung`).
 import { serial } from './util.js';
 
 /**
