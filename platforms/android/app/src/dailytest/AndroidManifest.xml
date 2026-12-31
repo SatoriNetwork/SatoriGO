@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <!-- Cleartext for the test's stand-in for the Satori Service alone (scripts/daily-run/standin.mjs). -->
+    <application android:usesCleartextTraffic="true">
         <!-- Made as the process starts, before any job: what starts the run finds it already watched. -->
         <provider
             android:name=".dailytest.Watch"
