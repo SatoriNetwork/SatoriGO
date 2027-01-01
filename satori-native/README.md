@@ -15,7 +15,7 @@ Files that differ from the source, and why. Every other copied file of the logic
 - `src/chain/abi.test.js`, `src/chain/config.test.js`: the contracts' own repository is named by `SATORI_CONTRACTS`, not by a fixed path.
 - `src/chain/fork.test.js`: the testnet wallets' file of the Safe's test is looked for beside `SATORI_CONTRACTS`, not at a fixed path
 - `src/wallets.js`, `src/wallets.test.js`: the list is kept by `src/platform/store.js`, not IndexedDB; `setAsideWalletFile` is not here, as removing a wallet is done in the wallet; nor `withName`, as an account keeps the name the wallet gives it
-- `src/neuron/daily.js`: of a wallet's entries in the run's record the latest is its own, as a database set aside here takes a new file name and leaves the old file's entry; and with no wallet its status says no next start, so that the app sets no alarm
+- `src/neuron/daily.js`, `src/neuron/daily.test.js`: of a wallet's entries in the run's record the latest is its own, as a database set aside here takes a new file name and leaves the old file's entry; and with no wallet its status says no next start, so that the app sets no alarm, with the case for it
 - `src/central/index.js`: `phone(body)`, this phone told to the Service for its ring (`src/ring.js`)
 - `src/central/{index.js,central.test.js}`: a timeout is told by its signal, not the error's name, as React Native's fetch ends every abort as an `AbortError`
 - `src/neuron/devfee.js`, `src/neuron/devfee.test.js`: no `payeeName`, the website's naming of a wallet after its place in the dev fee
