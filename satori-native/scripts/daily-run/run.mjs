@@ -400,8 +400,9 @@ async function start(name, n, kind) {
   let due = at;
   let from = since;
   if (state.cancel || state.ring) {
-    // on the phone, so that no round trip to it comes between the ring and the cancel
-    const said = sh(`timeout ${lead + 90} logcat -v brief -T ${since}.000 -s Daily:I | { grep -m1 ": due" && cmd jobscheduler cancel ${PKG} ${JOB}; }`);
+    // on the phone, so that no round trip to it comes between the ring and the cancel. logcat ends itself at the line: a
+    // grep that leaves the pipe does not end it before its next write.
+    const said = sh(`timeout ${lead + 90} logcat -v brief -T ${since}.000 -s Daily:I -e "^due$" -m 1 | grep ": due" && cmd jobscheduler cancel ${PKG} ${JOB}`);
     from = phoneNow();
     const next = alarm(PKG);
     note('the ring, and the job cancelled', `${said.trim()}\njob ${JOB} now: ${jobState(PKG)}`);
